@@ -206,6 +206,41 @@ private:
   QList<QObject*> mData;
 };
 
+// Quickshell's TransformWatcher: `transform` changes whenever b moves relative to a,
+// that is when any item between them (b and its ancestors, up to a or the window)
+// moves, resizes or is reparented. Bindings that read it re-run mapToItem, which on
+// its own is evaluated once: popups anchor to a bar widget this way.
+class TransformWatcher : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(QQuickItem* a READ a WRITE setA NOTIFY aChanged)
+  Q_PROPERTY(QQuickItem* b READ b WRITE setB NOTIFY bChanged)
+  Q_PROPERTY(QQuickItem* commonParent READ commonParent WRITE setCommonParent NOTIFY commonParentChanged)
+  Q_PROPERTY(QVariant transform READ transform NOTIFY transformChanged)
+
+public:
+  explicit TransformWatcher(QObject* parent = nullptr): QObject(parent) {}
+  QQuickItem* a() const { return mA; }
+  QQuickItem* b() const { return mB; }
+  QQuickItem* commonParent() const { return mCommon; }
+  void setA(QQuickItem* item);
+  void setB(QQuickItem* item);
+  void setCommonParent(QQuickItem* item);
+  QVariant transform() const { return mGeneration; }
+
+signals:
+  void aChanged();
+  void bChanged();
+  void commonParentChanged();
+  void transformChanged();
+
+private:
+  void rewatch();
+  void bump();
+  QPointer<QQuickItem> mA, mB, mCommon;
+  QList<QMetaObject::Connection> mConnections;
+  int mGeneration = 0;
+};
+
 // `Item.QsWindow.window`: the Quickshell window an item is shown in.
 class QsWindowAttached : public QObject {
   Q_OBJECT

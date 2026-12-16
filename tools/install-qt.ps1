@@ -48,11 +48,9 @@ foreach ($archive in $archives) {
   if ($LASTEXITCODE) { throw "tar failed on $name" }
   Remove-Item $file
 }
-# Release builds only: the debug libraries and symbols are most of the 2 GB.
+# No symbols: they are most of the 2 GB. The debug libraries stay: Qt's CMake
+# packages check that every file they name exists, Release build or not.
 Get-ChildItem $prefix -Recurse -File -Include *.pdb | Remove-Item
-Get-ChildItem $prefix -Recurse -File -Include *d.dll, *d.lib | Where-Object {
-  Test-Path (Join-Path $_.DirectoryName ($_.BaseName.Substring(0, $_.BaseName.Length - 1) + $_.Extension))
-} | Remove-Item
 if (-not (Test-Path (Join-Path $prefix "bin\qmake.exe"))) { throw "no qmake in ${prefix}: archive layout changed?" }
 # As Qt's installer does: qmake and CMake find the install where it is.
 Set-Content (Join-Path $prefix "bin\qt.conf") "[Paths]`nPrefix=..`n"

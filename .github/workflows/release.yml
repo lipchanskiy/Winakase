@@ -1,0 +1,98 @@
+# Builds Winakase, packs it as an MSIX, signs it with Azure Artifact Signing and,
+# for a v* tag, publishes a GitHub release with the package.
+#
+# Repository settings it reads (Settings > Secrets and variables > Actions):
+#   secrets   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET
+#             an app registration with the "Artifact Signing Certificate Profile Signer"
+#             role on the certificate profile
+#   variables SIGNING_ENDPOINT          e.g. https://weu.codesigning.azure.net/
+#             SIGNING_ACCOUNT           the Artifact Signing account name
+#             SIGNING_PROFILE           the certificate profile name
+#             MSIX_PUBLISHER            the certificate's subject, exactly, e.g.
+#                                       CN=Alexey Lipchanskiy, O=Alexey Lipchanskiy, L=..., S=..., C=...
+# Without SIGNING_ENDPOINT the package is built unsigned (a build check, not installable).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.12.1"
+          arch: win64_msvc2022_64
+          cache: true
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Version
+        shell: pwsh
+        run: |
+          $v = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME -replace '^v', '' } else { "0.0.0" }
+          "VERSION=$v" >> $env:GITHUB_ENV
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=cl `
+            -DWINAKASE_GUI=ON "-DWINAKASE_VERSION=$env:VERSION"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build
+
+      - name: Package
+        shell: pwsh
+        run: ./tools/package.ps1 -BuildDir build -Out dist
+
+      - name: MSIX
+        shell: pwsh
+        env:
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=Winakase' }}
+        run: ./tools/msix.ps1 -Version $env:VERSION -Publisher $env:MSIX_PUBLISHER
+
+      - name: Sign
+        if: ${{ vars.SIGNING_ENDPOINT != '' }}
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: dist
+          files-folder-filter: msix
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Symbols
+        shell: pwsh
+        run: Compress-Archive build/winakase-shell.pdb "dist/winakase-shell-$env:VERSION-pdb.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winakase
+          path: |
+            dist/*.msix
+            dist/*-pdb.zip
+
+      - name: Release
+        if: ${{ github.ref_type == 'tag' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.msix
+            dist/*-pdb.zip
+          generate_release_notes: true

@@ -59,6 +59,65 @@ QString programName(const QStringList& command) {
   return command.isEmpty() ? QString() : command.first().section(QLatin1Char('/'), -1);
 }
 
+// Omarchy's shell/services/scan-plugins (Perl), in-process: no Perl to install. Same
+// framing, so PluginRegistry.qml reads it as it would the script's output:
+//   ===<kind>::<line-count>::<absolute-source-dir>===
+//   <exact manifest lines>
+//   === EOM ===
+void emitManifest(const char* kind, const QString& manifest, QByteArray& out) {
+  QFile f(manifest);
+  const QFileInfo info(manifest);
+  if (!info.isFile() || info.isSymLink() || !f.open(QIODevice::ReadOnly)) return;
+  const QString sub = posixPath(info.absolutePath()); // as PluginRegistry compares it: /C:/...
+  if (sub.contains(QLatin1Char('\n'))) return;
+  QByteArray raw = f.readAll();
+  // As bash's mapfile -t: no lines for an empty file, no extra one for a final newline.
+  QList<QByteArray> lines;
+  if (!raw.isEmpty()) {
+    if (raw.endsWith('\n')) raw.chop(1);
+    lines = raw.split('\n');
+  }
+  out += "===" + QByteArray(kind) + "::" + QByteArray::number(lines.size()) + "::" + sub.toUtf8() + "===\n";
+  for (const QByteArray& line : std::as_const(lines)) out += line + '\n';
+  out += "=== EOM ===\n";
+}
+
+bool scanPlugins(const QStringList& args, BuiltinResult& result) {
+  const auto isManifest = [](const QString& name) { return name == QLatin1String("manifest.json") || name.endsWith(QLatin1String(".manifest.json")); };
+  const auto entries = [](const QString& dir, QDir::Filters filter) {
+    return QDir(dir).entryInfoList(filter | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System, QDir::Name);
+  };
+  // First party: manifests one or two folders down (plugins/<id>/ or plugins/<group>/<id>/).
+  QStringList found;
+  const QString firstParty = nativePath(args.value(0));
+  if (!firstParty.isEmpty() && QFileInfo(firstParty).isDir()) {
+    for (const QFileInfo& e1 : entries(firstParty, QDir::Dirs)) {
+      if (e1.isSymLink() || e1.isJunction()) continue;
+      for (const QFileInfo& e2 : entries(e1.absoluteFilePath(), QDir::Dirs | QDir::Files)) {
+        if (e2.isSymLink()) continue;
+        if (e2.isFile() && isManifest(e2.fileName())) {
+          found << e2.absoluteFilePath();
+        } else if (e2.isDir() && !e2.isJunction()) {
+          for (const QFileInfo& e3 : entries(e2.absoluteFilePath(), QDir::Files))
+            if (!e3.isSymLink() && isManifest(e3.fileName())) found << e3.absoluteFilePath();
+        }
+      }
+    }
+  }
+  std::sort(found.begin(), found.end());
+  for (const QString& m : std::as_const(found)) emitManifest("firstparty", m, result.out);
+  // Third party: <dir>/<id>/manifest.json, hidden folders skipped.
+  const QString thirdParty = nativePath(args.value(1));
+  if (!thirdParty.isEmpty() && QFileInfo(thirdParty).isDir()) {
+    for (const QFileInfo& sub : entries(thirdParty, QDir::Dirs)) {
+      if (sub.fileName().startsWith(QLatin1Char('.'))) continue;
+      const QString manifest = sub.absoluteFilePath() + QStringLiteral("/manifest.json");
+      if (QFileInfo(manifest).isFile()) emitManifest("thirdparty", manifest, result.out);
+    }
+  }
+  return true;
+}
+
 // `hyprctl getoption` values for what winakase-wm actually does: no gaps (no tiling
 // yet), Windows 11's 8px corners, animations on.
 QByteArray optionJson(const QString& option) {
@@ -388,6 +447,7 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   const QString name = programName(command);
   if (name == QLatin1String("hyprctl")) return hyprctl(command.mid(1), result);
   if (menuGuards(command, result)) return true;
+  if (name == QLatin1String("scan-plugins")) return scanPlugins(command.mid(1), result);
   if (name == QLatin1String("omarchy-shell")) return omarchyShell(command.mid(1), result);
   // The keybindings list (Learn > Keybindings): what our hotkeys really bind.
   if (name == QLatin1String("omarchy-menu-keybindings")) {

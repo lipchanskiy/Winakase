@@ -18,19 +18,11 @@ namespace {
 QString gOmarchyPath;
 QString gHome;
 
-const QString kGitPerl = QStringLiteral("C:/Program Files/Git/usr/bin/perl.exe");
-
-// Commands really run as processes: Windows implementations (see commands.h) and the
-// read-only Perl plugin scanner. Everything else is recorded and answered with 127.
+// Commands really run as processes: Windows implementations (see commands.h).
+// Everything else is recorded and answered with 127.
 bool resolveAllowed(const QStringList& command, QString& program, QStringList& args) {
   if (command.isEmpty()) return false;
   const QString name = command.first().section(QLatin1Char('/'), -1);
-  if (name == QLatin1String("scan-plugins")) {
-    // Git for Windows ships Perl.
-    program = kGitPerl;
-    for (const auto& arg : command) args << nativePath(arg);
-    return QFileInfo::exists(program);
-  }
   // Windows ships curl (the weather's source): the same tool, run as it is.
   if (name == QLatin1String("curl")) {
     wchar_t system[MAX_PATH];

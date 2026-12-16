@@ -15,6 +15,9 @@
 #include "qs/networking.h"
 #include "qs/tray.h"
 #include "qs/wintoasts.h"
+#include "paths.h"
+
+#include <cstdio>
 #include "qs/apps.h"
 #include <QFileSystemWatcher>
 #include <QJSValue>
@@ -127,6 +130,12 @@ void captureWindows(const QString& dir) {
 } // namespace
 
 int main(int argc, char* argv[]) {
+  // A GUI build run from a terminal (--restore, --icon-test): print to that terminal.
+  if (!GetConsoleWindow() && GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN && AttachConsole(ATTACH_PARENT_PROCESS)) {
+    // stdout/stderr are #undef-ed by qs/io.h (Quickshell names); the CRT streams directly.
+    std::freopen("CONOUT$", "w", __acrt_iob_func(1));
+    std::freopen("CONOUT$", "w", __acrt_iob_func(2));
+  }
   QQuickWindow::setDefaultAlphaBuffer(true);
   // Omarchy styles every control itself on top of the Basic style (what Quickshell gets on
   // Linux). The default on Windows is the native style, which refuses those customizations
@@ -139,7 +148,9 @@ int main(int argc, char* argv[]) {
   app.installNativeEventFilter(&appBarEvents);
 
   // Our mark replaces Omarchy's: the menu button asks for the "omarchy" font's U+E900.
-  const int brandFont = QFontDatabase::addApplicationFont(QStringLiteral(WINAKASE_SOURCE_DIR "/branding/fonts/winakase-symbols.ttf"));
+  // Before the command line: where the files are depends only on where the exe is.
+  initPaths(qEnvironmentVariable("WINAKASE_OMARCHY_SRC"));
+  const int brandFont = QFontDatabase::addApplicationFont(paths().resources + QStringLiteral("/branding/fonts/winakase-symbols.ttf"));
   if (brandFont >= 0) QFont::insertSubstitution(QStringLiteral("omarchy"), QFontDatabase::applicationFontFamilies(brandFont).value(0));
 
   // Omarchy draws with "monospace", which fontconfig resolves to JetBrainsMono Nerd
@@ -186,8 +197,10 @@ int main(int argc, char* argv[]) {
     return 0;
   }
 
-  gJournal = QStringLiteral(WINAKASE_SOURCE_DIR "/.sandbox/run/hidden-windows");
-  gBannerJournal = QStringLiteral(WINAKASE_SOURCE_DIR "/.sandbox/run/notification-banners");
+  if (!cli.value(QStringLiteral("omarchy")).isEmpty()) initPaths(QDir::fromNativeSeparators(cli.value(QStringLiteral("omarchy"))));
+  QDir().mkpath(paths().data + QStringLiteral("/run"));
+  gJournal = paths().data + QStringLiteral("/run/hidden-windows");
+  gBannerJournal = paths().data + QStringLiteral("/run/notification-banners");
   if (cli.isSet(QStringLiteral("restore"))) {
     const int n = wm::WindowManager::restoreFromJournal(gJournal);
     const int banners = qs::wintoasts::restoreBanners(gBannerJournal);
@@ -197,14 +210,16 @@ int main(int argc, char* argv[]) {
   SetUnhandledExceptionFilter(crashHandler);
   SetConsoleCtrlHandler(consoleHandler, TRUE);
 
-  const QString source = cli.value(QStringLiteral("omarchy")).isEmpty() ? qEnvironmentVariable("WINAKASE_OMARCHY_SRC")
-                                                                         : cli.value(QStringLiteral("omarchy"));
+  QDir().mkpath(winakase::paths().data);
+  installLog(winakase::paths().data + QStringLiteral("/winakase.log"));
+  qInfo("winakase %s (%s): files in %s, state in %s, home %s", qPrintable(winakase::paths().version),
+        winakase::paths().installed ? "installed" : "source tree", qPrintable(winakase::paths().resources),
+        qPrintable(winakase::paths().data), qPrintable(winakase::paths().home));
   StagePaths paths;
-  if (source.isEmpty() || !prepareStage(QDir::fromNativeSeparators(source), cli.isSet(QStringLiteral("restage")), paths)) {
-    qCritical("need --omarchy <checkout> (or WINAKASE_OMARCHY_SRC)");
+  if (!prepareStage(winakase::paths().omarchy, cli.isSet(QStringLiteral("restage")), paths)) {
+    qCritical("cannot stage Omarchy from %s", qPrintable(winakase::paths().omarchy));
     return 2;
   }
-  installLog(paths.sandbox + QStringLiteral("/winakase.log"));
 
   // What the Omarchy session environment provides on Linux. Paths are handed to QML in
   // POSIX shape ("/C:/...") because Omarchy assumes absolute paths start with "/"
@@ -230,8 +245,8 @@ int main(int argc, char* argv[]) {
   QDir().mkpath(paths.sandbox + QStringLiteral("/run"));
 
   qs::setSandbox(paths.omarchy, paths.home);
-  qs::setCommandRoot(QStringLiteral(WINAKASE_SOURCE_DIR "/windows/bin"));
-  qs::registerModules(QStringLiteral(WINAKASE_SOURCE_DIR "/stubs"), qs::posixPath(paths.shell), qs::posixPath(paths.home));
+  qs::setCommandRoot(winakase::paths().resources + QStringLiteral("/windows/bin"));
+  qs::registerModules(winakase::paths().resources + QStringLiteral("/stubs"), qs::posixPath(paths.shell), qs::posixPath(paths.home));
 
   wm::WindowManager windowManager(gJournal);
   wm::Hotkeys hotkeys;

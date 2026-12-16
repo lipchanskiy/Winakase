@@ -184,6 +184,41 @@ bool makeJunction(const QString& link, const QString& target) {
   return rc == 0;
 }
 
+// Winakase's agent skills, for the coding agents the user has: what Omarchy's
+// omarchy-agent-skills-link does with its own, whose Linux and Hyprland instructions
+// don't hold here. Copies, not links: the package's folder changes with every update.
+// A skill folder carries a marker; folders without one are the user's and stay as they are.
+void installAgentSkills(const QString& source, const QString& home) {
+  const QDir skills(source);
+  if (!skills.exists()) return;
+  const QStringList names = skills.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+  const QString marker = QStringLiteral(".winakase");
+  int installed = 0;
+  for (const char* agent : {".agents", ".claude", ".codex", ".pi/agent", ".gemini/config", ".hermes"}) {
+    const QString root = home + QLatin1Char('/') + QString::fromLatin1(agent);
+    if (!QFileInfo(root).isDir()) continue; // not an agent this user has
+    const QDir dir(root + QStringLiteral("/skills"));
+    QDir().mkpath(dir.path());
+    // Ours from an earlier version that this one no longer has.
+    for (const QString& name : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+      if (!names.contains(name) && QFileInfo::exists(dir.filePath(name) + QLatin1Char('/') + marker)) QDir(dir.filePath(name)).removeRecursively();
+    }
+    for (const QString& name : names) {
+      const QString target = dir.filePath(name);
+      if (QFileInfo::exists(target)) {
+        if (!QFileInfo::exists(target + QLatin1Char('/') + marker)) continue;
+        QDir(target).removeRecursively();
+      }
+      if (copyTree(skills.filePath(name), target)) {
+        QFile f(target + QLatin1Char('/') + marker);
+        if (f.open(QIODevice::WriteOnly)) f.write("Installed by Winakase on every start; edits are overwritten.\n");
+        installed++;
+      }
+    }
+  }
+  if (installed) qInfo("agents: %d skill folder(s) installed", installed);
+}
+
 } // namespace
 
 bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
@@ -310,6 +345,7 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
   for (const QString& id : ours.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
     if (!copyTree(ours.filePath(id), plugins + QLatin1Char('/') + id)) qWarning("failed to install plugin %s", qPrintable(id));
   }
+  installAgentSkills(paths().resources + QStringLiteral("/windows/agents/skills"), out.home);
   // The tray as a menu: on Windows the notification area holds a dozen apps, and a row
   // of their icons on the bar is clutter. Swapped once; the user's layout is theirs after.
   const QString shellJson = out.home + QStringLiteral("/.config/omarchy/shell.json");

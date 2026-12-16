@@ -25,15 +25,29 @@ jobs:
   release:
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           submodules: true
 
-      - uses: jurplel/install-qt-action@v4
+      # Qt from download.qt.io (tools/install-qt.ps1): aqtinstall, behind
+      # install-qt-action, does not read Qt 6.12's repository layout yet.
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
         with:
-          version: "6.12.1"
-          arch: win64_msvc2022_64
-          cache: true
+          path: C:\Qt\6.12.1
+          key: qt-6.12.1-msvc2022_64-${{ hashFiles('tools/install-qt.ps1') }}
+
+      - name: Install Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./tools/install-qt.ps1 -Version 6.12.1 -Dest C:\Qt
+
+      - name: Qt environment
+        shell: pwsh
+        run: |
+          "QT_ROOT_DIR=C:\Qt\6.12.1\msvc2022_64" >> $env:GITHUB_ENV
+          "CMAKE_PREFIX_PATH=C:\Qt\6.12.1\msvc2022_64" >> $env:GITHUB_ENV
 
       - uses: ilammy/msvc-dev-cmd@v1
 
@@ -81,7 +95,7 @@ jobs:
         shell: pwsh
         run: Compress-Archive build/winakase-shell.pdb "dist/winakase-shell-$env:VERSION-pdb.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: winakase
           path: |

@@ -313,6 +313,13 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
   // The tray as a menu: on Windows the notification area holds a dozen apps, and a row
   // of their icons on the bar is clutter. Swapped once; the user's layout is theirs after.
   const QString shellJson = out.home + QStringLiteral("/.config/omarchy/shell.json");
+  // A first start: the settings from Omarchy's defaults (Winakase's, see above), in
+  // place before the shell loads. Without the file, Omarchy writes it while the bar
+  // is being built and the bar's widgets lose their link to it: their panels open
+  // at the screen's left edge instead of under them, until the next start.
+  if (!QFileInfo::exists(shellJson) && !QFile::copy(out.omarchy + QStringLiteral("/config/omarchy/shell.json"), shellJson))
+    qWarning("cannot seed %s", qPrintable(shellJson));
+  QFile(shellJson).setPermissions(QFile(shellJson).permissions() | QFileDevice::WriteOwner);
   QFile config(shellJson);
   if (config.open(QIODevice::ReadOnly)) {
     QByteArray text = config.readAll();

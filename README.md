@@ -59,7 +59,14 @@ included:
 - the taskbar;
 - notification banners.
 
-`winakase-shell --restore` puts things back by hand.
+`winakase-shell --restore` puts things back by hand. Only one shell runs at a time; `winakase-shell --quit`
+ends it the way the menu's Quit does.
+
+**Skills for coding agents.** Omarchy's agent skills describe Arch and Hyprland, so Winakase ships its
+own, in `windows/agents/skills`: the desktop and its settings, making a bar plugin, a theme or an app,
+and diagnosing a crash. At each start Winakase copies them into the skill folders of the agents the user
+has (`~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills` and the like), replacing only the ones it put
+there.
 
 ## Keybindings
 
@@ -145,6 +152,7 @@ writes, HOME included, in `.sandbox`. `run.cmd` starts it against `vendor/omarch
 | `run.cmd --exit-after 15` | Quit after 15 s, saving screenshots of the shell's windows to `.sandbox/captures` |
 | `--no-wm` | Shell only: don't manage windows or take hotkeys |
 | `--restore` | Show any window a crashed run left hidden, put the taskbar and banners back |
+| `--quit` | Quit the running shell and wait until it has |
 | `WINAKASE_WM_FILTER=<text>` | Manage only windows whose title, class or program contains it (testing) |
 | `WINAKASE_KEEP_TASKBAR=1` | Leave the Windows taskbar alone |
 | `WINAKASE_NO_TOASTS=1` | Don't take over Windows notifications |

@@ -45,6 +45,8 @@
 #include <QQuickWindow>
 #include <QTimer>
 
+#include <QWinEventNotifier>
+
 #include <cstdio>
 #include <windows.h>
 
@@ -172,6 +174,7 @@ int main(int argc, char* argv[]) {
   cli.addOption({QStringLiteral("exit-after"), QStringLiteral("Screenshot windows and quit after N seconds."), QStringLiteral("seconds")});
   cli.addOption({QStringLiteral("restore"), QStringLiteral("Show windows a crashed run left hidden, then exit.")});
   cli.addOption({QStringLiteral("no-wm"), QStringLiteral("Don't manage windows or take hotkeys.")});
+  cli.addOption({QStringLiteral("quit"), QStringLiteral("Quit the running shell, wait until it has, then exit.")});
   cli.addOption({QStringLiteral("icon-test"), QStringLiteral("Save some apps' icons as PNG into <dir>, then exit (no UI, no stage)."),
                  QStringLiteral("dir")});
   cli.process(app);
@@ -209,6 +212,36 @@ int main(int argc, char* argv[]) {
     std::printf("restored %d windows, %d notification banner settings\n", n, banners);
     return 0;
   }
+  // One shell per user session: a second one would fight the first for the windows, the
+  // hotkeys and the taskbar. The mutex is held until the process ends, a crash included.
+  constexpr const wchar_t* kInstanceMutex = L"Local\\Winakase.Shell";
+  constexpr const wchar_t* kQuitEvent = L"Local\\Winakase.Quit";
+  if (cli.isSet(QStringLiteral("quit"))) {
+    HANDLE quit = OpenEventW(EVENT_MODIFY_STATE, FALSE, kQuitEvent);
+    HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, kInstanceMutex);
+    if (!quit || !running) {
+      std::printf("Winakase is not running\n");
+      return 0;
+    }
+    SetEvent(quit);
+    // It restores every window on the way out; that takes a moment.
+    const DWORD waited = WaitForSingleObject(running, 30000);
+    const bool ended = waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED;
+    std::printf(ended ? "Winakase has quit\n" : "Winakase did not quit within 30 s\n");
+    return ended ? 0 : 1;
+  }
+  CreateMutexW(nullptr, TRUE, kInstanceMutex);
+  if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    std::printf("Winakase is already running (winakase-shell --quit ends it)\n");
+    return 3;
+  }
+  // winakase-shell --quit: the same exit as the menu's Quit.
+  auto* quitRequest = new QWinEventNotifier(CreateEventW(nullptr, FALSE, FALSE, kQuitEvent), &app);
+  QObject::connect(quitRequest, &QWinEventNotifier::activated, &app, [] {
+    qInfo("quit requested by winakase-shell --quit");
+    QGuiApplication::quit();
+  });
+
   SetUnhandledExceptionFilter(crashHandler);
   SetConsoleCtrlHandler(consoleHandler, TRUE);
 

@@ -480,8 +480,8 @@ HWND WindowManager::target() {
   return fg;
 }
 
-void WindowManager::activate(HWND hwnd) {
-  if (!hwnd || !IsWindow(hwnd)) return;
+bool takeForeground(HWND hwnd) {
+  if (!hwnd || !IsWindow(hwnd)) return false;
   // Windows only lets the foreground thread hand out focus; borrow its input state.
   const DWORD foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
   const DWORD ownThread = GetCurrentThreadId();
@@ -501,6 +501,12 @@ void WindowManager::activate(HWND hwnd) {
   }
   BringWindowToTop(hwnd);
   if (attached) AttachThreadInput(ownThread, foregroundThread, FALSE);
+  return GetForegroundWindow() == hwnd;
+}
+
+void WindowManager::activate(HWND hwnd) {
+  if (!hwnd || !IsWindow(hwnd)) return;
+  takeForeground(hwnd);
   // The WinEvent hook skips events our own process causes, this one included.
   if (GetForegroundWindow() == hwnd) updateActive(hwnd);
   else qInfo("wm: activate: %s did not come to the foreground (%s has it)", qPrintable(windowClass(hwnd)), qPrintable(processNameOf(GetForegroundWindow())));

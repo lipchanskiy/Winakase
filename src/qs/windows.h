@@ -188,6 +188,8 @@ protected:
   // Layer-shell background / bottom: under every app window, over Explorer's desktop.
   virtual bool belowWindows() const { return false; }
   virtual bool isBackgroundLayer() const { return false; }
+  // Whether the window takes the keyboard when it opens (a layer surface's keyboardFocus).
+  virtual bool takesKeyboard() const { return false; }
 
   QQuickWindow* mWindow = nullptr;
   bool mComplete = false;
@@ -296,6 +298,7 @@ protected:
   bool clickThroughAlways() const override;
   bool belowWindows() const override;
   bool isBackgroundLayer() const override;
+  bool takesKeyboard() const override;
 
 private:
   WlrLayershell* layershell() const;

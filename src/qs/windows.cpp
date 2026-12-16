@@ -2,6 +2,7 @@
 
 #include "appbar.h"
 #include "core.h"
+#include "wm/wm.h"
 
 #include <QGuiApplication>
 #include <QScreen>
@@ -163,7 +164,16 @@ void ProxyWindowBase::applyNow() {
   if (QScreen* target = targetScreen(); target && mWindow->screen() != target) mWindow->setScreen(target);
   updateGeometry();
   applyMask();
-  if (mWindow->isVisible() != mVisible) mWindow->setVisible(mVisible);
+  if (mWindow->isVisible() != mVisible) {
+    mWindow->setVisible(mVisible);
+    // A Wayland compositor gives an Exclusive or OnDemand layer surface the keyboard as it
+    // maps. Windows would leave it with whatever window had it: the menu would open while
+    // typing still went to the window underneath.
+    if (mVisible && takesKeyboard()) {
+      wm::takeForeground(reinterpret_cast<HWND>(mWindow->winId()));
+      mWindow->requestActivate();
+    }
+  }
   if (belowWindows()) AppBar::sinkToDesktop(mVisible ? quintptr(mWindow->winId()) : 0, isBackgroundLayer());
 }
 
@@ -330,6 +340,11 @@ WlrLayershell* PanelWindow::layershell() const {
 bool PanelWindow::isBackgroundLayer() const {
   const auto* shell = layershell();
   return shell && shell->layer() == WlrLayer::Background;
+}
+
+bool PanelWindow::takesKeyboard() const {
+  const auto* shell = layershell();
+  return shell && shell->keyboardFocus() != WlrKeyboardFocus::None;
 }
 
 bool PanelWindow::belowWindows() const {

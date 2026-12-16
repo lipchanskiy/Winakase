@@ -30,6 +30,10 @@ class QScreen;
 
 namespace winakase::wm {
 
+// Brings hwnd to the foreground even when Windows' foreground lock would refuse.
+// Returns whether it got there.
+bool takeForeground(HWND hwnd);
+
 struct Window {
   HWND hwnd = nullptr;
   int workspace = 0;

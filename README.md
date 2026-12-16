@@ -130,7 +130,7 @@ Windows: it locks the screen before any app can see it.
 ## Building
 
 Requirements:
-- Windows 11, x64.
+- Windows 11, x64 or ARM64.
 - Visual Studio 2026 (18) with the C++ workload. `build.cmd` expects the Community edition path.
 - Qt 6.12.1 for MSVC 2022 x64 in `C:\Qt\6.12.1\msvc2022_64`.
 - CMake and Ninja, which come with Visual Studio.
@@ -167,7 +167,7 @@ writes, HOME included, in `.sandbox`. `run.cmd` starts it against `vendor/omarch
 cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DWINAKASE_GUI=ON -DWINAKASE_VERSION=0.1.0 ...
 cmake --build build-release
 tools\package.ps1 -BuildDir build-release   # dist\Winakase: exe, Qt, MSVC runtime, share\winakase
-tools\msix.ps1 -Version 0.1.0 -Publisher "CN=..."   # dist\Winakase-0.1.0.0-x64.msix, unsigned
+tools\msix.ps1 -Version 0.1.0 -Publisher "CN=..."   # dist\Winakase-0.1.0.0-<arch>.msix, unsigned
 ```
 
 `WINAKASE_GUI=ON` builds without a console window. `dist\Winakase` runs as it is: with
@@ -179,8 +179,8 @@ virtualized: it behaves as the unpackaged build does.
 
 ### Releases
 
-`.github/workflows/release.yml` builds, packs and signs the MSIX with Azure Artifact
-Signing. A `v*` tag publishes a GitHub release with the package and the debug symbols.
+`.github/workflows/release.yml` builds and packs an MSIX for x64 and one for ARM64 (natively,
+on a Windows on Arm runner), then signs both with Azure Artifact Signing. A `v*` tag publishes a GitHub release with the package and the debug symbols.
 The workflow header lists the secrets and variables it reads.
 
 ## Roadmap

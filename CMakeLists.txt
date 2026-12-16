@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
-project(winakase-shell LANGUAGES CXX)
+project(winakase-shell VERSION 0.1.0 LANGUAGES CXX)
+
+# The release pipeline sets it from the tag (v1.2.3 -> 1.2.3).
+set(WINAKASE_VERSION "${PROJECT_VERSION}" CACHE STRING "Winakase version")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +14,7 @@ qt_standard_project_setup()
 
 add_executable(winakase-shell
   src/main.cpp
+  src/paths.cpp src/paths.h
   src/bindings.cpp src/bindings.h
   src/selftest.cpp src/selftest.h
   src/stage.cpp src/stage.h
@@ -35,7 +39,15 @@ add_executable(winakase-shell
 
 target_compile_definitions(winakase-shell PRIVATE
   WINAKASE_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+  WINAKASE_VERSION="${WINAKASE_VERSION}"
   NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE
 )
 target_include_directories(winakase-shell PRIVATE src)
+# Release builds are GUI programs: started at sign-in or from Start, no console window.
+# Development keeps the console (Ctrl+C stops the shell and restores the windows).
+option(WINAKASE_GUI "Build without a console window" OFF)
+if(WINAKASE_GUI)
+  set_target_properties(winakase-shell PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
+
 target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp)

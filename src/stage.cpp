@@ -1,11 +1,15 @@
 #include "stage.h"
 
+#include "paths.h"
+
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QStandardPaths>
 #include <QPainter>
 #include <QProcess>
@@ -30,7 +34,7 @@ bool generateBackground(const QString& themeDir, const QString& target) {
   const QString bg = themeColor(themeDir + QStringLiteral("/colors.toml"), QStringLiteral("background"));
   const QString accent = themeColor(themeDir + QStringLiteral("/colors.toml"), QStringLiteral("accent"));
   if (bg.isEmpty() || accent.isEmpty()) return false;
-  QFile svg(QStringLiteral(WINAKASE_SOURCE_DIR "/branding/winakase-mark.svg"));
+  QFile svg(paths().resources + QStringLiteral("/branding/winakase-mark.svg"));
   if (!svg.open(QIODevice::ReadOnly)) return false;
   const QString text = QString::fromUtf8(svg.readAll());
   // The mark is a 90 x 90 grid of rectangles.
@@ -183,13 +187,26 @@ bool makeJunction(const QString& link, const QString& target) {
 } // namespace
 
 bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
-  out.sandbox = QStringLiteral(WINAKASE_SOURCE_DIR "/.sandbox");
+  out.sandbox = paths().data;
   const QString stage = out.sandbox + QStringLiteral("/stage");
   out.omarchy = stage + QStringLiteral("/omarchy");
   out.shell = out.omarchy + QStringLiteral("/shell");
   out.imports = stage + QStringLiteral("/imports");
-  out.home = out.sandbox + QStringLiteral("/home");
+  out.home = paths().home;
 
+  // What was staged: Winakase's version and Omarchy's. A new installed build brings
+  // a new Omarchy; a checkout is restaged by hand (--restage), as it is edited live.
+  QString omarchyVersion;
+  if (QFile v(omarchySource + QStringLiteral("/version")); v.open(QIODevice::ReadOnly)) omarchyVersion = QString::fromUtf8(v.readAll()).trimmed();
+  const QString stampFile = stage + QStringLiteral("/stamp");
+  const QString stamp = paths().version + QLatin1Char(' ') + omarchyVersion;
+  if (paths().installed && QFileInfo::exists(out.shell + QStringLiteral("/shell.qml"))) {
+    QFile f(stampFile);
+    if (!f.open(QIODevice::ReadOnly) || QString::fromUtf8(f.readAll()).trimmed() != stamp) {
+      qInfo("stage: Winakase or Omarchy changed: restaging");
+      restage = true;
+    }
+  }
   if (restage) {
     // rmdir on a junction removes the link only; never recurse through it.
     QDir().rmdir(out.imports + QStringLiteral("/qs"));
@@ -202,16 +219,35 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
       return false;
     }
     synthesizeQmldirs(out.shell);
+    if (QFile f(stampFile); f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write((stamp + QLatin1Char('\n')).toUtf8());
   }
 
   // Our branding replaces Omarchy's marks (its logo and wordmark are not ours to ship).
   // Applied on every start so edits under branding/overlay show up without --restage.
-  const QString overlay = QStringLiteral(WINAKASE_SOURCE_DIR "/branding/overlay");
+  const QString overlay = paths().resources + QStringLiteral("/branding/overlay");
   if (QFileInfo::exists(overlay) && !copyTree(overlay, out.omarchy)) qWarning("failed to apply branding overlay");
   // Winakase's Windows content in Omarchy's places: the menu, built on winget, Windows
   // Settings and the rest of what Windows has (windows/overlay).
-  const QString windowsOverlay = QStringLiteral(WINAKASE_SOURCE_DIR "/windows/overlay");
+  const QString windowsOverlay = paths().resources + QStringLiteral("/windows/overlay");
   if (QFileInfo::exists(windowsOverlay) && !copyTree(windowsOverlay, out.omarchy)) qWarning("failed to apply Windows overlay");
+
+  // Winakase's defaults where they differ from Omarchy's: an opaque bar (Omarchy's
+  // default is none, see-through). Only the defaults: a user's own shell.json wins.
+  {
+    const QString defaults = out.omarchy + QStringLiteral("/config/omarchy/shell.json");
+    QFile f(defaults);
+    if (f.open(QIODevice::ReadOnly)) {
+      QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+      f.close();
+      QJsonObject root = doc.object();
+      QJsonObject bar = root.value(QStringLiteral("bar")).toObject();
+      if (!root.isEmpty() && bar.value(QStringLiteral("background")).toString() != QLatin1String("opaque")) {
+        bar.insert(QStringLiteral("background"), QStringLiteral("opaque"));
+        root.insert(QStringLiteral("bar"), bar);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+      }
+    }
+  }
 
   QDir().mkpath(out.imports);
   if (!makeJunction(out.imports + QStringLiteral("/qs"), out.shell)) {
@@ -270,7 +306,7 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
   QDir().mkpath(plugins);
   // Winakase's own bar widgets, as third-party plugins (Omarchy's stay unmodified),
   // refreshed on every start like the branding.
-  const QDir ours(QStringLiteral(WINAKASE_SOURCE_DIR "/plugins"));
+  const QDir ours(paths().resources + QStringLiteral("/plugins"));
   for (const QString& id : ours.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
     if (!copyTree(ours.filePath(id), plugins + QLatin1Char('/') + id)) qWarning("failed to install plugin %s", qPrintable(id));
   }

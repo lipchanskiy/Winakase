@@ -127,7 +127,6 @@ Requirements:
 - Visual Studio 2026 (18) with the C++ workload. `build.cmd` expects the Community edition path.
 - Qt 6.12.1 for MSVC 2022 x64 in `C:\Qt\6.12.1\msvc2022_64`.
 - CMake and Ninja, which come with Visual Studio.
-- Git for Windows: Omarchy's plugin scanner runs on its Perl.
 - Recommended: a JetBrainsMono Nerd Font, which Omarchy's icons come from.
 
 ```bat
@@ -137,7 +136,8 @@ build.cmd
 run.cmd
 ```
 
-`run.cmd` starts the shell against `vendor/omarchy`. Whatever ends the shell, it then runs
+Run from the source tree, the shell finds its files in the checkout and keeps everything it
+writes, HOME included, in `.sandbox`. `run.cmd` starts it against `vendor/omarchy`. Whatever ends the shell, it then runs
 `--restore` as a safety net. Useful switches and variables:
 
 | | |
@@ -149,12 +149,34 @@ run.cmd
 | `WINAKASE_KEEP_TASKBAR=1` | Leave the Windows taskbar alone |
 | `WINAKASE_NO_TOASTS=1` | Don't take over Windows notifications |
 | `WINAKASE_KEEP_BANNERS=1` | Take them over, but keep Windows' own pop-ups too |
+| `WINAKASE_DATA=<dir>`, `WINAKASE_HOME=<dir>` | Where the shell keeps its state, and its HOME |
 
-`tools/test` has the test windows and probes the window-manager checks use. `TODO.md` is the working log.
+`tools/test` has the test windows and probes the window-manager checks use.
+
+### Packaging
+
+```powershell
+cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DWINAKASE_GUI=ON -DWINAKASE_VERSION=0.1.0 ...
+cmake --build build-release
+tools\package.ps1 -BuildDir build-release   # dist\Winakase: exe, Qt, MSVC runtime, share\winakase
+tools\msix.ps1 -Version 0.1.0 -Publisher "CN=..."   # dist\Winakase-0.1.0.0-x64.msix, unsigned
+```
+
+`WINAKASE_GUI=ON` builds without a console window. `dist\Winakase` runs as it is: with
+`share\winakase` beside the exe, the shell keeps its state in `%LOCALAPPDATA%\Winakase` and
+uses the real profile as HOME, so its settings are in `~/.config/winakase`.
+
+The MSIX starts Winakase at sign-in, and its file and registry writes are not
+virtualized: it behaves as the unpackaged build does.
+
+### Releases
+
+`.github/workflows/release.yml` builds, packs and signs the MSIX with Azure Artifact
+Signing. A `v*` tag publishes a GitHub release with the package and the debug symbols.
+The workflow header lists the secrets and variables it reads.
 
 ## Roadmap
 
-- A self-contained build and an MSIX package, signed, with start at sign-in.
 - Multi-monitor polish: the code is there; it needs testing.
 - Inactive and gradient borders.
 - More of Omarchy's commands with Windows implementations.
@@ -167,4 +189,4 @@ affiliated with or endorsed by Omarchy or Basecamp.
 
 ## License
 
-Not chosen yet.
+[MIT](LICENSE). Omarchy, in `vendor/omarchy`, is under its own MIT license.

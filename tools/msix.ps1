@@ -25,8 +25,16 @@ Set-Location (Split-Path -Parent $PSScriptRoot)
 $v = [version]($Version -replace '^v', '' -replace '-.*$', '')
 $msixVersion = "{0}.{1}.{2}.0" -f $v.Major, $v.Minor, [math]::Max($v.Build, 0)
 
+# The architecture the exe was built for, from its PE header: x64 or arm64.
+function Get-ExeArch([string]$path) {
+  $bytes = [IO.File]::ReadAllBytes($path)
+  $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3c) + 4)
+  switch ($machine) { 0x8664 { "x64" } 0xAA64 { "arm64" } default { throw ("unknown machine 0x{0:x} in $path" -f $machine) } }
+}
+$arch = Get-ExeArch (Join-Path $App "winakase-shell.exe")
+
 $manifest = Get-Content packaging\AppxManifest.xml -Raw
-$manifest = $manifest.Replace("{Version}", $msixVersion).Replace("{Publisher}", [Security.SecurityElement]::Escape($Publisher))
+$manifest = $manifest.Replace("{Version}", $msixVersion).Replace("{Arch}", $arch).Replace("{Publisher}", [Security.SecurityElement]::Escape($Publisher))
 Set-Content (Join-Path $App "AppxManifest.xml") $manifest -Encoding utf8NoBOM
 
 # Tile icons: the mark's rectangles scaled onto a transparent square with a margin.
@@ -59,7 +67,7 @@ $makeappx = Get-ChildItem $kits -Directory | Where-Object Name -match '^10\.' | 
   ForEach-Object { Join-Path $_.FullName "x64\makeappx.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $makeappx) { throw "makeappx.exe not found under $kits (Windows SDK)" }
 
-$msix = Join-Path $Out "Winakase-$msixVersion-x64.msix"
+$msix = Join-Path $Out "Winakase-$msixVersion-$arch.msix"
 & $makeappx pack /o /h SHA256 /d $App /p $msix | Select-String -Pattern "error|succeeded" | ForEach-Object { $_.Line }
 if ($LASTEXITCODE) { throw "makeappx failed ($LASTEXITCODE)" }
 Write-Output $msix

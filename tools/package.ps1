@@ -18,6 +18,13 @@ Set-Location $root
 
 $exe = Join-Path $BuildDir "winakase-shell.exe"
 if (-not (Test-Path $exe)) { throw "no ${exe}: build first" }
+# The architecture the exe was built for, from its PE header: x64 or arm64.
+function Get-ExeArch([string]$path) {
+  $bytes = [IO.File]::ReadAllBytes($path)
+  $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3c) + 4)
+  switch ($machine) { 0x8664 { "x64" } 0xAA64 { "arm64" } default { throw ("unknown machine 0x{0:x} in $path" -f $machine) } }
+}
+$arch = Get-ExeArch $exe
 $app = Join-Path $Out "Winakase"
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 New-Item -ItemType Directory -Force $app | Out-Null
@@ -36,7 +43,7 @@ if (-not $redist) {
   $redist = Get-ChildItem (Join-Path $vs "VC\Redist\MSVC") -Directory | Where-Object Name -match '^\d' |
     Sort-Object { [version]$_.Name } | Select-Object -Last 1 -ExpandProperty FullName
 }
-$crt = Get-ChildItem (Join-Path $redist "x64") -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
+$crt = Get-ChildItem (Join-Path $redist $arch) -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
 if (-not $crt) { throw "no MSVC runtime under $redist" }
 Copy-Item (Join-Path $crt.FullName "*.dll") $app
 

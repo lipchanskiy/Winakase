@@ -22,8 +22,18 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    runs-on: windows-2025
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2025
+            qt: msvc2022_64
+          - arch: arm64
+            # Native Windows on Arm: Qt's arm64 tools (moc, windeployqt) run there as they are.
+            runner: windows-11-arm
+            qt: msvc2022_arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -36,20 +46,22 @@ jobs:
         uses: actions/cache@v4
         with:
           path: C:\Qt\6.12.1
-          key: qt-6.12.1-msvc2022_64-${{ hashFiles('tools/install-qt.ps1') }}
+          key: qt-6.12.1-${{ matrix.qt }}-${{ hashFiles('tools/install-qt.ps1') }}
 
       - name: Install Qt
         if: steps.qt-cache.outputs.cache-hit != 'true'
         shell: pwsh
-        run: ./tools/install-qt.ps1 -Version 6.12.1 -Dest C:\Qt
+        run: ./tools/install-qt.ps1 -Version 6.12.1 -Arch ${{ matrix.qt }} -Dest C:\Qt
 
       - name: Qt environment
         shell: pwsh
         run: |
-          "QT_ROOT_DIR=C:\Qt\6.12.1\msvc2022_64" >> $env:GITHUB_ENV
-          "CMAKE_PREFIX_PATH=C:\Qt\6.12.1\msvc2022_64" >> $env:GITHUB_ENV
+          "QT_ROOT_DIR=C:\Qt\6.12.1\${{ matrix.qt }}" >> $env:GITHUB_ENV
+          "CMAKE_PREFIX_PATH=C:\Qt\6.12.1\${{ matrix.qt }}" >> $env:GITHUB_ENV
 
       - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}
 
       - name: Version
         shell: pwsh
@@ -75,6 +87,27 @@ jobs:
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=Winakase' }}
         run: ./tools/msix.ps1 -Version $env:VERSION -Publisher $env:MSIX_PUBLISHER
 
+      - name: Symbols
+        shell: pwsh
+        run: Compress-Archive build/winakase-shell.pdb "dist/winakase-shell-$env:VERSION-${{ matrix.arch }}-pdb.zip"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: winakase-${{ matrix.arch }}
+          path: |
+            dist/*.msix
+            dist/*-pdb.zip
+
+  # Signing and the release in one place, on x64, for both architectures' packages.
+  release:
+    needs: build
+    runs-on: windows-2025
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Sign
         if: ${{ vars.SIGNING_ENDPOINT != '' }}
         uses: azure/artifact-signing-action@v2
@@ -90,10 +123,6 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-
-      - name: Symbols
-        shell: pwsh
-        run: Compress-Archive build/winakase-shell.pdb "dist/winakase-shell-$env:VERSION-pdb.zip"
 
       - uses: actions/upload-artifact@v5
         with:

@@ -6,6 +6,8 @@
 .DESCRIPTION
   For CI. Qt 6.12's repository keeps one folder per architecture
   (qt6_6121/qt6_6121_msvc2022_64), which aqtinstall 3.3 does not read yet.
+  -Arch msvc2022_arm64 installs the native Windows on Arm build, which lives in
+  the windows_arm64 tree as qt6_6121/qt6_6121.
   Prints the Qt prefix (for CMAKE_PREFIX_PATH and QT_ROOT_DIR).
 
 .EXAMPLE
@@ -16,13 +18,13 @@ param(
   [string]$Arch = "msvc2022_64",
   [string]$Dest = "C:\Qt",
   [string[]]$Modules = @("qtbase", "qtdeclarative", "qtsvg"),
-  [string]$Mirror = "https://download.qt.io/online/qtsdkrepository/windows_x86/desktop"
+  [string]$Mirror = "https://download.qt.io/online/qtsdkrepository"
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 $v = $Version -replace '\.', ''
-$repo = "$Mirror/qt6_$v/qt6_${v}_$Arch"
+$repo = if ($Arch -match 'arm64$') { "$Mirror/windows_arm64/desktop/qt6_$v/qt6_$v" } else { "$Mirror/windows_x86/desktop/qt6_$v/qt6_${v}_$Arch" }
 $package = "qt.qt6.$v.win64_$Arch"
 [xml]$updates = (Invoke-WebRequest "$repo/Updates.xml").Content
 $entry = $updates.Updates.PackageUpdate | Where-Object { $_.Name -eq $package }

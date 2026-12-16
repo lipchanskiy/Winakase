@@ -26,7 +26,7 @@ Copy-Item "$env:LOCALAPPDATA\Winakase\winakase.log" "$env:TEMP\winakase-crash.lo
 
 Read the end of it. What to look for:
 
-- `crash: exception 0x... at <module>+0x... (thread ...)`: Winakase caught a crash. The module and offset say where. With the release's debug symbols (`winakase-shell-<version>-pdb.zip` on the GitHub release) a developer can turn the offset into a source line; the user can attach the line to a bug report as it is.
+- `crash: exception 0x... at <module>+0x... (thread ...)`: Winakase caught a crash. The module and offset say where. With the release's debug symbols (`winakase-shell-<version>-<x64|arm64>-pdb.zip` on the GitHub release) a developer can turn the offset into a source line; the user can attach the line to a bug report as it is.
 - QML errors and warnings (a `.qml` path with a line number): a problem in Omarchy's shell or in a plugin, named by its path. A user plugin's path is under `.config/winakase/plugins`.
 - `cannot stage Omarchy`: Winakase couldn't prepare its files in `%LOCALAPPDATA%\Winakase\stage`. Check free disk space and that the folder is writable.
 

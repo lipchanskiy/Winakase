@@ -1,0 +1,228 @@
+#include "selftest.h"
+
+#include "qs/hyprland.h"
+#include "wm/wm.h"
+
+#include <QGuiApplication>
+#include <QTimer>
+
+#include <dwmapi.h>
+
+#include <functional>
+#include <memory>
+
+namespace winakase {
+namespace {
+
+struct Step {
+  QString dispatch;
+  std::function<bool()> check;
+  QString expect;
+};
+
+bool testVisible() {
+  for (const auto& w : wm::WindowManager::instance()->windows()) return IsWindowVisible(w.hwnd);
+  return false;
+}
+
+int focusedWorkspace() {
+  auto* ws = qs::Hyprland::instance()->focusedWorkspace();
+  return ws ? ws->property("id").toInt() : 0;
+}
+
+int testWorkspace() {
+  for (const auto& w : wm::WindowManager::instance()->windows()) return w.workspace;
+  return 0;
+}
+
+QRect visibleOf(HWND hwnd) {
+  RECT r{};
+  DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r));
+  return QRect(QPoint(r.left, r.top), QPoint(r.right - 1, r.bottom - 1));
+}
+
+QList<wm::Window> tiledWindows() {
+  QList<wm::Window> out;
+  for (const auto& w : wm::WindowManager::instance()->windows()) {
+    if (w.tiled) out << w;
+  }
+  return out;
+}
+
+// The tiles fill the area: inside it, no overlaps, and together nearly all of it.
+bool tilesFill(int expected) {
+  auto* wm = wm::WindowManager::instance();
+  const auto tiles = tiledWindows();
+  if (tiles.size() != expected) {
+    qInfo("selftest:   %d tiled, expected %d", int(tiles.size()), expected);
+    return false;
+  }
+  const QRect area = wm->tilingArea(wm->activeWorkspace(), nullptr);
+  qint64 covered = 0;
+  for (int i = 0; i < tiles.size(); i++) {
+    const QRect a = visibleOf(tiles[i].hwnd);
+    qInfo("selftest:   tile %d at %d,%d %dx%d", i, a.x(), a.y(), a.width(), a.height());
+    if (!area.adjusted(-2, -2, 2, 2).contains(a)) return false;
+    for (int j = i + 1; j < tiles.size(); j++) {
+      if (a.adjusted(2, 2, -2, -2).intersects(visibleOf(tiles[j].hwnd))) return false;
+    }
+    covered += qint64(a.width()) * a.height();
+  }
+  return covered > qint64(area.width()) * area.height() * 9 / 10;
+}
+
+void runTilingTest() {
+  auto* wm = wm::WindowManager::instance();
+  auto* hypr = qs::Hyprland::instance();
+  qInfo("selftest: tiling, %d managed window(s)", int(wm->windows().size()));
+  if (wm->windows().size() != 3) {
+    qWarning("selftest: FAIL expected three managed test windows");
+    QGuiApplication::quit();
+    return;
+  }
+  const HWND first = wm->windows().first().hwnd;
+  auto before = std::make_shared<QRect>();
+
+  struct TStep {
+    std::function<void()> act;
+    std::function<bool()> check;
+    QString expect;
+  };
+  auto dispatch = [hypr](const char* request) { return [hypr, request] { hypr->dispatch(QString::fromLatin1(request)); }; };
+  auto remember = [first, before](std::function<void()> act) {
+    return [first, before, act] {
+      *before = visibleOf(first);
+      act();
+    };
+  };
+  auto steps = std::make_shared<QList<TStep>>(QList<TStep>{
+      {[wm] { wm->setLayout(wm->activeWorkspace(), QStringLiteral("dwindle")); }, [] { return tilesFill(3); },
+       QStringLiteral("dwindle tiles the three windows over the work area")},
+      {[wm, first] { wm->activate(first); }, [wm, first] { return wm->activeWindow() == first; },
+       QStringLiteral("first test window active")},
+      {remember(dispatch("hl.dsp.window.resize({ x = 100, y = 0, relative = true })")),
+       [first, before] { return qAbs(visibleOf(first).width() - before->width()) >= 50 && tilesFill(3); },
+       QStringLiteral("resize by 100 changes its width")},
+      {remember([wm, hypr, first] {
+         // Toward the middle of the area, where its neighbour is.
+         const bool right = visibleOf(first).center().x() > wm->tilingArea(wm->activeWorkspace(), nullptr).center().x();
+         hypr->dispatch(right ? QStringLiteral("hl.dsp.window.swap({ direction = \"l\" })")
+                              : QStringLiteral("hl.dsp.window.swap({ direction = \"r\" })"));
+       }),
+       [first, before] { return visibleOf(first) != *before && tilesFill(3); }, QStringLiteral("swap toward its neighbour moves it")},
+      {remember(dispatch("hl.dsp.layout(\"togglesplit\")")), [first, before] { return visibleOf(first) != *before && tilesFill(3); },
+       QStringLiteral("togglesplit changes its split, tiles still fill")},
+      {dispatch("hl.dsp.window.float({ action = \"toggle\" })"), [] { return tilesFill(2); },
+       QStringLiteral("float: the other two fill the area")},
+      {dispatch("hl.dsp.window.float({ action = \"toggle\" })"), [] { return tilesFill(3); },
+       QStringLiteral("tile again: three tiles")},
+      {remember(dispatch("hl.dsp.window.fullscreen({ mode = \"fullscreen\" })")),
+       [first] {
+         RECT r{};
+         HMONITOR m = MonitorFromWindow(first, MONITOR_DEFAULTTONEAREST);
+         MONITORINFO mi{sizeof(mi)};
+         GetMonitorInfoW(m, &mi);
+         r = mi.rcMonitor;
+         return visibleOf(first) == QRect(QPoint(r.left, r.top), QPoint(r.right - 1, r.bottom - 1));
+       },
+       QStringLiteral("fullscreen covers the monitor")},
+      {dispatch("hl.dsp.window.fullscreen({ mode = \"fullscreen\" })"), [first, before] { return visibleOf(first) == *before; },
+       QStringLiteral("fullscreen again: back in its tile")},
+      {dispatch("hl.dsp.window.close()"), [] { return tilesFill(2); }, QStringLiteral("close: the other two fill the area")},
+      {{}, {}, QStringLiteral("quit")},
+  });
+
+  auto index = std::make_shared<int>(0);
+  auto failures = std::make_shared<int>(0);
+  auto pending = std::make_shared<bool>(false);
+  auto* timer = new QTimer(qGuiApp);
+  timer->setInterval(900);
+  QObject::connect(timer, &QTimer::timeout, [=] {
+    if (*pending) {
+      const bool ok = steps->at(*index).check();
+      *failures += !ok;
+      qInfo("selftest: %s %s", ok ? "PASS" : "FAIL", qPrintable(steps->at(*index).expect));
+      *pending = false;
+      ++*index;
+    }
+    if (*index >= steps->size() - 1) {
+      timer->stop();
+      qInfo("selftest: done, %d failure(s)", *failures);
+      QGuiApplication::quit();
+      return;
+    }
+    steps->at(*index).act();
+    *pending = true;
+  });
+  timer->start();
+}
+
+} // namespace
+
+void runSelfTest() {
+  if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("tile")) {
+    runTilingTest();
+    return;
+  }
+  auto* wm = wm::WindowManager::instance();
+  auto* hypr = qs::Hyprland::instance();
+  const QString mon = wm->monitors().isEmpty() ? QString() : wm->monitors().first().name;
+  qInfo("selftest: %d managed window(s), monitor %s", int(wm->windows().size()), qPrintable(mon));
+  if (wm->windows().size() != 1) {
+    qWarning("selftest: FAIL expected exactly one managed test window");
+    QGuiApplication::quit();
+    return;
+  }
+  const HWND hwnd = wm->windows().first().hwnd;
+
+  auto steps = std::make_shared<QList<Step>>(QList<Step>{
+      {QStringLiteral("o.workspaces.focus(2, \"%1\")").arg(mon), [] { return !testVisible() && focusedWorkspace() == 2; },
+       QStringLiteral("workspace 2 shown, test window hidden")},
+      {QStringLiteral("hl.dsp.focus({ workspace = \"1\" })"), [] { return testVisible() && focusedWorkspace() == 1; },
+       QStringLiteral("back on 1, test window visible")},
+      {QStringLiteral("activate"), [hwnd] { return wm::WindowManager::instance()->activeWindow() == hwnd; },
+       QStringLiteral("test window is the active window")},
+      {QStringLiteral("o.workspaces.move_window(3, false)"), [] { return !testVisible() && testWorkspace() == 3 && focusedWorkspace() == 1; },
+       QStringLiteral("moved silently to 3: hidden, still on 1")},
+      {QStringLiteral("hl.dsp.focus({ workspace = \"m+1\" })"), [] { return testVisible() && focusedWorkspace() == 3; },
+       QStringLiteral("m+1 goes to the next occupied workspace (3)")},
+      {QStringLiteral("workspace previous_per_monitor"), [] { return !testVisible() && focusedWorkspace() == 1; },
+       QStringLiteral("previous_per_monitor returns to 1")},
+      {QStringLiteral("hyprctl"), [] { return qs::Hyprland::instance()->json(QStringLiteral("workspaces")).contains("\"id\":3"); },
+       QStringLiteral("hyprctl -j workspaces lists workspace 3")},
+      {QStringLiteral("quit"), [] { return true; }, QStringLiteral("restore on exit")},
+  });
+
+  auto index = std::make_shared<int>(0);
+  auto failures = std::make_shared<int>(0);
+  auto* timer = new QTimer(qGuiApp);
+  timer->setInterval(700);
+  auto pendingCheck = std::make_shared<bool>(false);
+  QObject::connect(timer, &QTimer::timeout, [=] {
+    if (*pendingCheck) {
+      const Step& step = steps->at(*index);
+      const bool ok = step.check();
+      *failures += !ok;
+      qInfo("selftest: %s %s", ok ? "PASS" : "FAIL", qPrintable(step.expect));
+      if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("kill")) {
+        qInfo("selftest: killing the process with the test window hidden");
+        TerminateProcess(GetCurrentProcess(), 9); // no cleanup at all: only the journal survives
+      }
+      *pendingCheck = false;
+      ++*index;
+    }
+    if (*index >= steps->size() - 1) {
+      timer->stop();
+      qInfo("selftest: done, %d failure(s)", *failures);
+      QGuiApplication::quit();
+      return;
+    }
+    const Step& step = steps->at(*index);
+    if (step.dispatch == QLatin1String("activate")) SetForegroundWindow(hwnd);
+    else if (step.dispatch != QLatin1String("hyprctl")) hypr->dispatch(step.dispatch);
+    *pendingCheck = true;
+  });
+  timer->start();
+}
+
+} // namespace winakase

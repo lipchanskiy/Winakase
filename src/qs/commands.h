@@ -1,0 +1,42 @@
+#pragma once
+
+// Command bridge: how the Linux commands Omarchy's QML runs are answered on Windows.
+//
+//  1. Builtins answered in-process (hyprctl, against winakase-wm).
+//  2. Windows implementations in <project>/windows/bin/<name>.ps1, with the same
+//     arguments and output contract as Omarchy's bin/<name>.
+//  3. Anything else is recorded and fails like a missing command (exit 127).
+
+#include <QByteArray>
+#include <QString>
+#include <QStringList>
+
+#include <functional>
+
+namespace winakase::qs {
+
+struct BuiltinResult {
+  int exitCode = 0;
+  QByteArray out;
+  QByteArray err;
+};
+
+void setCommandRoot(const QString& windowsBinDir);
+
+// Strips the wrappers Omarchy puts around commands for Linux children
+// (`env -u ... cmd`, `bash -lc 'exec "$@"' bash cmd`) down to the command itself.
+QStringList unwrapCommand(const QStringList& command);
+
+bool runBuiltin(const QStringList& command, BuiltinResult& result);
+
+// omarchy-shell <target> <method> [args...]: Omarchy's IPC into the running shell, which
+// its own socket answers through IpcRegistry.call. Set once the shell has loaded.
+// Returns false when nothing ran (no such target or method).
+using IpcCall = std::function<bool(const QString& target, const QString& method, const QStringList& args, QString* output)>;
+void setIpcCall(IpcCall call);
+// Quickshell.execDetached / Process.startDetached: builtin, Windows script, or recorded.
+void launchDetached(const QStringList& command);
+
+bool resolveScript(const QStringList& command, QString& program, QStringList& args);
+
+} // namespace winakase::qs

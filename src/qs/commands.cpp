@@ -9,7 +9,9 @@
 #include "wm/hotkeys.h"
 #include "log.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QTimer>
 #include <QProcess>
 #include <QFileInfo>
 #include <QTimeZone>
@@ -448,6 +450,13 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   if (name == QLatin1String("hyprctl")) return hyprctl(command.mid(1), result);
   if (menuGuards(command, result)) return true;
   if (name == QLatin1String("scan-plugins")) return scanPlugins(command.mid(1), result);
+  // Quit Winakase (System menu): the normal way out, which puts the windows, the
+  // taskbar and the notification banners back. After the command has answered.
+  if (name == QLatin1String("winakase-quit")) {
+    qInfo("quit requested");
+    QTimer::singleShot(200, QCoreApplication::instance(), [] { QCoreApplication::quit(); });
+    return true;
+  }
   if (name == QLatin1String("omarchy-shell")) return omarchyShell(command.mid(1), result);
   // The keybindings list (Learn > Keybindings): what our hotkeys really bind.
   if (name == QLatin1String("omarchy-menu-keybindings")) {

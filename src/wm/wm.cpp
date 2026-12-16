@@ -1,0 +1,2142 @@
+#include "wm.h"
+
+#include "cloak.h"
+#include "qs/appbar.h"
+#include "qs/tray.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
+#include <QRegularExpression>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QSet>
+#include <QTextStream>
+#include <QTimer>
+#include <QDateTime>
+
+#include <dwmapi.h>
+#include <shellapi.h>
+
+#include <algorithm>
+
+namespace winakase::wm {
+namespace {
+
+WindowManager* gInstance = nullptr;
+
+QString screenName(const QString& deviceName) {
+  QString n = deviceName;
+  if (n.startsWith(QLatin1String("\\\\.\\"))) n = n.mid(4);
+  return n;
+}
+
+QString windowText(HWND hwnd) {
+  wchar_t buf[512];
+  const int n = GetWindowTextW(hwnd, buf, 512);
+  return QString::fromWCharArray(buf, n);
+}
+
+QString windowClass(HWND hwnd) {
+  wchar_t buf[256];
+  const int n = GetClassNameW(hwnd, buf, 256);
+  return QString::fromWCharArray(buf, n);
+}
+
+QString processNameOf(HWND hwnd) {
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!process) return {};
+  wchar_t buf[MAX_PATH];
+  DWORD size = MAX_PATH;
+  QString name;
+  if (QueryFullProcessImageNameW(process, 0, buf, &size)) name = QFileInfo(QString::fromWCharArray(buf, int(size))).fileName();
+  CloseHandle(process);
+  return name;
+}
+
+// Windows 11 frame attributes (older SDKs lack the names).
+constexpr DWORD kDwmBorderColor = 34;       // DWMWA_BORDER_COLOR
+constexpr DWORD kDwmCornerPreference = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
+constexpr COLORREF kDwmColorDefault = 0xFFFFFFFF;
+constexpr int kCornerDefault = 0, kCornerSquare = 1;
+
+// Puts a window's frame back the way the app had it: no border colour of ours, rounded.
+void resetFrame(HWND hwnd) {
+  const COLORREF color = kDwmColorDefault;
+  DwmSetWindowAttribute(hwnd, kDwmBorderColor, &color, sizeof(color));
+  const int corner = kCornerDefault;
+  DwmSetWindowAttribute(hwnd, kDwmCornerPreference, &corner, sizeof(corner));
+}
+
+bool isCloaked(HWND hwnd) {
+  DWORD cloaked = 0;
+  return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
+}
+
+void CALLBACK winEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG idChild, DWORD, DWORD) {
+  if (!gInstance || !hwnd || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) return;
+  if (GetAncestor(hwnd, GA_ROOT) != hwnd) return;
+  gInstance->onWinEvent(event, hwnd);
+}
+
+BOOL CALLBACK enumProc(HWND hwnd, LPARAM param) {
+  reinterpret_cast<QList<HWND>*>(param)->append(hwnd);
+  return TRUE;
+}
+
+} // namespace
+
+WindowManager::WindowManager(const QString& journalPath, QObject* parent): QObject(parent), mJournalPath(journalPath) {
+  gInstance = this;
+  Tiler::minSizeOf = [this](HWND hwnd) { return mMinSize.value(hwnd); };
+  mSettleTimer = new QTimer(this);
+  mSettleTimer->setSingleShot(true);
+  mSettleTimer->setInterval(250);
+  connect(mSettleTimer, &QTimer::timeout, this, &WindowManager::settle);
+}
+
+WindowManager::~WindowManager() {
+  for (auto hook : mHooks) {
+    if (hook) UnhookWinEvent(hook);
+  }
+  restoreAll();
+  gInstance = nullptr;
+}
+
+WindowManager* WindowManager::instance() { return gInstance; }
+
+int WindowManager::restoreFromJournal(const QString& journalPath) {
+  QFile file(journalPath);
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return 0;
+  int restored = 0;
+  QTextStream in(&file);
+  // "<hwnd> <pid>": hidden by us. "<hwnd> <pid> P <showCmd> <l> <t> <r> <b>": where the
+  // window was before the layout moved it (written before the "hidden" lines).
+  while (!in.atEnd()) {
+    const QStringList parts = in.readLine().split(QLatin1Char(' '));
+    if (parts.size() == 2 && parts[0] == QLatin1String("T")) {
+      // "T <state>": the taskbar's auto-hide state before the shell, and it was hidden.
+      APPBARDATA abd{};
+      abd.cbSize = sizeof(abd);
+      abd.hWnd = qs::explorerTray();
+      abd.lParam = LPARAM(parts[1].toUInt());
+      SHAppBarMessage(ABM_SETSTATE, &abd);
+      for (HWND w = FindWindowExW(nullptr, nullptr, L"Shell_SecondaryTrayWnd", nullptr); w; w = FindWindowExW(nullptr, w, L"Shell_SecondaryTrayWnd", nullptr))
+        ShowWindow(w, SW_SHOWNA);
+      if (abd.hWnd) ShowWindow(abd.hWnd, SW_SHOWNA);
+      continue;
+    }
+    if (parts.size() < 2) continue;
+    const auto hwnd = reinterpret_cast<HWND>(parts[0].toULongLong(nullptr, 16));
+    DWORD pid = 0;
+    // HWNDs get reused; only touch the window if it still belongs to the same process.
+    if (!IsWindow(hwnd) || !GetWindowThreadProcessId(hwnd, &pid) || pid != parts[1].toULong()) continue;
+    resetFrame(hwnd);
+    if (parts.size() == 8 && parts[2] == QLatin1String("P")) {
+      // Screen coordinates in physical pixels (this process is per-monitor DPI aware).
+      if (parts[3] == QLatin1String("2") || parts[3] == QLatin1String("3")) {
+        // Minimized before the shell: minimized again, with its restored rectangle.
+        if (!IsWindowVisible(hwnd)) restored++;
+        RECT r{parts[4].toInt(), parts[5].toInt(), parts[6].toInt(), parts[7].toInt()};
+        WINDOWPLACEMENT wp{};
+        wp.length = sizeof(wp);
+        GetWindowPlacement(hwnd, &wp);
+        // Placement rectangles are relative to the work area, not the screen.
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi))
+          OffsetRect(&r, mi.rcMonitor.left - mi.rcWork.left, mi.rcMonitor.top - mi.rcWork.top);
+        wp.rcNormalPosition = r;
+        wp.flags = parts[3] == QLatin1String("3") ? WPF_RESTORETOMAXIMIZED : 0;
+        wp.showCmd = SW_SHOWMINNOACTIVE;
+        SetWindowPlacement(hwnd, &wp);
+      } else if (parts[3] == QLatin1String("1")) {
+        if (!IsWindowVisible(hwnd)) restored++;
+        ShowWindowAsync(hwnd, SW_SHOWMAXIMIZED);
+      } else {
+        if (IsZoomed(hwnd)) ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        const int l = parts[4].toInt(), t = parts[5].toInt();
+        SetWindowPos(hwnd, nullptr, l, t, parts[6].toInt() - l, parts[7].toInt() - t,
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+      }
+      continue;
+    }
+    if (parts.size() >= 3 && parts[2] == QLatin1String("C")) {
+      // Cloaked by us: uncloak (it never stopped being "visible").
+      if (setCloaked(hwnd, false)) restored++;
+      else qWarning("wm: could not uncloak a window of process %lu", pid);
+      continue;
+    }
+    if (!IsWindowVisible(hwnd)) {
+      ShowWindowAsync(hwnd, SW_SHOWNA);
+      restored++;
+    }
+  }
+  file.close();
+  QFile::remove(journalPath);
+  return restored;
+}
+
+void WindowManager::start() {
+  if (const int n = restoreFromJournal(mJournalPath)) qWarning("wm: restored %d windows hidden by a previous run", n);
+  rebuildMonitors();
+  if (!qEnvironmentVariableIsSet("WINAKASE_KEEP_TASKBAR")) hideTaskbar();
+  reloadTheme();
+  scanWindows();
+  updateActive(GetForegroundWindow());
+
+  const DWORD flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+  mHooks[0] = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, winEventProc, 0, 0, flags);
+  mHooks[1] = SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, nullptr, winEventProc, 0, 0, flags);
+  mHooks[2] = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, nullptr, winEventProc, 0, 0, flags);
+  mHooks[3] = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, nullptr, winEventProc, 0, 0, flags);
+  mHooks[5] = SetWinEventHook(EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_UNCLOAKED, nullptr, winEventProc, 0, 0, flags);
+  mHooks[4] = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, winEventProc, 0, 0, flags);
+
+  // The windows already open are spread over the monitor's workspaces, a few per
+  // workspace, the most recently used on the one shown: a dozen apps in one layout
+  // would get tiles smaller than they can shrink to. Bottom of the stack goes in first,
+  // so the window on top ends up the most recent split. Where they were is journaled:
+  // any exit shows them all again where they were.
+  {
+    const int perWorkspace = qBound(1, qEnvironmentVariableIsSet("WINAKASE_TILES_PER_WORKSPACE")
+                                           ? qEnvironmentVariableIntValue("WINAKASE_TILES_PER_WORKSPACE") : 3, 10);
+    QList<HWND> order; // top of the z-order first
+    EnumWindows(enumProc, reinterpret_cast<LPARAM>(&order));
+    QHash<int, int> placedOnMonitor;
+    QList<HWND> toTile;
+    for (HWND hwnd : std::as_const(order)) {
+      auto it = mWindows.find(hwnd);
+      // Minimized ones too: without a taskbar there is nowhere to restore them from.
+      if (it == mWindows.end() || it->hiddenByUs || it->unmanageable || !isTiled(layoutOf(it->workspace)) || !tileableStyle(hwnd)) continue;
+      const int mon = monitorOfWorkspace(it->workspace);
+      const int n = placedOnMonitor[mon]++;
+      const int ws = mMonitors[mon].block * kSlots + 1 + qMin(n / perWorkspace, kSlots - 1);
+      if (ws != it->workspace && !isTiled(layoutOf(ws))) continue;
+      savePlacement(*it); // before it moves or hides
+      it->workspace = ws;
+      toTile.prepend(hwnd);
+    }
+    // Their minimum sizes first, unseen: cloaked for the moment it takes, so the layout
+    // fits them in one pass instead of learning each from a refused tile.
+    for (HWND hwnd : std::as_const(toTile)) {
+      Window& w = mWindows[hwnd];
+      if (IsIconic(hwnd) || IsZoomed(hwnd)) continue;
+      const bool cloaked = setCloaked(hwnd, true);
+      measureMinSize(w);
+      if (cloaked && w.workspace == activeOn(monitorOfWorkspace(w.workspace))) {
+        w.placing = w.cloakedByUs = w.hiddenByUs = true;
+      } else if (cloaked) {
+        w.cloakedByUs = w.hiddenByUs = true; // its workspace isn't shown: stays hidden
+      }
+    }
+    QSet<int> touched;
+    for (HWND hwnd : std::as_const(toTile)) {
+      Window& w = mWindows[hwnd];
+      tile(w);
+      touched.insert(w.workspace);
+      // Minimized ones are restored where they are shown: restoring one and hiding it
+      // straight away leaves some apps (Java's AWT) shown minimized later.
+      if (w.workspace != activeOn(monitorOfWorkspace(w.workspace))) setShown(w, false);
+      else if (IsIconic(hwnd)) ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
+    }
+    writeJournal();
+    for (int ws : std::as_const(touched)) {
+      if (ws == activeOn(monitorOfWorkspace(ws))) relayout(ws);
+    }
+    for (HWND hwnd : std::as_const(toTile)) {
+      if (mWindows.value(hwnd).placing) showPlaced(hwnd);
+    }
+    if (touched.size() > 1) qInfo("wm: %d open windows spread over %d workspaces, %d per workspace", int(toTile.size()), int(touched.size()), perWorkspace);
+  }
+
+  connect(qGuiApp, &QGuiApplication::screenAdded, this, &WindowManager::rebuildMonitors);
+  connect(qGuiApp, &QGuiApplication::screenRemoved, this, &WindowManager::rebuildMonitors);
+  qInfo("wm: managing %d windows on %d monitors", int(mWindows.size()), int(mMonitors.size()));
+}
+
+void WindowManager::rebuildMonitors() {
+  QList<QScreen*> screens = QGuiApplication::screens();
+  std::sort(screens.begin(), screens.end(), [](QScreen* a, QScreen* b) {
+    const QPoint pa = a->geometry().topLeft(), pb = b->geometry().topLeft();
+    return pa.x() != pb.x() ? pa.x() < pb.x() : pa.y() < pb.y();
+  });
+  QList<Monitor> next;
+  for (int i = 0; i < screens.size(); i++) {
+    Monitor m;
+    m.screen = screens[i];
+    m.name = screenName(screens[i]->name());
+    m.block = i;
+    m.activeWorkspace = i * kSlots + 1;
+    for (const auto& old : std::as_const(mMonitors)) {
+      if (old.name == m.name) {
+        m.activeWorkspace = old.activeWorkspace;
+        m.previousWorkspace = old.previousWorkspace;
+      }
+    }
+    next << m;
+  }
+  mMonitors = next;
+  mFocusedMonitor = qBound(0, mFocusedMonitor, int(mMonitors.size()) - 1);
+  emit monitorsChanged();
+  emit workspacesChanged();
+}
+
+int WindowManager::monitorIndexByName(const QString& name) const {
+  for (int i = 0; i < mMonitors.size(); i++) {
+    if (mMonitors[i].name == name) return i;
+  }
+  return -1;
+}
+
+int WindowManager::monitorOfWorkspace(int id) const {
+  if (id < 0) return qBound(0, mSpecialMonitor, qMax(0, int(mMonitors.size()) - 1)); // where it was last shown
+  const int block = (id - 1) / kSlots;
+  for (int i = 0; i < mMonitors.size(); i++) {
+    if (mMonitors[i].block == block) return i;
+  }
+  return mFocusedMonitor;
+}
+
+int WindowManager::activeOn(int monitor) const {
+  return monitor >= 0 && monitor < mMonitors.size() ? mMonitors[monitor].activeWorkspace : 1;
+}
+
+int WindowManager::monitorIndexOf(HWND hwnd) const {
+  MONITORINFOEXW info{};
+  info.cbSize = sizeof(info);
+  if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info)) return mFocusedMonitor;
+  const int i = monitorIndexByName(screenName(QString::fromWCharArray(info.szDevice)));
+  return i >= 0 ? i : mFocusedMonitor;
+}
+
+int WindowManager::workspaceOf(HWND hwnd) const {
+  auto it = mWindows.constFind(hwnd);
+  return it == mWindows.cend() ? 0 : it->workspace;
+}
+
+bool WindowManager::isManageable(HWND hwnd) const {
+  if (!IsWindow(hwnd) || !IsWindowVisible(hwnd)) return false;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  if (pid == GetCurrentProcessId()) return false;
+  if (GetWindow(hwnd, GW_OWNER)) return false;
+  const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+  const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+  if (style & WS_CHILD) return false;
+  if (ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) return false;
+  if (!(ex & WS_EX_APPWINDOW) && !(style & (WS_CAPTION | WS_THICKFRAME))) return false;
+  if (isCloaked(hwnd)) return false;
+  if (GetWindowTextLengthW(hwnd) == 0) return false;
+  // Testing aid: manage only windows whose title, class or program contains
+  // WINAKASE_WM_FILTER.
+  static const QString filter = qEnvironmentVariable("WINAKASE_WM_FILTER");
+  if (!filter.isEmpty() && !windowText(hwnd).contains(filter) && !windowClass(hwnd).contains(filter) &&
+      !processNameOf(hwnd).contains(filter))
+    return false;
+  static const QStringList shellClasses{QStringLiteral("Progman"), QStringLiteral("WorkerW"),
+                                        QStringLiteral("Shell_TrayWnd"), QStringLiteral("Shell_SecondaryTrayWnd"),
+                                        QStringLiteral("Windows.UI.Core.CoreWindow")};
+  return !shellClasses.contains(windowClass(hwnd));
+}
+
+void WindowManager::scanWindows() {
+  QList<HWND> all;
+  EnumWindows(enumProc, reinterpret_cast<LPARAM>(&all));
+  for (HWND hwnd : std::as_const(all)) {
+    if (isManageable(hwnd)) manage(hwnd);
+  }
+  emit windowsChanged();
+  emit workspacesChanged();
+}
+
+void WindowManager::manage(HWND hwnd) {
+  if (mWindows.contains(hwnd)) return;
+  Window w;
+  w.hwnd = hwnd;
+  w.workspace = activeOn(monitorIndexOf(hwnd));
+  w.title = windowText(hwnd);
+  w.className = windowClass(hwnd);
+  w.processName = processNameOf(hwnd);
+  mWindows.insert(hwnd, w);
+  // Process and class only: titles can carry document names and the like.
+  qInfo("wm: manage %s [%s] on workspace %d", qPrintable(w.processName), qPrintable(w.className), w.workspace);
+}
+
+void WindowManager::unmanage(HWND hwnd) {
+  auto found = mWindows.find(hwnd);
+  if (found == mWindows.end()) return;
+  const int workspace = found->workspace;
+  const bool tiled = found->tiled;
+  untile(*found);
+  if (IsWindow(hwnd)) resetFrame(hwnd); // hid itself (to its tray icon): leave no border of ours
+  mWindows.erase(found);
+  mMinSize.remove(hwnd);
+  mEnforced.remove(hwnd);
+  mSettling.remove(hwnd);
+  mPlacedAt.remove(hwnd);
+  if (tiled) relayout(workspace);
+  updateFullscreenBar();
+  mFocusOrder.removeAll(hwnd);
+  if (mDrag.hwnd == hwnd) mDrag = {};
+  if (mActive == hwnd) {
+    mActive = nullptr;
+    mBorder.hide();
+    emit activeWindowChanged();
+  }
+  writeJournal();
+  emit windowsChanged();
+  emit workspacesChanged();
+}
+
+void WindowManager::setShown(Window& w, bool shown) {
+  if (w.unmanageable) return;
+  if (w.group) scheduleGroupBars();
+  if (shown) {
+    if (!w.hiddenByUs || w.scrolledOut || w.groupHidden) return;
+    if (!w.cloakedByUs || !setCloaked(w.hwnd, false)) ShowWindowAsync(w.hwnd, SW_SHOWNA);
+    w.cloakedByUs = false;
+    // Shown minimized (it was minimized when hidden): a tile is never minimized here.
+    if (IsIconic(w.hwnd) && (w.tiled || w.fullscreen)) ShowWindowAsync(w.hwnd, SW_SHOWNOACTIVATE);
+    w.hiddenByUs = false;
+    // The work area may have changed while it was hidden (bar started, monitor changed).
+    // Tiled windows are placed by the layout instead.
+    if (!w.tiled && !w.fullscreen) qs::AppBar::fitToWorkArea(reinterpret_cast<quintptr>(w.hwnd));
+  } else {
+    if (w.hiddenByUs || !IsWindowVisible(w.hwnd)) return;
+    if (setCloaked(w.hwnd, true)) {
+      w.cloakedByUs = true;
+      w.hiddenByUs = true;
+      return;
+    }
+    if (!ShowWindowAsync(w.hwnd, SW_HIDE)) {
+      // Typically UIPI: an elevated window a non-elevated WM may not touch.
+      w.unmanageable = true;
+      qWarning("wm: cannot hide '%s' (%s); leaving it on every workspace", qPrintable(w.title), qPrintable(w.processName));
+      return;
+    }
+    w.hiddenByUs = true;
+  }
+}
+
+void WindowManager::writeJournal() const {
+  QStringList lines, hidden;
+  for (const auto& w : mWindows) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w.hwnd, &pid);
+    const QString id = QStringLiteral("%1 %2").arg(quintptr(w.hwnd), 0, 16).arg(pid);
+    if (w.hasPlacement && (w.tiled || w.fullscreen || w.minimizedTiled)) {
+      const RECT& r = w.savedRect;
+      const int state = w.savedMinimized ? (w.savedMaximized ? 3 : 2) : (w.savedMaximized ? 1 : 0);
+      lines << id + QStringLiteral(" P %1 %2 %3 %4 %5").arg(state).arg(r.left).arg(r.top).arg(r.right).arg(r.bottom);
+    }
+    if (w.hiddenByUs) hidden << (w.cloakedByUs ? id + QStringLiteral(" C") : id);
+  }
+  lines += hidden;
+  if (mTaskbarHidden) lines << QStringLiteral("T %1").arg(mTaskbarState);
+  if (lines.isEmpty()) {
+    QFile::remove(mJournalPath);
+    return;
+  }
+  QDir().mkpath(QFileInfo(mJournalPath).absolutePath());
+  QFile file(mJournalPath);
+  if (file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) file.write(lines.join('\n').toUtf8());
+}
+
+void WindowManager::restoreAll() {
+  // Everything back as it was before the shell: every window shown, and the ones the
+  // layout moved at their old place and size (maximized ones maximized again).
+  writeJournal();
+  restoreFromJournal(mJournalPath);
+  for (auto& w : mWindows) {
+    w.hiddenByUs = false;
+    if (IsWindow(w.hwnd)) resetFrame(w.hwnd);
+  }
+  mTaskbarHidden = false;
+  mBorder.hide();
+  QFile::remove(mJournalPath);
+}
+
+// The window a command acts on: the one Windows has in the foreground right now (what the
+// user clicked or typed into), or the managed window that owns it (a dialog of it).
+// Not a remembered one: that goes stale whenever an event is missed.
+HWND WindowManager::target() {
+  HWND fg = GetForegroundWindow();
+  if (!fg) return nullptr;
+  if (!mWindows.contains(fg)) {
+    HWND root = GetAncestor(fg, GA_ROOTOWNER);
+    if (root && mWindows.contains(root)) fg = root;
+    else if (isManageable(fg)) manage(fg);
+    else return nullptr;
+  }
+  if (fg != mActive) updateActive(fg);
+  return fg;
+}
+
+void WindowManager::activate(HWND hwnd) {
+  if (!hwnd || !IsWindow(hwnd)) return;
+  // Windows only lets the foreground thread hand out focus; borrow its input state.
+  const DWORD foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), nullptr);
+  const DWORD ownThread = GetCurrentThreadId();
+  const bool attached = foregroundThread && foregroundThread != ownThread && AttachThreadInput(ownThread, foregroundThread, TRUE);
+  if (!SetForegroundWindow(hwnd)) {
+    // Windows hands focus only to a process that had the last input. A tap of an
+    // unassigned key (0xE8, marked as ours so the hotkey hook lets it pass) counts.
+    INPUT taps[2] = {};
+    for (auto& in : taps) {
+      in.type = INPUT_KEYBOARD;
+      in.ki.wVk = 0xE8;
+      in.ki.dwExtraInfo = 0x574E4B53;
+    }
+    taps[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(2, taps, sizeof(INPUT));
+    SetForegroundWindow(hwnd);
+  }
+  BringWindowToTop(hwnd);
+  if (attached) AttachThreadInput(ownThread, foregroundThread, FALSE);
+  // The WinEvent hook skips events our own process causes, this one included.
+  if (GetForegroundWindow() == hwnd) updateActive(hwnd);
+  else qInfo("wm: activate: %s did not come to the foreground (%s has it)", qPrintable(windowClass(hwnd)), qPrintable(processNameOf(GetForegroundWindow())));
+}
+
+void WindowManager::focusWindow(HWND hwnd) {
+  auto it = mWindows.constFind(hwnd);
+  if (it != mWindows.cend() && it->workspace > 0) {
+    const int monitor = monitorOfWorkspace(it->workspace);
+    if (monitor < 0 || monitor >= mMonitors.size() || mMonitors[monitor].activeWorkspace != it->workspace) focusWorkspace(it->workspace);
+  }
+  activate(hwnd);
+}
+
+// Diagnostics: visible top-level windows of other processes that stay on screen after a
+// switch because we don't manage them (owned popups, tool windows, cloaked apps, ...).
+void WindowManager::logLeftovers(int id) {
+  struct Ctx {
+    WindowManager* self;
+    QStringList found;
+  } ctx{this, {}};
+  EnumWindows(
+      [](HWND hwnd, LPARAM lp) -> BOOL {
+        auto* c = reinterpret_cast<Ctx*>(lp);
+        if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || c->self->mWindows.contains(hwnd)) return TRUE;
+        DWORD pid = 0;
+        GetWindowThreadProcessId(hwnd, &pid);
+        if (pid == GetCurrentProcessId()) return TRUE;
+        BOOL cloaked = FALSE;
+        DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+        if (cloaked) return TRUE;
+        RECT r{};
+        GetWindowRect(hwnd, &r);
+        if (r.right - r.left < 8 || r.bottom - r.top < 8) return TRUE;
+        const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        c->found << QStringLiteral("%1 [%2] %3x%4%5%6")
+                        .arg(processNameOf(hwnd), windowClass(hwnd))
+                        .arg(r.right - r.left)
+                        .arg(r.bottom - r.top)
+                        .arg(GetWindow(hwnd, GW_OWNER) ? QStringLiteral(" owned") : QString())
+                        .arg(ex & WS_EX_TOOLWINDOW ? QStringLiteral(" tool") : QString());
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&ctx));
+  qInfo("wm: workspace %d: %d unmanaged window(s) still visible: %s", id, int(ctx.found.size()), qPrintable(ctx.found.join(QStringLiteral("; "))));
+}
+
+void WindowManager::focusWorkspace(int id) {
+  if (id < 1 || mMonitors.isEmpty()) return;
+  const int mon = monitorOfWorkspace(id);
+  Monitor& m = mMonitors[mon];
+  mFocusedMonitor = mon;
+  if (m.activeWorkspace != id) {
+    if (mSpecialShown) hideSpecial(); // hide_special_on_workspace_change
+    mSwitching = true;
+    const int old = m.activeWorkspace;
+    // Lay it out while still hidden, then show the new workspace before hiding the old
+    // one, so the screen is never empty in between.
+    relayout(id);
+    for (auto& w : mWindows) {
+      if (w.workspace == id) setShown(w, true);
+    }
+    for (auto& w : mWindows) {
+      if (w.workspace == old) setShown(w, false);
+    }
+    m.previousWorkspace = old;
+    m.activeWorkspace = id;
+    writeJournal();
+    // Windows that were minimized come back on their own time: place them once they have.
+    QTimer::singleShot(250, this, [this, id] { relayout(id); });
+    QTimer::singleShot(300, this, [this] { mSwitching = false; });
+    QTimer::singleShot(400, this, [this, id] { logLeftovers(id); });
+  }
+  HWND target = nullptr;
+  for (HWND hwnd : std::as_const(mFocusOrder)) {
+    if (workspaceOf(hwnd) == id) {
+      target = hwnd;
+      break;
+    }
+  }
+  if (!target) {
+    for (const auto& w : mWindows) {
+      if (w.workspace == id) target = w.hwnd;
+    }
+  }
+  activate(target);
+  if (!target) {
+    // Nothing to focus: Windows raises its desktop over the wallpaper. Now and once it has.
+    qs::AppBar::sinkToDesktop();
+    QTimer::singleShot(200, this, [] { qs::AppBar::sinkToDesktop(); });
+  }
+  refreshBorder();
+  updateFullscreenBar();
+  emit workspacesChanged();
+  emit monitorsChanged();
+  emit rawEvent(QStringLiteral("workspace"), QString::number(id));
+  emit rawEvent(QStringLiteral("focusedmon"), m.name + QLatin1Char(',') + QString::number(id));
+}
+
+void WindowManager::focusSlot(int slot, int monitor) {
+  if (mMonitors.isEmpty()) return;
+  const int mon = monitor >= 0 && monitor < mMonitors.size() ? monitor : mFocusedMonitor;
+  focusWorkspace(mMonitors[mon].block * kSlots + qBound(1, slot, kSlots));
+}
+
+void WindowManager::focusRelative(int delta) {
+  if (mMonitors.isEmpty()) return;
+  const Monitor& m = mMonitors[mFocusedMonitor];
+  QList<int> ids{m.activeWorkspace};
+  for (const auto& w : mWindows) {
+    if ((w.workspace - 1) / kSlots == m.block && !ids.contains(w.workspace)) ids << w.workspace;
+  }
+  std::sort(ids.begin(), ids.end());
+  const int at = int(ids.indexOf(m.activeWorkspace));
+  focusWorkspace(ids[(at + delta + ids.size()) % ids.size()]);
+}
+
+void WindowManager::focusPreviousOnMonitor() {
+  if (mMonitors.isEmpty()) return;
+  const int prev = mMonitors[mFocusedMonitor].previousWorkspace;
+  if (prev > 0) focusWorkspace(prev);
+}
+
+void WindowManager::moveActiveToWorkspace(int id, bool follow) {
+  auto it = mWindows.find(target());
+  if (it == mWindows.end() || id < 1) return;
+  Window& w = *it;
+  const int from = monitorIndexOf(w.hwnd);
+  const int to = monitorOfWorkspace(id);
+  if (from != to && to < mMonitors.size() && mMonitors[to].screen && mMonitors[from].screen) {
+    // Keep the window's offset within its monitor when it changes monitors.
+    RECT r;
+    GetWindowRect(w.hwnd, &r);
+    const QRect src = mMonitors[from].screen->geometry();
+    const QRect dst = mMonitors[to].screen->geometry();
+    const qreal sdpr = mMonitors[from].screen->devicePixelRatio();
+    const qreal ddpr = mMonitors[to].screen->devicePixelRatio();
+    const int dx = int(dst.x() - src.x() * sdpr / ddpr);
+    SetWindowPos(w.hwnd, nullptr, r.left + dx, r.top + int(dst.y() - src.y()), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+  const int fromWorkspace = w.workspace;
+  const bool wasTiled = w.tiled;
+  untile(w);
+  w.workspace = id;
+  if (wasTiled || (isTiled(layoutOf(id)) && shouldTile(w.hwnd))) tile(w);
+  if (wasTiled) relayout(fromWorkspace);
+  relayout(id);
+  if (follow) {
+    focusWorkspace(id);
+    activate(w.hwnd);
+  } else if (activeOn(to) != id) {
+    setShown(w, false);
+    writeJournal();
+  }
+  emit windowsChanged();
+  emit workspacesChanged();
+  emit rawEvent(QStringLiteral("movewindow"), QStringLiteral("%1,%2").arg(quintptr(w.hwnd), 0, 16).arg(id));
+}
+
+// ---------------------------------------------------------------- monitors
+
+// The nearest monitor whose centre lies that way from this one's.
+int WindowManager::monitorInDirection(int from, QChar dir) const {
+  QRect here;
+  if (!monitorRects(from, &here, nullptr)) return -1;
+  int best = -1;
+  qint64 bestDistance = 0;
+  for (int i = 0; i < mMonitors.size(); i++) {
+    QRect r;
+    if (i == from || !monitorRects(i, &r, nullptr)) continue;
+    const QPoint d = r.center() - here.center();
+    const bool way = (dir == QLatin1Char('l') && d.x() < 0 && qAbs(d.x()) >= qAbs(d.y())) ||
+                     (dir == QLatin1Char('r') && d.x() > 0 && qAbs(d.x()) >= qAbs(d.y())) ||
+                     (dir == QLatin1Char('u') && d.y() < 0 && qAbs(d.y()) >= qAbs(d.x())) ||
+                     (dir == QLatin1Char('d') && d.y() > 0 && qAbs(d.y()) >= qAbs(d.x()));
+    const qint64 distance = qint64(d.x()) * d.x() + qint64(d.y()) * d.y();
+    if (way && (best < 0 || distance < bestDistance)) {
+      best = i;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+void WindowManager::focusMonitorRelative(int delta) {
+  if (mMonitors.size() < 2) return;
+  const int to = (mFocusedMonitor + delta + int(mMonitors.size())) % int(mMonitors.size());
+  focusWorkspace(mMonitors[to].activeWorkspace);
+  // The pointer goes along, as Hyprland warps it: else following the mouse takes
+  // the focus straight back.
+  QRect r;
+  if (monitorRects(to, &r, nullptr)) SetCursorPos(r.center().x(), r.center().y());
+}
+
+void WindowManager::moveActiveToMonitor(QChar dir) {
+  if (mMonitors.isEmpty()) return;
+  const int to = monitorInDirection(mFocusedMonitor, dir);
+  if (to < 0) return;
+  moveActiveToWorkspace(mMonitors[to].activeWorkspace, true);
+}
+
+// The shown workspace's windows go to a free workspace of the monitor that way, shown
+// there: the workspace moves, as far as per-monitor workspaces let it.
+void WindowManager::moveWorkspaceToMonitor(QChar dir) {
+  if (mMonitors.isEmpty()) return;
+  const int from = mFocusedMonitor;
+  const int to = monitorInDirection(from, dir);
+  if (to < 0) return;
+  const int source = mMonitors[from].activeWorkspace;
+  const int target = freeWorkspace(to, mMonitors[to].activeWorkspace);
+  if (!target) return;
+  QList<HWND> moving;
+  for (const auto& w : std::as_const(mWindows)) if (w.workspace == source) moving << w.hwnd;
+  if (moving.isEmpty()) return;
+  for (HWND hwnd : std::as_const(moving)) {
+    auto it = mWindows.find(hwnd);
+    const bool wasTiled = it->tiled;
+    untile(*it);
+    it->workspace = target;
+    if (wasTiled) tile(*it);
+    setShown(*it, false); // shown again with the workspace
+  }
+  focusWorkspace(target);
+  relayout(target);
+  writeJournal();
+  emit windowsChanged();
+  emit workspacesChanged();
+}
+
+// ---------------------------------------------------------------- cycling
+
+void WindowManager::cycleWindows(bool next) {
+  if (mMonitors.isEmpty()) return;
+  const int ws = mSpecialShown && monitorOfWorkspace(mSpecialShown) == mFocusedMonitor && workspaceOf(mActive) == mSpecialShown
+                     ? mSpecialShown
+                     : mMonitors[mFocusedMonitor].activeWorkspace;
+  // Tiles in the layout's order, then the floating ones: a stable round.
+  QList<HWND> order;
+  if (auto tree = mTrees.find(ws); tree != mTrees.end()) order = tree->second->windows();
+  QList<HWND> floating;
+  for (const auto& w : std::as_const(mWindows)) {
+    if (w.workspace == ws && !w.tiled && !w.hiddenByUs && !w.unmanageable && !IsIconic(w.hwnd)) floating << w.hwnd;
+  }
+  std::sort(floating.begin(), floating.end());
+  order += floating;
+  if (order.isEmpty()) return;
+  const int at = int(order.indexOf(mActive));
+  const int n = int(order.size());
+  const int to = at < 0 ? 0 : (at + (next ? 1 : -1) + n) % n;
+  activate(order[to]);
+  SetWindowPos(order[to], HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+// ---------------------------------------------------------------- special workspaces
+
+int WindowManager::specialId(const QString& name) {
+  auto it = mSpecialIds.constFind(name);
+  if (it != mSpecialIds.cend()) return *it;
+  const int id = -1 - int(mSpecialIds.size());
+  mSpecialIds.insert(name, id);
+  return id;
+}
+
+void WindowManager::hideSpecial() {
+  const int id = mSpecialShown;
+  if (!id) return;
+  mSpecialShown = 0;
+  for (auto& w : mWindows) {
+    if (w.workspace == id) setShown(w, false);
+  }
+  writeJournal();
+  emit rawEvent(QStringLiteral("activespecial"), QStringLiteral(",") + mMonitors.value(mSpecialMonitor).name);
+}
+
+void WindowManager::toggleSpecial(const QString& name) {
+  if (mMonitors.isEmpty()) return;
+  const int id = specialId(name);
+  int count = 0;
+  for (const auto& w : std::as_const(mWindows)) count += w.workspace == id;
+  qInfo("wm: special:%s %s (%d windows)", qPrintable(name), mSpecialShown == id ? "hidden" : "shown", count);
+  if (mSpecialShown == id) {
+    hideSpecial();
+    // Back to the workspace underneath.
+    focusWorkspace(mMonitors[mFocusedMonitor].activeWorkspace);
+    return;
+  }
+  hideSpecial();
+  mSpecialMonitor = mFocusedMonitor;
+  mSpecialShown = id;
+  relayout(id);
+  HWND top = nullptr;
+  for (auto& w : mWindows) {
+    if (w.workspace != id) continue;
+    setShown(w, true);
+    SetWindowPos(w.hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  }
+  for (HWND hwnd : std::as_const(mFocusOrder)) {
+    if (workspaceOf(hwnd) == id) {
+      top = hwnd;
+      break;
+    }
+  }
+  if (top) activate(top);
+  emit rawEvent(QStringLiteral("activespecial"), QStringLiteral("special:%1,%2").arg(name, mMonitors[mSpecialMonitor].name));
+}
+
+void WindowManager::moveActiveToSpecial(const QString& name, bool follow) {
+  auto it = mWindows.find(target());
+  if (it == mWindows.end()) return;
+  const int id = specialId(name);
+  Window& w = *it;
+  qInfo("wm: %s to special:%s", qPrintable(w.className), qPrintable(name));
+  const int from = w.workspace;
+  if (from == id) return;
+  const bool wasTiled = w.tiled;
+  untile(w);
+  w.fullscreen = 0;
+  w.workspace = id;
+  if (shouldTile(w.hwnd)) tile(w);
+  if (wasTiled) relayout(from);
+  if (mSpecialShown == id) {
+    relayout(id);
+  } else if (follow) {
+    toggleSpecial(name);
+  } else {
+    setShown(w, false);
+    // The workspace it left gets the focus.
+    if (HWND next = lastFocusedTiled(from, w.hwnd)) activate(next);
+  }
+  writeJournal();
+  emit windowsChanged();
+  emit workspacesChanged();
+}
+
+void WindowManager::moveActiveToSlot(int slot, bool follow) {
+  if (mMonitors.isEmpty()) return;
+  moveActiveToWorkspace(mMonitors[mFocusedMonitor].block * kSlots + qBound(1, slot, kSlots), follow);
+}
+
+void WindowManager::updateActive(HWND hwnd) {
+  auto it = mWindows.find(hwnd);
+  if (it == mWindows.end()) return;
+  mFocusOrder.removeAll(hwnd);
+  mFocusOrder.prepend(hwnd);
+  mFocusedMonitor = monitorIndexOf(hwnd);
+  // Something activated a window on a hidden workspace (a notification, a link):
+  // follow it, like Hyprland's focus_on_activate.
+  if (!mSwitching && it->workspace < 0 && it->workspace != mSpecialShown) {
+    const QString name = mSpecialIds.key(it->workspace);
+    if (!name.isEmpty()) toggleSpecial(name);
+  } else if (!mSwitching && it->workspace > 0 && it->workspace != activeOn(monitorOfWorkspace(it->workspace))) {
+    focusWorkspace(it->workspace);
+  }
+  if (mActive != hwnd) {
+    mActive = hwnd;
+    it->title = windowText(hwnd);
+    emit activeWindowChanged();
+    emit rawEvent(QStringLiteral("activewindow"), it->className + QLatin1Char(',') + it->title);
+  }
+  // A group's hidden window activated (Alt+Tab, a notification): the group shows it.
+  if (it->group && it->groupHidden) {
+    const int group = it->group;
+    QTimer::singleShot(0, this, [this, group, hwnd] { showInGroup(group, hwnd); });
+  }
+  if (it->tiled && !it->fullscreen) {
+    raiseFloating(it->workspace);
+    // Scrolling: focus by mouse or Alt+Tab brings the column whole into view too.
+    int gap = 0;
+    const QRect area = tilingArea(it->workspace, &gap);
+    if (!area.isEmpty() && tiler(it->workspace).reveal(hwnd, area, gap)) relayout(it->workspace);
+  }
+  refreshBorder();
+  emit monitorsChanged();
+}
+
+// Hyprland keeps floating windows above tiled ones: a dialog doesn't go under its app's
+// tile when the tile is clicked. Not over a full-screen tile.
+void WindowManager::raiseFloating(int workspace) {
+  for (auto w = mWindows.cbegin(); w != mWindows.cend(); ++w) {
+    if (w->workspace != workspace || w->tiled || w->hiddenByUs || w->fullscreen || !IsWindowVisible(w->hwnd) || IsIconic(w->hwnd)) continue;
+    SetWindowPos(w->hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+  }
+}
+
+void WindowManager::onWinEvent(DWORD event, HWND hwnd) {
+  switch (event) {
+  case EVENT_OBJECT_LOCATIONCHANGE: {
+    if (hwnd == mActive) refreshBorder();
+    auto it = mWindows.constFind(hwnd);
+    if (it == mWindows.cend() || !it->tiled || it->hiddenByUs || it->inMoveSize || mDrag.hwnd == hwnd) break;
+    mSettling.insert(hwnd);
+    mSettleTimer->start(); // restarts: judged once moves stop
+    break;
+  }
+  case EVENT_SYSTEM_MOVESIZESTART: {
+    auto it = mWindows.find(hwnd);
+    if (it != mWindows.end()) it->inMoveSize = true;
+    break;
+  }
+  case EVENT_OBJECT_SHOW: {
+    if (mTaskbarHidden) rehideTaskbar(hwnd);
+    auto it = mWindows.find(hwnd);
+    if (it == mWindows.end()) {
+      if (isManageable(hwnd)) newWindow(hwnd);
+    } else if (it->hiddenByUs && !mSwitching) {
+      // The app showed itself again (e.g. restored from its tray icon): it lands here.
+      it->hiddenByUs = false;
+      it->workspace = activeOn(monitorIndexOf(hwnd));
+      writeJournal();
+      emit workspacesChanged();
+    }
+    break;
+  }
+  case EVENT_OBJECT_UNCLOAKED: {
+    // Store apps' frames show cloaked and untitled, and come out once the app is up: a
+    // new window only now.
+    if (!mWindows.contains(hwnd)) {
+      if (isManageable(hwnd)) newWindow(hwnd);
+      break;
+    }
+    // Uncloaked by someone else (Explorer restarted, a virtual desktop switch): the
+    // window is on screen again, so it belongs to the workspace shown there.
+    auto it = mWindows.find(hwnd);
+    if (it == mWindows.end() || !it->cloakedByUs || mSwitching) break;
+    QTimer::singleShot(50, this, [this, hwnd] {
+      auto w = mWindows.find(hwnd);
+      if (w == mWindows.end() || !w->cloakedByUs || isCloaked(hwnd)) return;
+      w->cloakedByUs = false;
+      w->hiddenByUs = false;
+      w->workspace = activeOn(monitorIndexOf(hwnd));
+      qInfo("wm: %s was uncloaked by someone else: it joins workspace %d", qPrintable(w->processName), w->workspace);
+      writeJournal();
+      emit workspacesChanged();
+    });
+    break;
+  }
+  case EVENT_OBJECT_HIDE: {
+    auto it = mWindows.find(hwnd);
+    if (it != mWindows.end() && !it->hiddenByUs) unmanage(hwnd); // hid itself (e.g. to tray)
+    break;
+  }
+  case EVENT_OBJECT_DESTROY:
+    unmanage(hwnd);
+    break;
+  case EVENT_SYSTEM_FOREGROUND:
+    if (const QString cls = windowClass(hwnd); cls == QLatin1String("Progman") || cls == QLatin1String("WorkerW")) {
+      // The desktop comes up when a workspace has no window to activate, and activating
+      // raises it over the shell's wallpaper. Put it back underneath.
+      QTimer::singleShot(0, this, [] { qs::AppBar::sinkToDesktop(); });
+    }
+    if (!mWindows.contains(hwnd) && isManageable(hwnd)) newWindow(hwnd);
+    updateActive(hwnd);
+    break;
+  case EVENT_SYSTEM_MOVESIZEEND: {
+    auto it = mWindows.find(hwnd);
+    if (it == mWindows.end()) break;
+    it->inMoveSize = false;
+    const int mon = monitorIndexOf(hwnd);
+    if (monitorOfWorkspace(it->workspace) != mon) {
+      // Dragged to another monitor: join what it shows.
+      const int from = it->workspace;
+      const bool wasTiled = it->tiled;
+      untile(*it);
+      it->workspace = activeOn(mon);
+      if (wasTiled) {
+        tile(*it);
+        relayout(from);
+        relayout(it->workspace);
+      }
+      emit workspacesChanged();
+    } else if (it->tiled && !it->fullscreen) {
+      afterUserMoveSize(*it);
+    }
+    break;
+  }
+  case EVENT_SYSTEM_MINIMIZESTART: {
+    // Hyprland has no minimize, and without a taskbar a minimized window is hard to
+    // find again: a managed window that minimizes comes straight back.
+    auto it = mWindows.find(hwnd);
+    if (it == mWindows.end() || it->hiddenByUs || qEnvironmentVariableIsSet("WINAKASE_ALLOW_MINIMIZE")) break;
+    ShowWindowAsync(hwnd, SW_RESTORE);
+    break;
+  }
+  case EVENT_SYSTEM_MINIMIZEEND: {
+    auto it = mWindows.find(hwnd);
+    if (it == mWindows.end()) break;
+    if (it->tiled) {
+      QTimer::singleShot(100, this, [this, ws = it->workspace] { relayout(ws); });
+      break;
+    }
+    if (it->userFloating || !isTiled(layoutOf(it->workspace)) || !tileableStyle(hwnd)) break;
+    tile(*it);
+    QTimer::singleShot(100, this, [this, ws = it->workspace] { relayout(ws); });
+    break;
+  }
+  default:
+    break;
+  }
+}
+
+} // namespace winakase::wm
+
+// ---------------------------------------------------------------- tiling
+
+namespace winakase::wm {
+namespace {
+
+// Omarchy's looknfeel.lua: gaps_in = 5, gaps_out = 10 (logical pixels).
+constexpr int kGapsIn = 5;
+constexpr int kGapsOut = 10;
+
+// The visible bounds of a window: without the invisible resize borders Windows adds.
+QRect visibleRect(HWND hwnd) {
+  RECT r{};
+  if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r)))) GetWindowRect(hwnd, &r);
+  return QRect(QPoint(r.left, r.top), QPoint(r.right - 1, r.bottom - 1));
+}
+
+// Puts a window's visible bounds at `rect` (physical pixels). Asynchronous, so an app
+// that hangs cannot hang the shell. False when the window had to leave a maximized or
+// minimized state first, which it does on its own time: place it again shortly.
+bool placeVisible(HWND hwnd, const QRect& rect) {
+  if (IsZoomed(hwnd) || IsIconic(hwnd)) {
+    ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
+    return false;
+  }
+  RECT wr{}, fr{};
+  GetWindowRect(hwnd, &wr);
+  if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &fr, sizeof(fr)))) fr = wr;
+  const int l = fr.left - wr.left, t = fr.top - wr.top, r = wr.right - fr.right, b = wr.bottom - fr.bottom;
+  SetWindowPos(hwnd, nullptr, rect.x() - l, rect.y() - t, rect.width() + l + r, rect.height() + t + b,
+               SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+  return true;
+}
+
+struct MonitorFind {
+  QString name;
+  MONITORINFOEXW info{};
+  bool found = false;
+};
+
+BOOL CALLBACK monitorEnumProc(HMONITOR monitor, HDC, LPRECT, LPARAM param) {
+  auto* f = reinterpret_cast<MonitorFind*>(param);
+  MONITORINFOEXW info{};
+  info.cbSize = sizeof(info);
+  if (GetMonitorInfoW(monitor, &info) && screenName(QString::fromWCharArray(info.szDevice)) == f->name) {
+    f->info = info;
+    f->found = true;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+QRect toQRect(const RECT& r) { return QRect(QPoint(r.left, r.top), QPoint(r.right - 1, r.bottom - 1)); }
+
+} // namespace
+
+bool WindowManager::monitorRects(int monitor, QRect* full, QRect* work) const {
+  if (monitor < 0 || monitor >= mMonitors.size()) return false;
+  MonitorFind f;
+  f.name = mMonitors[monitor].name;
+  EnumDisplayMonitors(nullptr, nullptr, monitorEnumProc, reinterpret_cast<LPARAM>(&f));
+  if (!f.found) return false;
+  if (full) *full = toQRect(f.info.rcMonitor);
+  // Without the bar's reserved edge, even before Windows has applied it.
+  if (work) *work = qs::AppBar::clampToBars(toQRect(f.info.rcMonitor), toQRect(f.info.rcWork));
+  return true;
+}
+
+qreal WindowManager::scaleOf(int monitor) const {
+  if (monitor < 0 || monitor >= mMonitors.size() || !mMonitors[monitor].screen) return 1.0;
+  return mMonitors[monitor].screen->devicePixelRatio();
+}
+
+QRect WindowManager::tilingArea(int workspace, int* gap) const {
+  const int mon = monitorOfWorkspace(workspace);
+  QRect work;
+  if (!monitorRects(mon, nullptr, &work)) return {};
+  const qreal scale = scaleOf(mon);
+  const int out = qRound(kGapsOut * scale);
+  // Hyprland's gaps_in pads every window, so two neighbours sit 2 * gaps_in apart.
+  if (gap) *gap = 2 * qRound(kGapsIn * scale);
+  // A special workspace lies over the monitor's own, a margin in from it.
+  if (workspace < 0) return work.adjusted(work.width() / 12, work.height() / 12, -work.width() / 12, -work.height() / 12);
+  return work.adjusted(out, out, -out, -out);
+}
+
+Tiler& WindowManager::tiler(int workspace) {
+  auto& slot = mTrees[workspace];
+  if (!slot) {
+    if (layoutOf(workspace) == QLatin1String("scrolling")) slot = std::make_unique<Scrolling>(0.49); // Omarchy's column_width
+    else slot = std::make_unique<Dwindle>();
+  }
+  return *slot;
+}
+
+QString WindowManager::layoutOf(int workspace) const {
+  return mLayouts.value(workspace, QStringLiteral("dwindle"));
+}
+
+bool WindowManager::tileableStyle(HWND hwnd) const {
+  const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+  return (style & WS_THICKFRAME) && (style & WS_MAXIMIZEBOX);
+}
+
+bool WindowManager::shouldTile(HWND hwnd) const {
+  // Windows that can be resized and maximized tile; fixed-size ones (dialogs, tool
+  // panels, installers) float, like Hyprland's float rules for dialogs.
+  const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+  return (style & WS_THICKFRAME) && (style & WS_MAXIMIZEBOX) && !IsIconic(hwnd) && !isDialog(hwnd);
+}
+
+// An app's dialog that isn't owned by its window (owned ones aren't managed at all):
+// it floats where the app put it, over the tiles, and the layout doesn't move for it.
+// Opening settings must not reshuffle the workspace.
+bool WindowManager::isDialog(HWND hwnd) const {
+  if (windowClass(hwnd) == QLatin1String("#32770")) return true; // the system dialog class
+  const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+  const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+  if (ex & WS_EX_DLGMODALFRAME) return true;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  // Modal: another window of its app is disabled while it is up.
+  struct Ctx {
+    HWND self;
+    DWORD pid;
+    bool disabledSibling = false;
+    bool sibling = false;
+  } ctx{hwnd, pid};
+  EnumWindows(
+      [](HWND other, LPARAM lp) -> BOOL {
+        auto* c = reinterpret_cast<Ctx*>(lp);
+        if (other == c->self || !IsWindowVisible(other) || GetWindow(other, GW_OWNER)) return TRUE;
+        DWORD otherPid = 0;
+        GetWindowThreadProcessId(other, &otherPid);
+        if (otherPid != c->pid || GetWindowTextLengthW(other) == 0) return TRUE;
+        c->sibling = true;
+        if (!IsWindowEnabled(other)) c->disabledSibling = true;
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&ctx));
+  if (ctx.disabledSibling) return true;
+  // A second window of an app that can't be minimized is its dialog (main windows
+  // always have the button; settings, properties and pickers usually don't).
+  return ctx.sibling && !(style & WS_MINIMIZEBOX);
+}
+
+HWND WindowManager::lastFocusedTiled(int workspace, HWND except) const {
+  for (HWND hwnd : mFocusOrder) {
+    if (hwnd == except) continue;
+    auto it = mWindows.constFind(hwnd);
+    if (it != mWindows.cend() && it->workspace == workspace && it->tiled) return hwnd;
+  }
+  return nullptr;
+}
+
+void WindowManager::tile(Window& w) {
+  if (w.tiled) return;
+  savePlacement(w);
+  int gap = 0;
+  const QRect area = tilingArea(w.workspace, &gap);
+  tiler(w.workspace).insert(w.hwnd, lastFocusedTiled(w.workspace, w.hwnd), area, gap);
+  w.tiled = true;
+  setSquareCorners(w.hwnd, true); // Omarchy: rounding = 0
+  writeJournal();
+}
+
+// Where the window was before the layout first moved it, to put it back on exit.
+void WindowManager::savePlacement(Window& w) {
+  if (w.hasPlacement) return;
+  if (IsIconic(w.hwnd)) {
+    // A minimized window's rectangle is off screen: keep the one it restores to, in
+    // screen coordinates (placement rectangles are relative to the work area).
+    WINDOWPLACEMENT wp{};
+    wp.length = sizeof(wp);
+    if (!GetWindowPlacement(w.hwnd, &wp)) return;
+    RECT r = wp.rcNormalPosition;
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi))
+      OffsetRect(&r, mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top);
+    w.savedRect = r;
+    w.savedMinimized = true;
+    w.savedMaximized = (wp.flags & WPF_RESTORETOMAXIMIZED) != 0;
+    w.hasPlacement = true;
+    return;
+  }
+  w.savedMaximized = IsZoomed(w.hwnd);
+  w.hasPlacement = GetWindowRect(w.hwnd, &w.savedRect);
+}
+
+void WindowManager::relayoutShown() {
+  for (int i = 0; i < mMonitors.size(); i++) relayout(mMonitors[i].activeWorkspace);
+}
+
+void WindowManager::untile(Window& w) {
+  if (!w.tiled) return;
+  if (w.group) {
+    const bool wasHidden = w.groupHidden;
+    if (!leaveGroup(w)) {
+      // Not in the layout itself (the group showed another window, or shows one now).
+      w.tiled = false;
+      if (IsWindow(w.hwnd)) setSquareCorners(w.hwnd, false);
+      if (wasHidden && w.workspace == activeOn(monitorOfWorkspace(w.workspace))) setShown(w, true);
+      return;
+    }
+  }
+  auto it = mTrees.find(w.workspace);
+  if (it != mTrees.end()) it->second->remove(w.hwnd);
+  w.tiled = false;
+  if (w.scrolledOut) {
+    // Out of the strip: back in view if its workspace is.
+    w.scrolledOut = false;
+    if (w.workspace == activeOn(monitorOfWorkspace(w.workspace))) setShown(w, true);
+    writeJournal();
+  }
+  if (IsWindow(w.hwnd)) setSquareCorners(w.hwnd, false);
+}
+
+void WindowManager::relayout(int workspace, int attempt) {
+  int gap = 0;
+  const QRect area = tilingArea(workspace, &gap);
+  if (area.isEmpty()) return;
+  bool again = false;
+  auto it = mTrees.find(workspace);
+  if (it != mTrees.end()) {
+    for (const auto& [hwnd, rect] : it->second->layout(area, gap)) {
+      auto w = mWindows.find(hwnd);
+      if (w == mWindows.end() || w->fullscreen) continue;
+      if (!it->second->bounded()) {
+        // Scrolling: a column not wholly in view is hidden, never put off screen (it
+        // would show on the next monitor) or half under the bar.
+        const bool inView = rect.left() >= area.left() - 2 && rect.right() <= area.right() + 2;
+        const bool shownWorkspace = workspace == activeOn(monitorOfWorkspace(workspace));
+        if (!inView && !w->scrolledOut) {
+          setShown(*w, false);
+          w->scrolledOut = w->hiddenByUs;
+          writeJournal();
+          continue;
+        }
+        if (!inView) continue;
+        if (w->scrolledOut) {
+          w->scrolledOut = false;
+          if (shownWorkspace) setShown(*w, true);
+          writeJournal();
+        }
+      }
+      QRect place = rect;
+      if (w->group) {
+        // The group's bar on top of its tile (Omarchy: 22 px), its windows under it; the
+        // hidden ones are put there too, so a switch shows them in place.
+        auto g = mGroups.find(w->group);
+        if (g != mGroups.end()) {
+          const int bar = qRound(22 * scaleOf(monitorOfWorkspace(workspace)));
+          g->second.barRect = QRect(rect.left(), rect.top(), rect.width(), bar);
+          place = rect.adjusted(0, bar, 0, 0);
+          for (HWND member : std::as_const(g->second.members)) {
+            if (member == hwnd) continue;
+            auto m = mWindows.find(member);
+            if (m == mWindows.end()) continue;
+            m->tileRect = place;
+            placeVisible(member, place);
+          }
+        }
+      }
+      if (w->tileRect != place) mEnforced.remove(hwnd);
+      w->tileRect = place;
+      mPlacedAt.insert(hwnd, QDateTime::currentMSecsSinceEpoch());
+      again |= !placeVisible(hwnd, place);
+    }
+  }
+  // Full screen covers the monitor (the bar steps aside for it); full width covers the
+  // area tiles share.
+  QRect full;
+  monitorRects(monitorOfWorkspace(workspace), &full, nullptr);
+  for (auto& w : mWindows) {
+    if (w.workspace != workspace || !w.fullscreen) continue;
+    again |= !placeVisible(w.hwnd, w.fullscreen == 1 ? full : area);
+  }
+  if (again && attempt < 3) QTimer::singleShot(150, this, [this, workspace, attempt] { relayout(workspace, attempt + 1); });
+  if (!mGroups.empty()) scheduleGroupBars();
+}
+
+// ---------------------------------------------------------------- groups
+
+void WindowManager::toggleGroup() {
+  const HWND hwnd = target();
+  auto it = mWindows.find(hwnd);
+  if (it == mWindows.end() || !it->tiled) return;
+  if (!it->group) {
+    // A group of one: windows join it (Super+Alt+arrow, or opened while it has focus).
+    const int id = mNextGroup++;
+    Group& g = mGroups[id];
+    g.members << hwnd;
+    g.shown = hwnd;
+    g.bar = std::make_unique<GroupBar>([this, id](int index) {
+      auto found = mGroups.find(id);
+      if (found != mGroups.end() && index < found->second.members.size()) showInGroup(id, found->second.members[index]);
+    });
+    it->group = id;
+    qInfo("wm: %s starts a group", qPrintable(it->processName));
+    relayout(it->workspace);
+    return;
+  }
+  // Grouped: the group comes apart, each window a tile of its own again.
+  const int id = it->group;
+  auto g = mGroups.find(id);
+  if (g == mGroups.end()) return;
+  const HWND shown = g->second.shown;
+  const QList<HWND> members = g->second.members;
+  const int ws = it->workspace;
+  int gap = 0;
+  const QRect area = tilingArea(ws, &gap);
+  for (HWND member : members) {
+    auto m = mWindows.find(member);
+    if (m == mWindows.end()) continue;
+    m->group = 0;
+    if (member == shown) continue;
+    m->groupHidden = false;
+    tiler(ws).insert(member, shown, area, gap);
+    if (ws == activeOn(monitorOfWorkspace(ws))) setShown(*m, true);
+  }
+  mGroups.erase(id);
+  qInfo("wm: group of %d windows comes apart", int(members.size()));
+  writeJournal();
+  relayout(ws);
+  activate(shown);
+}
+
+// Joins `group`, as the window it shows. The window leaves its own tile (and group).
+void WindowManager::joinGroup(Window& w, int group) {
+  auto g = mGroups.find(group);
+  if (g == mGroups.end() || w.group == group) return;
+  if (w.group) leaveGroup(w);
+  auto it = mTrees.find(w.workspace);
+  if (it != mTrees.end() && it->second->contains(w.hwnd) && w.hwnd != g->second.shown) it->second->remove(w.hwnd);
+  w.group = group;
+  w.tiled = true;
+  const int at = int(g->second.members.indexOf(g->second.shown));
+  g->second.members.insert(at + 1, w.hwnd);
+  // Shown in the group's tile: hidden first, it comes up in place.
+  w.groupHidden = true;
+  if (!w.hiddenByUs) setShown(w, false);
+  showInGroup(group, w.hwnd);
+}
+
+bool WindowManager::leaveGroup(Window& w) {
+  auto g = mGroups.find(w.group);
+  w.group = 0;
+  w.groupHidden = false;
+  if (g == mGroups.end()) return true;
+  Group& group = g->second;
+  const int at = int(group.members.indexOf(w.hwnd));
+  group.members.removeAll(w.hwnd);
+  if (group.members.isEmpty()) {
+    mGroups.erase(g);
+    return true; // the group's last: its tile is its own
+  }
+  if (group.shown != w.hwnd) return false;
+  // It was the one shown: the next one takes the tile.
+  const HWND next = group.members[qMin(at, int(group.members.size()) - 1)];
+  if (auto tree = mTrees.find(w.workspace); tree != mTrees.end()) tree->second->replace(w.hwnd, next);
+  group.shown = next;
+  if (auto n = mWindows.find(next); n != mWindows.end()) {
+    n->groupHidden = false;
+    if (n->workspace == activeOn(monitorOfWorkspace(n->workspace))) setShown(*n, true);
+  }
+  relayout(w.workspace);
+  return false;
+}
+
+void WindowManager::showInGroup(int group, HWND hwnd) {
+  auto g = mGroups.find(group);
+  if (g == mGroups.end() || !g->second.members.contains(hwnd)) return;
+  const HWND old = g->second.shown;
+  auto now = mWindows.find(hwnd);
+  if (now == mWindows.end()) return;
+  const int ws = now->workspace;
+  if (old != hwnd) {
+    if (auto tree = mTrees.find(ws); tree != mTrees.end()) tree->second->replace(old, hwnd);
+    g->second.shown = hwnd;
+    // The new one up (already in place) before the old one goes: no gap shows.
+    now->groupHidden = false;
+    if (ws == activeOn(monitorOfWorkspace(ws))) setShown(*now, true);
+    if (auto o = mWindows.find(old); o != mWindows.end()) {
+      o->groupHidden = true;
+      setShown(*o, false);
+    }
+    writeJournal();
+  }
+  relayout(ws);
+  activate(hwnd);
+}
+
+void WindowManager::moveIntoGroup(QChar dir) {
+  const HWND hwnd = target();
+  auto it = mWindows.find(hwnd);
+  if (it == mWindows.end() || !it->tiled) return;
+  HWND other = tiler(it->workspace).neighbour(hwnd, dir);
+  if (!other) other = neighbour(hwnd, dir, true);
+  auto o = mWindows.find(other);
+  // Only into a group, as Hyprland's moveintogroup.
+  if (o == mWindows.end() || !o->group || o->group == it->group) return;
+  qInfo("wm: %s joins a group", qPrintable(it->processName));
+  joinGroup(*it, o->group);
+}
+
+void WindowManager::moveOutOfGroup() {
+  const HWND hwnd = target();
+  auto it = mWindows.find(hwnd);
+  if (it == mWindows.end() || !it->group) return;
+  const int group = it->group;
+  const HWND beside = mGroups.count(group) ? mGroups[group].shown : nullptr;
+  if (leaveGroup(*it)) {
+    relayout(it->workspace); // was alone in it: the tile stays its own, the bar goes
+    return;
+  }
+  // A tile of its own again, next to the group.
+  int gap = 0;
+  const QRect area = tilingArea(it->workspace, &gap);
+  const HWND next = mGroups.count(group) ? mGroups[group].shown : beside;
+  tiler(it->workspace).insert(hwnd, next, area, gap);
+  if (it->hiddenByUs) setShown(*it, true);
+  writeJournal();
+  relayout(it->workspace);
+  activate(hwnd);
+}
+
+void WindowManager::groupCycle(int delta) {
+  auto it = mWindows.find(target());
+  if (it == mWindows.end() || !it->group) return;
+  const Group& g = mGroups[it->group];
+  const int n = int(g.members.size());
+  if (n < 2) return;
+  const int at = int(g.members.indexOf(g.shown));
+  showInGroup(it->group, g.members[((at + delta) % n + n) % n]);
+}
+
+void WindowManager::groupActivate(int index) {
+  auto it = mWindows.find(target());
+  if (it == mWindows.end() || !it->group) return;
+  const Group& g = mGroups[it->group];
+  if (index >= 1 && index <= g.members.size()) showInGroup(it->group, g.members[index - 1]);
+}
+
+void WindowManager::scheduleGroupBars() {
+  if (mGroupBarsPending) return;
+  mGroupBarsPending = true;
+  QTimer::singleShot(0, this, [this] {
+    mGroupBarsPending = false;
+    updateGroupBars();
+  });
+}
+
+void WindowManager::updateGroupBars() {
+  for (auto& [id, g] : mGroups) {
+    if (!g.bar) continue;
+    auto w = mWindows.constFind(g.shown);
+    const bool visible = w != mWindows.cend() && w->tiled && !w->hiddenByUs && !w->fullscreen && IsWindowVisible(w->hwnd) &&
+                         w->workspace == activeOn(monitorOfWorkspace(w->workspace)) && !g.barRect.isEmpty();
+    if (!visible) {
+      g.bar->hide();
+      continue;
+    }
+    QStringList titles;
+    for (HWND member : std::as_const(g.members)) {
+      wchar_t text[256];
+      titles << QString::fromWCharArray(text, GetWindowTextW(member, text, 256));
+    }
+    GroupBar::Look look;
+    look.accent = mBorderColor;
+    look.background = mThemeBackground;
+    look.foreground = mThemeForeground;
+    look.fontPx = qRound(12 * 96.0 / 72.0 * scaleOf(monitorOfWorkspace(w->workspace))); // 12 pt
+    g.bar->show(g.barRect, titles, int(g.members.indexOf(g.shown)), look);
+  }
+}
+
+// After the layout made what room it could: a tile still under its window's minimum
+// means these windows don't fit on one screen. The one used least recently moves to a
+// free workspace (without switching to it), until the rest fit.
+void WindowManager::relieve(int workspace, int round) {
+  auto tree = mTrees.find(workspace);
+  if (workspace < 1 || tree == mTrees.end() || round > 5 || !tree->second->bounded()) return;
+  const QList<HWND> tiles = tree->second->windows();
+  if (tiles.size() < 2) return;
+  bool cramped = false;
+  for (HWND hwnd : tiles) {
+    const QSize min = mMinSize.value(hwnd);
+    const QRect r = mWindows.value(hwnd).tileRect;
+    if (min.isValid() && (r.width() < min.width() - 3 || r.height() < min.height() - 3)) cramped = true;
+  }
+  if (!cramped) return;
+  HWND victim = nullptr;
+  for (HWND hwnd : tiles) {
+    if (!mFocusOrder.contains(hwnd)) victim = hwnd; // never focused: least recent of all
+  }
+  if (!victim) {
+    for (auto i = mFocusOrder.size() - 1; i >= 0 && !victim; i--) {
+      if (tiles.contains(mFocusOrder[i])) victim = mFocusOrder[i];
+    }
+  }
+  auto it = mWindows.find(victim);
+  if (it == mWindows.end() || victim == mActive) return;
+  const int free = freeWorkspace(monitorOfWorkspace(workspace), workspace);
+  if (!free) return;
+  qInfo("wm: workspace %d can't fit its windows: %s moves to workspace %d", workspace, qPrintable(it->processName), free);
+  untile(*it);
+  it->workspace = free;
+  tile(*it);
+  if (free != activeOn(monitorOfWorkspace(free))) setShown(*it, false);
+  writeJournal();
+  relayout(workspace);
+  emit workspacesChanged();
+  QTimer::singleShot(400, this, [this, workspace, round] { relieve(workspace, round + 1); });
+}
+
+void WindowManager::settle() {
+  const QSet<HWND> settling = std::exchange(mSettling, {});
+  for (HWND hwnd : settling) {
+    auto it = mWindows.find(hwnd);
+    if (it != mWindows.end()) enforce(*it);
+  }
+}
+
+// Omarchy suppresses maximize requests and Hyprland sizes every tile: here a tile that
+// changed on its own goes back. Its own minimum size is the one thing it gets to keep.
+void WindowManager::enforce(Window& w) {
+  if (!w.tiled || w.fullscreen || w.hiddenByUs || w.inMoveSize || mDrag.hwnd == w.hwnd || !IsWindowVisible(w.hwnd) || IsIconic(w.hwnd) ||
+      w.tileRect.isEmpty())
+    return;
+  if (IsZoomed(w.hwnd)) {
+    // Maximized itself (an app restoring its last state, a title bar double click):
+    // Super+Alt+F is the full-width toggle here, as on Omarchy.
+    qInfo("wm: %s maximized itself: back to its tile", qPrintable(w.processName));
+    placeVisible(w.hwnd, w.tileRect); // restores it first
+    QTimer::singleShot(150, this, [this, ws = w.workspace] { relayout(ws); });
+    return;
+  }
+  // Asked to move just now: it may not have yet. Judge it once it has had the time.
+  if (QDateTime::currentMSecsSinceEpoch() - mPlacedAt.value(w.hwnd) < 200) {
+    mSettling.insert(w.hwnd);
+    mSettleTimer->start();
+    return;
+  }
+  const QRect actual = visibleRect(w.hwnd), target = w.tileRect;
+  auto same = [](int a, int b) { return qAbs(a - b) <= 3; };
+  if (same(actual.left(), target.left()) && same(actual.top(), target.top()) && same(actual.width(), target.width()) &&
+      same(actual.height(), target.height())) {
+    mEnforced.remove(w.hwnd);
+    return;
+  }
+  if (same(actual.left(), target.left()) && same(actual.top(), target.top()) &&
+      (actual.width() > target.width() + 3 || actual.height() > target.height() + 3)) {
+    // In place but bigger: as small as it goes. Learn it; the layout makes room.
+    const QSize known = mMinSize.value(w.hwnd, QSize(0, 0));
+    QSize min = known;
+    if (actual.width() > target.width() + 3) min.setWidth(qMax(known.width(), actual.width()));
+    if (actual.height() > target.height() + 3) min.setHeight(qMax(known.height(), actual.height()));
+    if (min != known) {
+      mMinSize.insert(w.hwnd, min);
+      qInfo("wm: %s is at least %dx%d", qPrintable(w.processName), min.width(), min.height());
+      relayout(w.workspace);
+      relieve(w.workspace);
+    }
+    return; // known already: the area is too small for it, leave it
+  }
+  // Moved or resized by the app itself. Put it back, a few times: past that it fights,
+  // and fighting would only make it flicker.
+  const int n = ++mEnforced[w.hwnd];
+  if (n <= 3) {
+    placeVisible(w.hwnd, target);
+    mPlacedAt.insert(w.hwnd, QDateTime::currentMSecsSinceEpoch());
+  }
+  else if (n == 4) qInfo("wm: %s keeps moving itself; leaving it", qPrintable(w.processName));
+}
+
+void WindowManager::setLayout(int workspace, const QString& mode) {
+  if (!isTiled(mode) && mode != QLatin1String("floating")) return;
+  if (isTiled(mode) && isTiled(layoutOf(workspace)) && mode != layoutOf(workspace)) {
+    // From one tiled layout to the other: the tiles start over in the new one.
+    for (auto& w : mWindows) {
+      if (w.workspace == workspace) untile(w);
+    }
+    mTrees.erase(workspace);
+  }
+  mLayouts.insert(workspace, mode);
+  if (mode == QLatin1String("floating")) {
+    for (auto& w : mWindows) {
+      if (w.workspace == workspace) untile(w); // stay where they are, now free
+    }
+  } else {
+    // Oldest focus first, so the most recent window ends up the newest split.
+    for (auto i = mFocusOrder.size() - 1; i >= 0; i--) {
+      auto it = mWindows.find(mFocusOrder[i]);
+      if (it != mWindows.end() && it->workspace == workspace && !it->hiddenByUs && shouldTile(it->hwnd)) tile(*it);
+    }
+    for (auto& w : mWindows) {
+      if (w.workspace == workspace && !w.hiddenByUs && shouldTile(w.hwnd)) tile(w);
+    }
+  }
+  relayout(workspace);
+  qInfo("wm: workspace %d layout %s", workspace, qPrintable(mode));
+  // What Hyprland sends after a layout change reloads its config; widgets re-read layouts.
+  emit rawEvent(QStringLiteral("configreloaded"), QString());
+}
+
+void WindowManager::cycleLayout(bool back) {
+  // Omarchy's order: dwindle, floating, scrolling.
+  static const QStringList order{QStringLiteral("dwindle"), QStringLiteral("floating"), QStringLiteral("scrolling")};
+  const int ws = activeWorkspace();
+  const int at = qMax(0, int(order.indexOf(layoutOf(ws))));
+  setLayout(ws, order[(at + (back ? 2 : 1)) % 3]);
+}
+
+void WindowManager::closeActive() {
+  // The window the user is in: a managed one, or any ordinary window of another app.
+  HWND hwnd = target();
+  if (!hwnd) {
+    HWND fg = GetForegroundWindow();
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    const QString cls = fg ? windowClass(fg) : QString();
+    if (fg && pid != GetCurrentProcessId() && cls != QLatin1String("Progman") && cls != QLatin1String("WorkerW") &&
+        cls != QLatin1String("Shell_TrayWnd"))
+      hwnd = fg;
+  }
+  if (hwnd) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+}
+
+void WindowManager::toggleFloating() {
+  const HWND active = target();
+  auto it = mWindows.find(active);
+  if (it == mWindows.end()) return;
+  Window& w = *it;
+  w.userFloating = w.tiled;
+  if (w.tiled) {
+    untile(w);
+    // Float where it was before it tiled, or centred at two thirds of the area.
+    QRect area = tilingArea(w.workspace, nullptr);
+    QRect target(0, 0, area.width() * 2 / 3, area.height() * 2 / 3);
+    target.moveCenter(area.center());
+    if (w.hasPlacement && !w.savedMaximized) {
+      const RECT& n = w.savedRect;
+      const QRect normal(QPoint(n.left, n.top), QPoint(n.right - 1, n.bottom - 1));
+      if (area.intersects(normal) && normal.width() > 100 && normal.height() > 100) {
+        SetWindowPos(w.hwnd, nullptr, n.left, n.top, n.right - n.left, n.bottom - n.top,
+                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+        relayout(w.workspace);
+        return;
+      }
+    }
+    placeVisible(w.hwnd, target);
+  } else {
+    tile(w);
+  }
+  relayout(w.workspace);
+}
+
+void WindowManager::toggleFullscreen(int mode) {
+  const HWND active = target();
+  auto it = mWindows.find(active);
+  if (it == mWindows.end()) return;
+  Window& w = *it;
+  if (w.fullscreen == mode) {
+    w.fullscreen = 0;
+    if (!w.tiled) {
+      const RECT& r = w.beforeFullscreen;
+      SetWindowPos(w.hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                   SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+    }
+  } else {
+    if (!w.fullscreen && !w.tiled) GetWindowRect(w.hwnd, &w.beforeFullscreen);
+    savePlacement(w);
+    w.fullscreen = mode;
+    BringWindowToTop(w.hwnd);
+  }
+  relayout(w.workspace);
+  updateFullscreenBar();
+  writeJournal();
+}
+
+// Hyprland hides the bar under a full-screen window: while a shown workspace has one.
+void WindowManager::updateFullscreenBar() {
+  bool any = false;
+  for (const auto& w : std::as_const(mWindows)) {
+    if (w.fullscreen == 1 && !w.hiddenByUs && w.workspace == activeOn(monitorOfWorkspace(w.workspace))) any = true;
+  }
+  qs::AppBar::setWmFullscreen(any);
+}
+
+void WindowManager::toggleSplit() {
+  const HWND active = target();
+  auto it = mWindows.find(active);
+  if (it == mWindows.end() || !it->tiled) return;
+  tiler(it->workspace).toggleSplit(active);
+  relayout(it->workspace);
+}
+
+HWND WindowManager::neighbour(HWND from, QChar dir, bool tiledOnly) const {
+  auto src = mWindows.constFind(from);
+  if (src == mWindows.cend()) return nullptr;
+  const QRect a = visibleRect(from);
+  HWND best = nullptr;
+  double bestScore = 0;
+  for (const auto& w : mWindows) {
+    if (w.hwnd == from || w.workspace != src->workspace || w.hiddenByUs || IsIconic(w.hwnd)) continue;
+    if (tiledOnly && !w.tiled) continue;
+    const QRect c = visibleRect(w.hwnd);
+    int distance = 0, overlap = 0;
+    // Distance along the direction; overlap across it. Neighbours that share an edge
+    // span come first, the nearest of them wins.
+    switch (dir.unicode()) {
+    case 'l': distance = a.left() - c.right(); overlap = qMin(a.bottom(), c.bottom()) - qMax(a.top(), c.top()); break;
+    case 'r': distance = c.left() - a.right(); overlap = qMin(a.bottom(), c.bottom()) - qMax(a.top(), c.top()); break;
+    case 'u': distance = a.top() - c.bottom(); overlap = qMin(a.right(), c.right()) - qMax(a.left(), c.left()); break;
+    case 'd': distance = c.top() - a.bottom(); overlap = qMin(a.right(), c.right()) - qMax(a.left(), c.left()); break;
+    default: return nullptr;
+    }
+    if (distance < -a.width() / 4 && (dir == QLatin1Char('l') || dir == QLatin1Char('r'))) continue;
+    if (distance < -a.height() / 4 && (dir == QLatin1Char('u') || dir == QLatin1Char('d'))) continue;
+    const QPoint d = c.center() - a.center();
+    const double score = qMax(0, distance) + (overlap > 0 ? 0.0 : 100000.0 + qAbs(dir == QLatin1Char('l') || dir == QLatin1Char('r') ? d.y() : d.x()));
+    if (!best || score < bestScore) {
+      best = w.hwnd;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+void WindowManager::focusDirection(QChar dir) {
+  const HWND from = target();
+  auto it = mWindows.find(from);
+  // The layout's own order first (scrolling: into columns out of view).
+  if (it != mWindows.end() && it->tiled) {
+    if (HWND next = tiler(it->workspace).neighbour(from, dir)) {
+      focusTile(next);
+      return;
+    }
+  }
+  if (HWND next = neighbour(from, dir, false)) activate(next);
+}
+
+// A tile scrolled out of view comes in before it is activated.
+void WindowManager::focusTile(HWND hwnd) {
+  auto it = mWindows.find(hwnd);
+  if (it == mWindows.end()) return;
+  int gap = 0;
+  const QRect area = tilingArea(it->workspace, &gap);
+  if (tiler(it->workspace).reveal(hwnd, area, gap)) relayout(it->workspace);
+  activate(hwnd);
+}
+
+void WindowManager::swapDirection(QChar dir) {
+  const HWND active = target();
+  auto it = mWindows.find(active);
+  if (it == mWindows.end() || !it->tiled) return;
+  HWND other = tiler(it->workspace).neighbour(active, dir);
+  if (!other) other = neighbour(active, dir, true);
+  if (!other) return;
+  tiler(it->workspace).swap(active, other);
+  relayout(it->workspace);
+}
+
+void WindowManager::resizeActive(int dx, int dy) {
+  const HWND active = target();
+  auto it = mWindows.find(active);
+  if (it == mWindows.end()) return;
+  Window& w = *it;
+  const qreal scale = scaleOf(monitorOfWorkspace(w.workspace));
+  const int px = qRound(dx * scale), py = qRound(dy * scale);
+  if (w.tiled) {
+    int gap = 0;
+    const QRect area = tilingArea(w.workspace, &gap);
+    tiler(w.workspace).resize(w.hwnd, px, py, area, gap);
+    relayout(w.workspace);
+  } else {
+    RECT r{};
+    GetWindowRect(w.hwnd, &r);
+    SetWindowPos(w.hwnd, nullptr, 0, 0, qMax(100, int(r.right - r.left) + px), qMax(60, int(r.bottom - r.top) + py),
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+  }
+}
+
+void WindowManager::tileNewWindow(HWND hwnd) {
+  auto it = mWindows.find(hwnd);
+  if (it == mWindows.end()) return;
+  const bool placing = it->placing;
+  if (it->tiled || (it->hiddenByUs && !placing) || !IsWindowVisible(hwnd)) {
+    if (placing) showPlaced(hwnd);
+    return;
+  }
+  if (!isTiled(layoutOf(it->workspace)) || !shouldTile(hwnd)) {
+    qs::AppBar::fitToWorkArea(reinterpret_cast<quintptr>(hwnd));
+    if (placing) showPlaced(hwnd);
+    return;
+  }
+  // Opened while a group has the focus: it joins the group (Hyprland's auto_group).
+  if (auto a = mWindows.find(mActive); a != mWindows.end() && a->hwnd != hwnd && a->group && a->workspace == it->workspace) {
+    const int group = a->group;
+    tile(*it);
+    joinGroup(*it, group);
+    if (placing) showPlaced(hwnd);
+    return;
+  }
+  // How small it goes, asked before it is placed: the layout makes room for it once,
+  // rather than learning it from the window refusing its tile.
+  measureMinSize(*it);
+  if (tooCrowded(it->workspace, hwnd)) {
+    // No room for another tile here: the window opens on the next free workspace.
+    const int mon = monitorOfWorkspace(it->workspace);
+    if (const int free = freeWorkspace(mon, it->workspace)) {
+      qInfo("wm: %s opens on workspace %d (no room on %d)", qPrintable(it->processName), free, it->workspace);
+      it->workspace = free;
+      it->placing = false;
+      tile(*it);
+      focusWorkspace(free); // shows it, laid out
+      activate(hwnd);
+      emit workspacesChanged();
+      return;
+    }
+  }
+  tile(*it);
+  relayout(it->workspace);
+  if (placing) showPlaced(hwnd);
+}
+
+// A window that appeared while the shell runs: managed, kept out of sight, then tiled
+// (or fitted) once it has settled.
+void WindowManager::newWindow(HWND hwnd) {
+  manage(hwnd);
+  // One to be tiled stays out of sight until it is in its tile: no jump from where it
+  // opened, and its size can be measured unseen.
+  if (auto n = mWindows.find(hwnd); n != mWindows.end() && isTiled(layoutOf(n->workspace)) &&
+                                    shouldTile(hwnd) && !IsIconic(hwnd) && setCloaked(hwnd, true)) {
+    n->placing = n->cloakedByUs = n->hiddenByUs = true;
+    writeJournal();
+    // Never left hidden: whatever happens to the layout, it shows within a second.
+    QTimer::singleShot(1000, this, [this, hwnd] { showPlaced(hwnd); });
+  }
+  // New windows often place themselves right after showing: tile (or fit) them once
+  // they settle.
+  QTimer::singleShot(250, this, [this, hwnd] { tileNewWindow(hwnd); });
+  emit windowsChanged();
+  emit workspacesChanged();
+}
+
+// A new window comes out of hiding once the layout's moves have landed.
+void WindowManager::showPlaced(HWND hwnd) {
+  QTimer::singleShot(120, this, [this, hwnd] {
+    auto it = mWindows.find(hwnd);
+    if (it == mWindows.end() || !it->placing) return;
+    it->placing = false;
+    if (it->workspace == activeOn(monitorOfWorkspace(it->workspace))) setShown(*it, true);
+    writeJournal();
+  });
+}
+
+// Its minimum size, found the way Windows enforces it: asked for 1x1, the window shrinks
+// only as far as it allows (its WM_GETMINMAXINFO answer, which other processes can't
+// read). Only while it is out of sight: the caller has it cloaked or about to be laid
+// out anyway. A hung app is skipped, as is one minimized or maximized.
+void WindowManager::measureMinSize(Window& w) {
+  if (IsIconic(w.hwnd) || IsZoomed(w.hwnd) || IsHungAppWindow(w.hwnd)) return;
+  SetWindowPos(w.hwnd, nullptr, 0, 0, 1, 1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+  const QRect after = visibleRect(w.hwnd);
+  const QSize min(after.width(), after.height());
+  if (min.width() <= 1 || min.height() <= 1) return;
+  const QSize known = mMinSize.value(w.hwnd);
+  const QSize merged(qMax(known.width(), min.width()), qMax(known.height(), min.height()));
+  mMinSize.insert(w.hwnd, merged);
+  qInfo("wm: %s measures at least %dx%d", qPrintable(w.processName), merged.width(), merged.height());
+}
+
+// Would one more tile be too small? Dwindle splits the focused tile along its longer
+// side; a half under 500 x 350 (logical) is less than most apps can shrink to.
+bool WindowManager::tooCrowded(int workspace, HWND incoming) const {
+  auto tree = mTrees.find(workspace);
+  if (tree == mTrees.end() || tree->second->isEmpty() || !tree->second->bounded()) return false;
+  HWND target = lastFocusedTiled(workspace, nullptr);
+  const QList<HWND> tiles = tree->second->windows();
+  if (!target || !tiles.contains(target)) target = tiles.last();
+  const QRect r = mWindows.value(target).tileRect;
+  if (r.isEmpty()) return false;
+  int gap = 0;
+  tilingArea(workspace, &gap);
+  const qreal scale = scaleOf(monitorOfWorkspace(workspace));
+  const QSize half = r.width() > r.height() ? QSize((r.width() - gap) / 2, r.height()) : QSize(r.width(), (r.height() - gap) / 2);
+  // Both halves must take what they hold: the window there now and the one coming.
+  const QSize min = mMinSize.value(target), coming = incoming ? mMinSize.value(incoming) : QSize();
+  const int needW = qMax(qRound(500 * scale), qMax(min.width(), coming.width()));
+  const int needH = qMax(qRound(350 * scale), qMax(min.height(), coming.height()));
+  return half.width() < needW || half.height() < needH;
+}
+
+int WindowManager::freeWorkspace(int monitor, int after) const {
+  if (monitor < 0 || monitor >= mMonitors.size()) return 0;
+  const int first = mMonitors[monitor].block * kSlots + 1;
+  for (int i = 1; i <= kSlots; i++) {
+    const int id = first + (after - first + i) % kSlots;
+    bool used = id == mMonitors[monitor].activeWorkspace;
+    for (const auto& w : mWindows) used |= w.workspace == id;
+    if (!used) return id;
+  }
+  return 0;
+}
+
+// Hyprland's follow_mouse = 1: entering a window focuses it.
+void WindowManager::focusUnderPointer(POINT at) {
+  if (mDrag.hwnd || mSwitching) return;
+  for (int button : {VK_LBUTTON, VK_RBUTTON, VK_MBUTTON}) {
+    if (GetAsyncKeyState(button) & 0x8000) return; // a selection or drag in progress
+  }
+  HWND hwnd = GetAncestor(WindowFromPoint(at), GA_ROOT);
+  if (hwnd == mHoverWindow) return;
+  mHoverWindow = hwnd;
+  auto skip = [&](const char* why) { qInfo("wm: follow mouse: not focusing %s: %s", qPrintable(windowClass(hwnd)), why); };
+  auto it = mWindows.constFind(hwnd);
+  if (it == mWindows.cend()) return skip("not managed");
+  if (it->hiddenByUs || IsIconic(hwnd)) return skip("hidden");
+  // Omarchy's no_follow_mouse is for DaVinci Resolve and JetBrains IDEs. On Windows the
+  // IDEs' popups are owned windows, kept by the popup check below, so only Resolve.
+  if (it->processName.compare(QLatin1String("Resolve.exe"), Qt::CaseInsensitive) == 0) return skip("no_follow_mouse app");
+  HWND fg = GetForegroundWindow();
+  if (fg == hwnd || GetAncestor(fg, GA_ROOTOWNER) == hwnd) return;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(fg, &pid);
+  if (pid == GetCurrentProcessId()) return skip("a shell window has the focus"); // our launcher, menu or panel keeps it
+  // A menu or popup of the focused app stays open while the pointer crosses others.
+  if (fg && !mWindows.contains(fg) && GetWindow(fg, GW_OWNER)) return skip("a popup has the focus");
+  activate(hwnd);
+  if (GetForegroundWindow() != hwnd) qInfo("wm: follow mouse: %s refused the focus", qPrintable(it->processName));
+}
+
+// The user dragged or resized a tiled window by hand: a drag dropped onto another tile
+// swaps the two, a resize moves the split; then the layout puts everything in place.
+void WindowManager::afterUserMoveSize(Window& w) {
+  const QRect now = visibleRect(w.hwnd);
+  const QRect was = w.tileRect;
+  const int dw = now.width() - was.width(), dh = now.height() - was.height();
+  if (qAbs(dw) > 4 || qAbs(dh) > 4) {
+    int gap = 0;
+    const QRect area = tilingArea(w.workspace, &gap);
+    tiler(w.workspace).resize(w.hwnd, dw, dh, area, gap);
+  } else {
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    for (const auto& other : mWindows) {
+      if (other.hwnd != w.hwnd && other.tiled && other.workspace == w.workspace && other.tileRect.contains(cursor.x, cursor.y)) {
+        tiler(w.workspace).swap(w.hwnd, other.hwnd);
+        break;
+      }
+    }
+  }
+  relayout(w.workspace);
+}
+
+// ---------------------------------------------------------------- frames
+
+void WindowManager::refreshBorder() {
+  // Omarchy's border_size = 2 (logical pixels). None on a full-screen window, a hidden
+  // or minimized one, or one being dragged by its own title bar (it follows anyway).
+  auto it = mWindows.constFind(mActive);
+  if (it == mWindows.cend() || it->hiddenByUs || it->fullscreen == 1 || !IsWindowVisible(mActive) || IsIconic(mActive) ||
+      isCloaked(mActive)) {
+    mBorder.hide();
+    return;
+  }
+  const int t = qMax(1, qRound(2 * scaleOf(monitorIndexOf(mActive))));
+  mBorder.show(mActive, visibleRect(mActive), t);
+}
+
+void WindowManager::setSquareCorners(HWND hwnd, bool square) {
+  const int corner = square ? kCornerSquare : kCornerDefault;
+  DwmSetWindowAttribute(hwnd, kDwmCornerPreference, &corner, sizeof(corner));
+}
+
+void WindowManager::reloadTheme() {
+  // The theme Omarchy's theme-set puts in place; it replaces the whole folder on a switch.
+  QString home = qEnvironmentVariable("HOME");
+  if (home.size() > 2 && home[0] == QLatin1Char('/') && home[2] == QLatin1Char(':')) home.remove(0, 1); // "/C:/..." (posix style)
+  const QString dir = home + QStringLiteral("/.local/state/omarchy/current/theme");
+  const QString file = dir + QStringLiteral("/colors.toml");
+  static QFileSystemWatcher* watcher = nullptr;
+  if (!watcher) {
+    watcher = new QFileSystemWatcher(this);
+    connect(watcher, &QFileSystemWatcher::fileChanged, this, [this] { QTimer::singleShot(300, this, &WindowManager::reloadTheme); });
+    connect(watcher, &QFileSystemWatcher::directoryChanged, this, [this] { QTimer::singleShot(300, this, &WindowManager::reloadTheme); });
+  }
+  for (const QString& path : {dir, file}) {
+    if (QFileInfo::exists(path) && !watcher->files().contains(path) && !watcher->directories().contains(path)) watcher->addPath(path);
+  }
+
+  QFile f(file);
+  QString text;
+  if (f.open(QIODevice::ReadOnly | QIODevice::Text)) text = QString::fromUtf8(f.readAll());
+  // hyprland_active_border = "rgba(26a269ee) rgba(2ec27eee) 45deg": DWM draws one
+  // colour, the gradient's first. Without it the theme's accent, as the template does.
+  static const QRegularExpression border(QStringLiteral(R"re(^\s*hyprland_active_border\s*=\s*"\s*rgba?\(([0-9a-fA-F]{6}))re"),
+                                         QRegularExpression::MultilineOption);
+  static const QRegularExpression accent(QStringLiteral(R"re(^\s*accent\s*=\s*"#([0-9a-fA-F]{6})")re"), QRegularExpression::MultilineOption);
+  QString hex = border.match(text).captured(1);
+  if (hex.isEmpty()) hex = accent.match(text).captured(1);
+  if (hex.isEmpty()) hex = QStringLiteral("33ccff"); // looknfeel.lua's default
+  // The group bar's colours.
+  auto themeColor = [&text](const char* key, COLORREF fallback) {
+    const QRegularExpression re(QStringLiteral(R"re(^\s*%1\s*=\s*"#([0-9a-fA-F]{6})")re").arg(QLatin1String(key)), QRegularExpression::MultilineOption);
+    const QString h = re.match(text).captured(1);
+    if (h.isEmpty()) return fallback;
+    const uint v = h.toUInt(nullptr, 16);
+    return RGB((v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff);
+  };
+  mThemeBackground = themeColor("background", mThemeBackground);
+  mThemeForeground = themeColor("foreground", mThemeForeground);
+  if (!mGroups.empty()) scheduleGroupBars();
+  const uint rgb = hex.toUInt(nullptr, 16);
+  const COLORREF color = RGB((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
+  if (color == mBorderColor) return;
+  mBorderColor = color;
+  qInfo("wm: active border #%s", qPrintable(hex));
+  mBorder.setColor(color);
+}
+
+// ---------------------------------------------------------------- Super + mouse
+
+bool WindowManager::beginMouseDrag(bool resize, POINT at) {
+  HWND hwnd = GetAncestor(WindowFromPoint(at), GA_ROOT);
+  if (!hwnd) return false;
+  if (!mWindows.contains(hwnd)) {
+    HWND owner = GetAncestor(hwnd, GA_ROOTOWNER);
+    if (owner && mWindows.contains(owner)) hwnd = owner;
+    else if (isManageable(hwnd)) manage(hwnd);
+    else return false; // the desktop, the bar, a menu: the click is theirs
+  }
+  const Window& w = mWindows[hwnd];
+  if (w.fullscreen || IsZoomed(hwnd)) return false;
+  mDrag = {};
+  mDrag.hwnd = hwnd;
+  mDrag.resize = resize;
+  mDrag.start = mDrag.last = at;
+  GetWindowRect(hwnd, &mDrag.startRect);
+  mDrag.wasTiled = w.tiled;
+  // Resize moves the edges nearest the cursor, as Hyprland does.
+  mDrag.right = at.x >= (mDrag.startRect.left + mDrag.startRect.right) / 2;
+  mDrag.bottom = at.y >= (mDrag.startRect.top + mDrag.startRect.bottom) / 2;
+  QMetaObject::invokeMethod(this, [this, hwnd] { activate(hwnd); }, Qt::QueuedConnection);
+  return true;
+}
+
+void WindowManager::mouseDragMove(POINT at) {
+  auto it = mWindows.find(mDrag.hwnd);
+  if (it == mWindows.end() || !IsWindow(mDrag.hwnd)) {
+    mDrag = {};
+    return;
+  }
+  const RECT& r0 = mDrag.startRect;
+  const int dx = at.x - mDrag.start.x, dy = at.y - mDrag.start.y;
+  const UINT flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
+  if (!mDrag.resize) {
+    // A tile follows the cursor too; where it is dropped decides its place.
+    SetWindowPos(mDrag.hwnd, nullptr, r0.left + dx, r0.top + dy, 0, 0, flags | SWP_NOSIZE);
+  } else if (it->tiled) {
+    int gap = 0;
+    const QRect area = tilingArea(it->workspace, &gap);
+    tiler(it->workspace).moveEdges(mDrag.hwnd, at.x - mDrag.last.x, at.y - mDrag.last.y, mDrag.right, mDrag.bottom, area, gap);
+    relayout(it->workspace);
+  } else {
+    RECT r = r0;
+    (mDrag.right ? r.right : r.left) += dx;
+    (mDrag.bottom ? r.bottom : r.top) += dy;
+    const int minW = 100, minH = 60;
+    if (r.right - r.left < minW) (mDrag.right ? r.right = r.left + minW : r.left = r.right - minW);
+    if (r.bottom - r.top < minH) (mDrag.bottom ? r.bottom = r.top + minH : r.top = r.bottom - minH);
+    SetWindowPos(mDrag.hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top, flags);
+  }
+  mDrag.last = at;
+}
+
+void WindowManager::mouseDragEnd(POINT at) {
+  mouseDragMove(at);
+  const Drag drag = mDrag;
+  mDrag = {};
+  if (drag.resize || !drag.hwnd) return;
+  // Let the last asynchronous move land before asking which monitor the window is on.
+  QTimer::singleShot(60, this, [this, drag, at] {
+    auto it = mWindows.find(drag.hwnd);
+    if (it == mWindows.end()) return;
+    const int mon = monitorIndexOf(drag.hwnd);
+    const int from = it->workspace;
+    if (monitorOfWorkspace(from) != mon) {
+      // Dropped on another monitor: it joins what that monitor shows.
+      untile(*it);
+      it->workspace = activeOn(mon);
+      if (drag.wasTiled) tile(*it);
+      if (drag.wasTiled) relayout(from);
+      relayout(it->workspace);
+      writeJournal();
+      emit workspacesChanged();
+      emit windowsChanged();
+      return;
+    }
+    if (!it->tiled) return;
+    for (const auto& other : std::as_const(mWindows)) {
+      if (other.hwnd != drag.hwnd && other.tiled && other.workspace == from && other.tileRect.contains(at.x, at.y)) {
+        tiler(from).swap(drag.hwnd, other.hwnd);
+        break;
+      }
+    }
+    relayout(from); // dropped nowhere in particular: back to its tile
+  });
+}
+
+// ---------------------------------------------------------------- taskbar
+
+void WindowManager::hideTaskbar() {
+  APPBARDATA abd{};
+  abd.cbSize = sizeof(abd);
+  abd.hWnd = qs::explorerTray();
+  if (!abd.hWnd) return;
+  mTaskbarState = UINT(SHAppBarMessage(ABM_GETSTATE, &abd));
+  mTaskbarHidden = true;
+  writeJournal(); // first, so any exit can bring it back
+  // Auto-hide gives its edge back to the work area; hiding it keeps it from sliding in.
+  abd.lParam = LPARAM(mTaskbarState | ABS_AUTOHIDE);
+  SHAppBarMessage(ABM_SETSTATE, &abd);
+  ShowWindow(abd.hWnd, SW_HIDE);
+  for (HWND w = FindWindowExW(nullptr, nullptr, L"Shell_SecondaryTrayWnd", nullptr); w; w = FindWindowExW(nullptr, w, L"Shell_SecondaryTrayWnd", nullptr))
+    ShowWindow(w, SW_HIDE);
+  qInfo("wm: taskbar hidden (was state %u)", mTaskbarState);
+}
+
+void WindowManager::rehideTaskbar(HWND hwnd) {
+  wchar_t cls[64];
+  if (!GetClassNameW(hwnd, cls, 64)) return;
+  if (wcscmp(cls, L"Shell_TrayWnd") != 0 && wcscmp(cls, L"Shell_SecondaryTrayWnd") != 0) return;
+  // Explorer shows it again now and then (Start, a restart of Explorer): hide it again.
+  QTimer::singleShot(0, this, [this, hwnd] {
+    if (mTaskbarHidden && IsWindow(hwnd)) ShowWindow(hwnd, SW_HIDE);
+  });
+}
+
+} // namespace winakase::wm

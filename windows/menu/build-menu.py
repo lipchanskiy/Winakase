@@ -1,0 +1,199 @@
+"""Builds Winakase's menu, windows/overlay/default/omarchy/omarchy-menu.jsonc.
+
+Omarchy's menu plugin runs unmodified and reads its rows from that file (staged over
+Omarchy's own). The structure is Omarchy's; the content is Windows': packages through
+winget / scoop / choco, Setup through Windows Settings, power through Windows' own calls.
+Run: python windows/menu/build-menu.py
+"""
+import json, os, re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OMARCHY_MENU = os.path.join(ROOT, "vendor", "omarchy", "default", "omarchy", "omarchy-menu.jsonc")
+OUT = os.path.join(ROOT, "windows", "overlay", "default", "omarchy", "omarchy-menu.jsonc")
+
+def read_jsonc(path):
+    text = "\n".join(l for l in open(path, encoding="utf-8").read().split("\n") if not l.strip().startswith("//"))
+    data = json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
+    return data.get("items", data)
+
+omarchy = read_jsonc(OMARCHY_MENU)
+items = {}
+
+def row(id, label, icon=None, **fields):
+    entry = {}
+    # Omarchy's glyph where the row is the same thing (root sections, system rows).
+    source = omarchy.get(id, {})
+    glyph = icon or source.get("icon")
+    if glyph: entry["icon"] = glyph
+    if not icon and source.get("iconFont"): entry["iconFont"] = source["iconFont"]
+    entry["label"] = label
+    entry.update(fields)
+    items[id] = entry
+
+def settings(id, label, uri, icon, description=None):
+    row(id, label, icon, action="winakase-open " + uri, **({"description": description} if description else {}))
+
+G = dict(gear="", wifi="", net="\U000f0200", bt="", sound="", display="", power="",
+         keyboard="", mouse="\U000f037d", printer="", apps="", clock="", bell="", user="",
+         lock="", shield="", disk="", tools="", folder="", package="", trash="",
+         refresh="", windows="", store="", book="", globe="", camera="", video="",
+         smile="", clipboard="", tasks="", brush="", image="", moon="", layout="",
+         browser="", code="", terminal="", ai="\U000f06a9", game="", cloud="", chat="",
+         dev="", info="", key="", list="", search="", float="")
+
+# ---------------------------------------------------------------- root
+for id, label in [("apps", "Apps"), ("appearance", "Appearance"), ("trigger", "Trigger"), ("setup", "Setup"),
+                  ("install", "Install"), ("remove", "Remove"), ("update", "Update"), ("learn", "Learn"), ("system", "System")]:
+    row(id, label)
+# The Start menu's apps (DesktopEntries over shell:AppsFolder), with their icons, as on Omarchy.
+items["apps"]["provider"] = omarchy["apps"]["provider"]
+items["apps"]["action"] = omarchy["apps"]["action"]
+items["setup"]["aliases"] = ["settings"]
+items["system"]["aliases"] = ["power-menu"]
+
+# ---------------------------------------------------------------- appearance
+row("appearance.theme", "Theme", action=omarchy["appearance.theme"]["action"])
+row("appearance.background", "Background", action=omarchy["appearance.background"]["action"])
+settings("appearance.personalization", "Windows Personalization", "ms-settings:personalization", G["brush"])
+settings("appearance.colors", "Colors & Dark Mode", "ms-settings:colors", G["brush"])
+settings("appearance.nightlight", "Night Light", "ms-settings:nightlight", G["moon"])
+row("appearance.workspace-layout", "Workspace Layout", G["layout"])
+row("appearance.workspace-layout.dwindle", "Tiling", G["layout"], action="omarchy-hyprland-workspace-layout-toggle dwindle")
+row("appearance.workspace-layout.floating", "Floating", G["float"], action="omarchy-hyprland-workspace-layout-toggle floating")
+
+# ---------------------------------------------------------------- trigger
+row("trigger.capture", "Capture", G["camera"])
+settings("trigger.capture.screenshot", "Screenshot", "ms-screenclip:", G["camera"], "Snipping Tool")
+row("trigger.capture.screenrecord", "Screenrecord", G["video"], description="Snipping Tool",
+    action="winakase-open app Microsoft.ScreenSketch_8wekyb3d8bbwe!App")
+row("trigger.emoji", "Emoji", G["smile"], action="winakase-system emoji")
+row("trigger.clipboard-history", "Clipboard History", G["clipboard"], action="winakase-system clipboard")
+row("trigger.task-manager", "Task Manager", G["tasks"], action="winakase-open taskmgr.exe")
+row("trigger.terminal", "Terminal", G["terminal"], action="winakase-open wt.exe", when="winakase-has wt")
+
+# ---------------------------------------------------------------- setup
+for id, label, uri, icon in [
+    ("all", "All Settings", "ms-settings:", "gear"), ("wifi", "Wi-Fi", "ms-settings:network-wifi", "wifi"),
+    ("network", "Network", "ms-settings:network-status", "net"), ("bluetooth", "Bluetooth", "ms-settings:bluetooth", "bt"),
+    ("audio", "Sound", "ms-settings:sound", "sound"), ("display", "Displays", "ms-settings:display", "display"),
+    ("power", "Power & Battery", "ms-settings:powersleep", "power"), ("keyboard", "Language & Keyboard", "ms-settings:regionlanguage", "keyboard"),
+    ("mouse", "Mouse & Touchpad", "ms-settings:mousetouchpad", "mouse"), ("printers", "Printers", "ms-settings:printers", "printer"),
+    ("defaults", "Default Apps", "ms-settings:defaultapps", "apps"), ("startup", "Startup Apps", "ms-settings:startupapps", "apps"),
+    ("time", "Date & Time", "ms-settings:dateandtime", "clock"), ("notifications", "Notifications", "ms-settings:notifications", "bell"),
+    ("accounts", "Accounts", "ms-settings:yourinfo", "user"), ("security", "Sign-in Options", "ms-settings:signinoptions", "key"),
+    ("privacy", "Privacy", "ms-settings:privacy", "lock"), ("defender", "Windows Security", "windowsdefender:", "shield"),
+    ("storage", "Storage", "ms-settings:storagesense", "disk"), ("devices", "Device Manager", "devmgmt.msc", "tools"),
+    ("control-panel", "Control Panel", "control.exe", "tools")]:
+    settings("setup." + id, label, uri, G[icon])
+row("setup.config", "Winakase Config", G["folder"], action="winakase-open config", description="Shell settings, themes and plugins")
+
+# ---------------------------------------------------------------- install / remove
+# (label, winget id, Apps & features name pattern, scoop, choco)
+CATALOG = {
+    ("browser", "Browser", "browser"): [
+        ("Chrome", "Google.Chrome", "^Google Chrome$", None, "googlechrome"),
+        ("Firefox", "Mozilla.Firefox", "^Mozilla Firefox", "firefox", "firefox"),
+        ("Brave", "Brave.Brave", "^Brave", None, "brave"),
+        ("Zen", "Zen-Team.Zen-Browser", "^Zen Browser", None, None),
+        ("Edge", "Microsoft.Edge", "^Microsoft Edge$", None, None)],
+    ("editor", "Editor", "code"): [
+        ("VS Code", "Microsoft.VisualStudioCode", "^Microsoft Visual Studio Code", "vscode", "vscode"),
+        ("Cursor", "Anysphere.Cursor", "^Cursor", None, None),
+        ("Zed", "ZedIndustries.Zed", "^Zed", None, None),
+        ("Neovim", "Neovim.Neovim", "^Neovim", "neovim", "neovim"),
+        ("Sublime Text", "SublimeHQ.SublimeText.4", "^Sublime Text", None, "sublimetext4"),
+        ("JetBrains Toolbox", "JetBrains.Toolbox", "^JetBrains Toolbox", None, "jetbrainstoolbox")],
+    ("terminal", "Terminal", "terminal"): [
+        ("Windows Terminal", "Microsoft.WindowsTerminal", "^Windows Terminal", None, "microsoft-windows-terminal"),
+        ("WezTerm", "wez.wezterm", "^WezTerm", "wezterm", "wezterm"),
+        ("Alacritty", "Alacritty.Alacritty", "^Alacritty", "alacritty", "alacritty")],
+    ("development", "Development", "dev"): [
+        ("Git", "Git.Git", "^Git( version|$)", "git", "git"),
+        ("GitHub CLI", "GitHub.cli", "^GitHub CLI", "gh", "gh"),
+        ("Node.js LTS", "OpenJS.NodeJS.LTS", "^Node\\.js", "nodejs-lts", "nodejs-lts"),
+        ("Python", "Python.Python.3.13", "^Python 3\\.", "python", "python"),
+        ("Rust", "Rustlang.Rustup", "^Rustup", "rustup", "rustup.install"),
+        ("Go", "GoLang.Go", "^Go Programming Language", "go", "golang"),
+        (".NET SDK", "Microsoft.DotNet.SDK.9", "^Microsoft \\.NET SDK", None, "dotnet-sdk"),
+        ("Docker Desktop", "Docker.DockerDesktop", "^Docker Desktop$", None, "docker-desktop")],
+    ("ai", "AI", "ai"): [
+        ("Claude", "Anthropic.Claude", "^Claude$", None, None),
+        ("Ollama", "Ollama.Ollama", "^Ollama", None, "ollama"),
+        ("LM Studio", "ElementLabs.LMStudio", "^LM Studio", None, None)],
+    ("apps", "Apps", "chat"): [
+        ("Obsidian", "Obsidian.Obsidian", "^Obsidian", None, "obsidian"),
+        ("Slack", "SlackTechnologies.Slack", "^Slack", None, "slack"),
+        ("Telegram", "Telegram.TelegramDesktop", "^Telegram Desktop", None, "telegram"),
+        ("Spotify", "Spotify.Spotify", "^Spotify", None, "spotify")],
+    ("tools", "Tools", "tools"): [
+        ("PowerToys", "Microsoft.PowerToys", "^PowerToys", None, "powertoys"),
+        ("Everything", "voidtools.Everything", "^Everything", "everything", "everything"),
+        ("7-Zip", "7zip.7zip", "^7-Zip", "7zip", "7zip"),
+        ("ShareX", "ShareX.ShareX", "^ShareX", None, "sharex")],
+    ("service", "Services", "cloud"): [
+        ("1Password", "AgileBits.1Password", "^1Password", None, "1password"),
+        ("Bitwarden", "Bitwarden.Bitwarden", "^Bitwarden", None, "bitwarden"),
+        ("Dropbox", "Dropbox.Dropbox", "^Dropbox", None, "dropbox"),
+        ("Tailscale", "tailscale.tailscale", "^Tailscale", None, "tailscale")],
+    ("gaming", "Gaming", "game"): [
+        ("Steam", "Valve.Steam", "^Steam$", None, "steam"),
+        ("Epic Games", "EpicGames.EpicGamesLauncher", "^Epic Games Launcher", None, "epicgameslauncher"),
+        ("GOG Galaxy", "GOG.Galaxy", "^GOG GALAXY", None, "goggalaxy")],
+}
+
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+def pkg_args(winget, scoop, choco):
+    return " ".join([winget] + (["scoop:" + scoop] if scoop else []) + (["choco:" + choco] if choco else []))
+
+row("install.package", "Package", G["search"], action="winakase-pkg install",
+    description="Search winget (or scoop, Chocolatey) and install")
+row("install.store", "Microsoft Store", G["store"], action="winakase-open ms-windows-store:")
+row("remove.package", "Package", G["search"], action="winakase-pkg remove", description="Pick an installed package and remove it")
+row("remove.apps", "Installed Apps", G["apps"], action="winakase-open ms-settings:appsfeatures")
+for (cid, clabel, cicon), entries in CATALOG.items():
+    row("install." + cid, clabel, G[cicon])
+    row("remove." + cid, clabel, G[cicon])
+    for label, winget, pattern, scoop, choco in entries:
+        installed = 'winakase-installed "%s"' % pattern
+        args = pkg_args(winget, scoop, choco)
+        # Installed software reads as installed in Install (dimmed, ✓) and is what Remove lists.
+        row("install.%s.%s" % (cid, slug(label)), label, G[cicon], action="winakase-pkg install " + args, disabled=installed)
+        row("remove.%s.%s" % (cid, slug(label)), label, G[cicon], action="winakase-pkg remove " + args, when=installed)
+
+# ---------------------------------------------------------------- update
+settings("update.windows", "Windows Update", "ms-settings:windowsupdate", G["windows"])
+row("update.packages", "Packages", G["package"], action="winakase-pkg upgrade", description="winget, scoop and Chocolatey upgrades")
+settings("update.store", "Store Apps", "ms-windows-store://downloadsandupdates", G["store"])
+
+# ---------------------------------------------------------------- learn
+row("learn.keybindings", "Keybindings", action=omarchy["learn.keybindings"]["action"])
+settings("learn.omarchy", "Omarchy Manual", "https://learn.omacom.io/2/the-omarchy-manual", G["book"])
+settings("learn.windows", "Windows Shortcuts",
+         "https://support.microsoft.com/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec", G["windows"])
+settings("learn.winget", "winget", "https://learn.microsoft.com/windows/package-manager/winget/", G["package"])
+
+# ---------------------------------------------------------------- system
+settings("system.about", "About", "ms-settings:about", None)
+row("system.lock", "Lock", action="winakase-system lock")
+row("system.suspend", "Sleep", action="winakase-system sleep", when="winakase-can sleep")
+row("system.hibernate", "Hibernate", action="winakase-system hibernate", when="winakase-can hibernate")
+row("system.logout", "Sign Out", action="winakase-system logout")
+row("system.reboot", "Restart", action="winakase-system reboot", alt="system.firmware")
+row("system.firmware", "Restart to BIOS", description="Restart into the UEFI firmware setup", action="winakase-system firmware")
+row("system.shutdown", "Shut Down", action="winakase-system shutdown")
+# About keeps Omarchy's glyph for the row.
+items["system.about"]["icon"] = omarchy["system.about"].get("icon", G["info"])
+
+header = ("// Winakase's menu, generated by windows/menu/build-menu.py: edit that, not this.\n"
+          "// Omarchy's structure, Windows' content. Your own rows go in\n"
+          "// ~/.config/omarchy/extensions/omarchy-menu.jsonc, as on Omarchy.\n")
+os.makedirs(os.path.dirname(OUT), exist_ok=True)
+with open(OUT, "w", encoding="utf-8", newline="\n") as f:
+    f.write(header + "{\n")
+    ids = list(items)
+    for i, id in enumerate(ids):
+        f.write("  %s: %s%s\n" % (json.dumps(id), json.dumps(items[id], ensure_ascii=False, separators=(",", ":")), "," if i < len(ids) - 1 else ""))
+    f.write("}\n")
+print("%d rows -> %s" % (len(items), OUT))

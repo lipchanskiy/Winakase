@@ -1,0 +1,8 @@
+# Build trees
+build/
+build-test/
+# The shell's sandbox: staged Omarchy, sandbox home, logs, captures
+.sandbox/
+# Python caches of the Windows shims
+__pycache__/
+*.pyc

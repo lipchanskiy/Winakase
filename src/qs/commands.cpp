@@ -1,0 +1,510 @@
+#include "commands.h"
+#include <QDateTime>
+#include <QImageReader>
+
+#include "hyprland.h"
+#include "apps.h"
+#include "io.h"
+#include "wm/wm.h"
+#include "wm/hotkeys.h"
+#include "log.h"
+
+#include <QDir>
+#include <QProcess>
+#include <QFileInfo>
+#include <QTimeZone>
+#include <QDateTime>
+#include <QRegularExpression>
+
+#include <functional>
+
+#include <windows.h>
+#include <QStandardPaths>
+#include <QSettings>
+
+namespace winakase::qs {
+namespace {
+
+QString gBinDir;
+IpcCall gIpcCall;
+
+bool omarchyShell(QStringList args, BuiltinResult& result) {
+  bool quiet = false;
+  if (args.value(0) == QLatin1String("-q")) {
+    quiet = true;
+    args.removeFirst();
+  }
+  if (args.size() < 2 || !gIpcCall) {
+    result.exitCode = quiet ? 0 : 1;
+    if (!quiet) result.err = "omarchy-shell is not running\n";
+    return true;
+  }
+  // As the script does: summon / toggle without a payload get an empty one.
+  if (args[0] == QLatin1String("shell") && (args[1] == QLatin1String("summon") || args[1] == QLatin1String("toggle")) && args.size() == 3)
+    args << QStringLiteral("{}");
+  QString output;
+  const bool ran = gIpcCall(args[0], args[1], args.mid(2), &output);
+  if (ran) {
+    result.out = output.toUtf8();
+    if (!output.isEmpty() && !output.endsWith(QLatin1Char('\n'))) result.out += '\n';
+  } else {
+    result.exitCode = quiet ? 0 : 1;
+    if (!quiet) result.err = QStringLiteral("omarchy-shell: no %1 %2\n").arg(args[0], args[1]).toUtf8();
+    qInfo("omarchy-shell: nothing answers %s %s", qPrintable(args[0]), qPrintable(args[1]));
+  }
+  return true;
+}
+
+QString programName(const QStringList& command) {
+  return command.isEmpty() ? QString() : command.first().section(QLatin1Char('/'), -1);
+}
+
+// `hyprctl getoption` values for what winakase-wm actually does: no gaps (no tiling
+// yet), Windows 11's 8px corners, animations on.
+QByteArray optionJson(const QString& option) {
+  if (option == QLatin1String("decoration:rounding")) return R"({"option":"decoration:rounding","int":8,"set":true})";
+  if (option == QLatin1String("general:gaps_out")) return R"({"option":"general:gaps_out","custom":"0 0 0 0","set":true})";
+  if (option == QLatin1String("animations:enabled")) return R"({"option":"animations:enabled","int":1,"bool":true,"set":true})";
+  return {};
+}
+
+bool hyprctl(QStringList args, BuiltinResult& result) {
+  auto* hypr = Hyprland::instance();
+  if (!hypr) return false;
+  bool json = false;
+  bool batch = false;
+  QStringList rest;
+  for (const auto& a : args) {
+    if (a == QLatin1String("-j")) json = true;
+    else if (a == QLatin1String("--batch")) batch = true;
+    else rest << a;
+  }
+  Q_UNUSED(json); // our answers are always JSON
+  if (rest.isEmpty()) return false;
+
+  if (batch) {
+    QByteArrayList chunks;
+    for (const QString& part : rest.join(QLatin1Char(' ')).split(QLatin1Char(';'))) {
+      const QStringList words = part.trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+      if (words.size() == 2 && words[0] == QLatin1String("getoption")) chunks << optionJson(words[1]);
+      else if (words.size() == 1) chunks << hypr->json(words[0]);
+    }
+    result.out = chunks.join("\n\n") + '\n';
+    return true;
+  }
+  const QString verb = rest.takeFirst();
+  if (verb == QLatin1String("dispatch")) {
+    const bool ok = hypr->dispatch(rest.join(QLatin1Char(' ')));
+    result.out = ok ? "ok\n" : "";
+    result.exitCode = ok ? 0 : 1;
+    return true;
+  }
+  if (verb == QLatin1String("getoption") && !rest.isEmpty()) {
+    result.out = optionJson(rest.first()) + '\n';
+    return true;
+  }
+  const QByteArray out = hypr->json(verb);
+  if (out.isEmpty()) {
+    result.err = "winakase: hyprctl " + verb.toUtf8() + " is not supported\n";
+    result.exitCode = 1;
+    return true;
+  }
+  result.out = out + '\n';
+  return true;
+}
+
+// The `find` subset Omarchy's QML uses to list files:
+//   find <dir> [-maxdepth N] [-mindepth N] [-type f|d] [-name GLOB] [-printf FMT]
+// FMT understands %f (name), %p (path as given), \n and \0. Paths are POSIX-shaped.
+bool find(const QStringList& args, BuiltinResult& result) {
+  if (args.isEmpty() || args.first().startsWith(QLatin1Char('-'))) return false;
+  const QString root = args.first();
+  int maxDepth = 1 << 20, minDepth = 0;
+  QString type, glob, format = QStringLiteral("%p\\n");
+  for (int i = 1; i < args.size(); i++) {
+    const QString& a = args[i];
+    const QString next = i + 1 < args.size() ? args[i + 1] : QString();
+    if (a == QLatin1String("-maxdepth")) maxDepth = next.toInt(), i++;
+    else if (a == QLatin1String("-mindepth")) minDepth = next.toInt(), i++;
+    else if (a == QLatin1String("-type")) type = next, i++;
+    else if (a == QLatin1String("-name")) glob = next, i++;
+    else if (a == QLatin1String("-printf")) format = next, i++;
+    else return false; // anything else: not ours to fake
+  }
+  const QString nativeRoot = nativePath(root);
+  if (!QFileInfo(nativeRoot).isDir()) {
+    result.err = "find: '" + root.toUtf8() + "': No such file or directory\n";
+    result.exitCode = 1;
+    return true;
+  }
+  const QRegularExpression match(glob.isEmpty() ? QStringLiteral(".*")
+                                                 : QRegularExpression::wildcardToRegularExpression(glob));
+  QByteArray out;
+  std::function<void(const QString&, const QString&, int)> walk = [&](const QString& dir, const QString& shown, int depth) {
+    if (depth > maxDepth) return;
+    const auto entries = QDir(dir).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System, QDir::Name);
+    for (const QFileInfo& e : entries) {
+      const QString path = shown + QLatin1Char('/') + e.fileName();
+      const bool typeOk = type.isEmpty() || (type == QLatin1String("f") && e.isFile()) || (type == QLatin1String("d") && e.isDir());
+      if (depth >= minDepth && typeOk && match.match(e.fileName()).hasMatch()) {
+        QString line = format;
+        line.replace(QLatin1String("%f"), e.fileName()).replace(QLatin1String("%p"), path);
+        line.replace(QLatin1String("\\n"), QLatin1String("\n")).replace(QLatin1String("\\0"), QString(QChar(0)));
+        out += line.toUtf8();
+      }
+      if (e.isDir() && !e.isSymLink() && depth < maxDepth) walk(e.absoluteFilePath(), path, depth + 1);
+    }
+  };
+  walk(nativeRoot, root.endsWith(QLatin1Char('/')) ? root.chopped(1) : root, 1);
+  result.out = out;
+  return true;
+}
+
+// ---------------------------------------------------------------- menu guards
+//
+// Omarchy's menu batches every row's when / checked / disabled condition into one bash
+// script, a line per condition:
+//   if { <condition>; } >/dev/null 2>&1; then echo <id>:<w|c|d>:1; else echo <id>:<w|c|d>:0; fi
+// Winakase's menu (windows/overlay/default/omarchy/omarchy-menu.jsonc) writes its
+// conditions in a small vocabulary answered here from what Windows knows:
+//   winakase-installed '<regex>'   a program in Apps & features (Uninstall keys) by name
+//   winakase-has <program>         a program on PATH or in App Paths
+//   winakase-pkg-manager <name>    winget, scoop or choco is there
+//   winakase-can hibernate|sleep   the power state is available
+//   true / false, `!` and `||`
+// A condition outside it gets no answer line: its row shows, unchecked.
+
+QStringList installedPrograms() {
+  QStringList names;
+  const QString key = QStringLiteral("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall");
+  const struct {
+    const char* root;
+    QSettings::Format format;
+  } hives[] = {{"HKEY_LOCAL_MACHINE\\", QSettings::Registry64Format},
+               {"HKEY_LOCAL_MACHINE\\", QSettings::Registry32Format},
+               {"HKEY_CURRENT_USER\\", QSettings::Registry64Format}};
+  for (const auto& hive : hives) {
+    QSettings reg(QString::fromLatin1(hive.root) + key, hive.format);
+    for (const QString& group : reg.childGroups()) {
+      const QString name = reg.value(group + QStringLiteral("/DisplayName")).toString();
+      if (!name.isEmpty()) names << name;
+    }
+  }
+  return names;
+}
+
+bool hasProgram(const QString& name) {
+  if (!QStandardPaths::findExecutable(name).isEmpty()) return true;
+  const QString exe = name.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive) ? name : name + QStringLiteral(".exe");
+  for (const char* root : {"HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER"}) {
+    QSettings reg(QString::fromLatin1(root) + QStringLiteral("\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + exe,
+                  QSettings::NativeFormat);
+    if (!reg.value(QStringLiteral("Default")).toString().isEmpty()) return true;
+  }
+  return false;
+}
+
+// One term: 1 true, 0 false, -1 outside the vocabulary.
+int guardTerm(QString term, const QStringList& installed) {
+  term = term.trimmed();
+  bool negate = false;
+  while (term.startsWith(QLatin1Char('!'))) {
+    negate = !negate;
+    term = term.mid(1).trimmed();
+  }
+  const QStringList words = QProcess::splitCommand(term);
+  if (words.isEmpty()) return -1;
+  const QString cmd = words[0], arg = words.value(1);
+  int value = -1;
+  if (cmd == QLatin1String("true")) value = 1;
+  else if (cmd == QLatin1String("false")) value = 0;
+  else if (cmd == QLatin1String("winakase-installed") && !arg.isEmpty()) {
+    const QRegularExpression re(arg, QRegularExpression::CaseInsensitiveOption);
+    value = 0;
+    for (const QString& name : installed) {
+      if (re.match(name).hasMatch()) {
+        value = 1;
+        break;
+      }
+    }
+  } else if (cmd == QLatin1String("winakase-has") && !arg.isEmpty()) {
+    value = hasProgram(arg) ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-pkg-manager") && !arg.isEmpty()) {
+    value = hasProgram(arg) ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-can") && arg == QLatin1String("hibernate")) {
+    QSettings power(QStringLiteral("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Power"), QSettings::NativeFormat);
+    value = power.value(QStringLiteral("HibernateEnabled")).toInt() == 1 ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-can") && arg == QLatin1String("sleep")) {
+    value = 1;
+  }
+  if (value < 0) return -1;
+  return negate ? 1 - value : value;
+}
+
+bool menuGuards(const QStringList& command, BuiltinResult& result) {
+  if (command.size() != 3 || programName(command) != QLatin1String("bash") || !command[2].contains(QLatin1String("__omarchy_groups")))
+    return false;
+  static const QRegularExpression line(
+      QStringLiteral(R"re(if \{ (.*?); \} >/dev/null 2>&1; then echo (\S+):([wcd]):1; else echo \S+:[wcd]:0; fi)re"));
+  QStringList installed;
+  bool scanned = false;
+  for (auto it = line.globalMatch(command[2]); it.hasNext();) {
+    const auto m = it.next();
+    const QString condition = m.captured(1);
+    if (!scanned && condition.contains(QLatin1String("winakase-installed"))) {
+      installed = installedPrograms();
+      scanned = true;
+    }
+    int value = 0;
+    for (const QString& alternative : condition.split(QStringLiteral("||"))) {
+      const int term = guardTerm(alternative, installed);
+      if (term < 0) {
+        value = -1;
+        break;
+      }
+      value |= term;
+    }
+    if (value < 0) continue;
+    result.out += (m.captured(2) + QLatin1Char(':') + m.captured(3) + QLatin1Char(':') + QString::number(value) + QLatin1Char('\n')).toUtf8();
+  }
+  return true;
+}
+
+} // namespace
+
+QStringList unwrapCommand(const QStringList& command) {
+  QStringList argv = command;
+  for (;;) {
+    const QString name = programName(argv);
+    if (name == QLatin1String("env")) {
+      // env [-i] [-u NAME]... [NAME=value]... command...: the environment tweaks are
+      // for Linux child processes (Qt platform theme, allocator); drop them.
+      int i = 1;
+      while (i < argv.size()) {
+        const QString& a = argv[i];
+        if (a == QLatin1String("-u") || a == QLatin1String("--unset")) i += 2;
+        else if (a == QLatin1String("-i") || a == QLatin1String("-") || a.startsWith(QLatin1String("--unset="))) i++;
+        else if (!a.startsWith(QLatin1Char('-')) && a.contains(QLatin1Char('='))) i++;
+        else break;
+      }
+      if (i >= argv.size()) return argv;
+      argv = argv.mid(i);
+      continue;
+    }
+    if ((name == QLatin1String("bash") || name == QLatin1String("sh")) && argv.size() == 3 &&
+        (argv[1] == QLatin1String("-c") || argv[1] == QLatin1String("-lc"))) {
+      // bash -lc "<command line>": a plain line (no pipes, lists, redirections,
+      // substitutions or quotes to interpret) is just its words.
+      static const QRegularExpression shellSyntax(QStringLiteral(R"re([|&;<>()$`"'\\*?\[\]{}~#=\n])re"));
+      const QString line = argv[2].trimmed();
+      if (line.isEmpty() || line.contains(shellSyntax)) return argv;
+      argv = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+      continue;
+    }
+    if ((name == QLatin1String("bash") || name == QLatin1String("sh")) && argv.size() >= 4 &&
+        (argv[1] == QLatin1String("-c") || argv[1] == QLatin1String("-lc")) &&
+        argv[2].trimmed() == QLatin1String("exec \"$@\"")) {
+      // bash -lc 'exec "$@"' bash command...: a login shell that runs the rest verbatim.
+      argv = argv.mid(4);
+      if (argv.isEmpty()) return command;
+      continue;
+    }
+    return argv;
+  }
+}
+
+void setCommandRoot(const QString& windowsBinDir) { gBinDir = windowsBinDir; }
+void setIpcCall(IpcCall call) { gIpcCall = std::move(call); }
+
+// readlink -f: the path with links followed; empty when it does not exist.
+QString resolvedPath(const QString& posix) {
+  const QFileInfo info(nativePath(posix));
+  return info.exists() ? info.canonicalFilePath() : QString();
+}
+
+// stat -Lc '%y:%s:%i': only compared for changes, so any stable signature does.
+QByteArray fileSignature(const QString& native) {
+  const QFileInfo info(native);
+  if (!info.exists()) return {};
+  return QByteArray::number(info.lastModified().toMSecsSinceEpoch()) + ':' + QByteArray::number(info.size()) + ":0";
+}
+
+// The background and lock plugins' small bash scripts around readlink, stat and magick.
+bool backgroundScript(const QStringList& command, BuiltinResult& result) {
+  if (programName(command) != QLatin1String("bash") || command.size() < 4 || command[1] != QLatin1String("-c")) return false;
+  const QString& script = command[2];
+  // Elsewhen's zone table: "LOCAL|<zone>", then "<zone>|<abbreviation>|<+hhmm>" for the
+  // local zone and each one asked about, as timedatectl and date print them.
+  if (script.startsWith(QLatin1String("tz=$(timedatectl show -p Timezone --value)"))) {
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    auto line = [&](const QByteArray& id) {
+      const QTimeZone zone(id);
+      if (!zone.isValid()) return QByteArray();
+      const int offset = zone.offsetFromUtc(now);
+      const QString z = QStringLiteral("%1%2%3").arg(offset < 0 ? QLatin1Char('-') : QLatin1Char('+'))
+                            .arg(qAbs(offset) / 3600, 2, 10, QLatin1Char('0')).arg(qAbs(offset) % 3600 / 60, 2, 10, QLatin1Char('0'));
+      QString abbreviation = zone.abbreviation(now);
+      if (abbreviation.isEmpty() || abbreviation.contains(QLatin1Char(' '))) abbreviation = z; // as date does without a name
+      return id + '|' + abbreviation.toUtf8() + '|' + z.toUtf8() + '\n';
+    };
+    const QByteArray local = QTimeZone::systemTimeZoneId();
+    result.out = "LOCAL|" + local + '\n' + line(local);
+    for (int i = 4; i < command.size(); i++) result.out += line(command[i].toUtf8());
+    return true;
+  }
+  if (script.startsWith(QLatin1String("path=$(readlink -f -- \"$1\") && printf")) && command.size() == 5) {
+    const QString path = resolvedPath(command[4]);
+    if (path.isEmpty()) {
+      result.exitCode = 1;
+      return true;
+    }
+    result.out = posixPath(path).toUtf8() + '\n' + fileSignature(path) + '\n';
+    return true;
+  }
+  if (script.startsWith(QLatin1String("dims=$(magick identify -ping")) && command.size() == 5) {
+    const QString native = nativePath(command[4]);
+    const QSize size = QImageReader(native).size();
+    if (size.isValid()) result.out = QByteArray::number(size.width()) + ' ' + QByteArray::number(size.height());
+    result.out += '\n' + fileSignature(native) + '\n';
+    return true;
+  }
+  if (script.startsWith(QLatin1String("target=$(readlink -f \"$1\"); if [[ -e $target ]]")) && command.size() == 6) {
+    // The link's target, or else the first still in the theme's backgrounds.
+    QString path = resolvedPath(command[4]);
+    if (path.isEmpty()) {
+      const QDir dir(nativePath(command[5]));
+      const QStringList images = dir.entryList({QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.png"), QStringLiteral("*.webp")},
+                                               QDir::Files, QDir::Name);
+      if (!images.isEmpty()) path = dir.filePath(images.first());
+    }
+    if (!path.isEmpty()) result.out = posixPath(path).toUtf8() + '\n';
+    return true;
+  }
+  return false;
+}
+
+bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
+  const QStringList command = unwrapCommand(wrapped);
+  const QString name = programName(command);
+  if (name == QLatin1String("hyprctl")) return hyprctl(command.mid(1), result);
+  if (menuGuards(command, result)) return true;
+  if (name == QLatin1String("omarchy-shell")) return omarchyShell(command.mid(1), result);
+  // The keybindings list (Learn > Keybindings): what our hotkeys really bind.
+  if (name == QLatin1String("omarchy-menu-keybindings")) {
+    auto* hotkeys = wm::Hotkeys::instance();
+    if (!hotkeys) return false;
+    if (command.value(1) == QLatin1String("--dispatch") && command.value(2) == QLatin1String("winakase")) {
+      result.exitCode = hotkeys->run(command.value(3)) ? 0 : 1;
+      return true;
+    }
+    result.out = (hotkeys->records().join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();
+    return true;
+  }
+  // omarchy-launch-app -- gtk-launch [--] <id>.desktop: a Start menu app.
+  {
+    QStringList launch = command;
+    if (programName(launch) == QLatin1String("omarchy-launch-app")) {
+      launch = launch.mid(1);
+      if (launch.value(0) == QLatin1String("--")) launch = launch.mid(1);
+    }
+    if (programName(launch) == QLatin1String("gtk-launch")) {
+      launch = launch.mid(1);
+      if (launch.value(0) == QLatin1String("--")) launch = launch.mid(1);
+      auto* apps = DesktopEntries::instance();
+      if (!apps || launch.isEmpty()) return false;
+      result.exitCode = apps->launch(launch.first()) ? 0 : 1;
+      return true;
+    }
+  }
+  // The workspace layout lives in winakase-wm, not in Hyprland's config files.
+  if (name == QLatin1String("omarchy-hyprland-workspace-layout-current")) {
+    auto* wm = wm::WindowManager::instance();
+    if (!wm) return false;
+    const int ws = command.size() > 1 && command[1].toInt() > 0 ? command[1].toInt() : wm->activeWorkspace();
+    result.out = wm->layoutOf(ws).toUtf8() + '\n';
+    return true;
+  }
+  if (name == QLatin1String("omarchy-hyprland-workspace-layout-toggle")) {
+    auto* wm = wm::WindowManager::instance();
+    if (!wm) return false;
+    const QString target = command.value(1, QStringLiteral("next"));
+    if (target == QLatin1String("dwindle") || target == QLatin1String("floating") || target == QLatin1String("scrolling"))
+      wm->setLayout(wm->activeWorkspace(), target);
+    else if (target == QLatin1String("next") || target == QLatin1String("back")) wm->cycleLayout(target == QLatin1String("back"));
+    else {
+      result.exitCode = 1;
+      result.err = "Usage: omarchy-hyprland-workspace-layout-toggle [back|dwindle|floating]\n";
+    }
+    return true;
+  }
+  // The idle service's helper watches D-Bus for apps that inhibit the screensaver. There
+  // is no D-Bus here: 78 (EX_CONFIG) is the exit it takes as "unavailable, don't restart".
+  if (name.startsWith(QLatin1String("python")) && command.size() >= 2 &&
+      command[1].endsWith(QLatin1String("/services/idle/screensaver.py"))) {
+    result.exitCode = 78;
+    return true;
+  }
+  if (name == QLatin1String("find")) return find(command.mid(1), result);
+  // What "monospace" stands for (see main): fc-match's answer on Linux.
+  if (name == QLatin1String("fc-match") && command.contains(QLatin1String("monospace"))) {
+    const QByteArray family = qgetenv("WINAKASE_MONOSPACE");
+    if (family.isEmpty()) return false;
+    result.out = family;
+    return true;
+  }
+  if (name == QLatin1String("readlink") && command.size() == 3 && command[1] == QLatin1String("-f")) {
+    const QString path = resolvedPath(command[2]);
+    if (path.isEmpty()) {
+      result.exitCode = 1;
+      return true;
+    }
+    result.out = posixPath(path).toUtf8() + '\n';
+    return true;
+  }
+  return backgroundScript(command, result);
+}
+
+bool resolveScript(const QStringList& wrapped, QString& program, QStringList& args) {
+  const QStringList command = unwrapCommand(wrapped);
+  const QString name = programName(command);
+  if (name.isEmpty() || gBinDir.isEmpty()) return false;
+  const QString script = gBinDir + QLatin1Char('/') + name + QStringLiteral(".ps1");
+  if (!QFileInfo::exists(script)) return false;
+  static const QString shell = [] {
+    const QString pwsh = QStandardPaths::findExecutable(QStringLiteral("pwsh"));
+    return pwsh.isEmpty() ? QStringLiteral("powershell.exe") : pwsh;
+  }();
+  program = shell;
+  args = QStringList{QStringLiteral("-NoProfile"), QStringLiteral("-NonInteractive"), QStringLiteral("-ExecutionPolicy"),
+                     QStringLiteral("Bypass"), QStringLiteral("-File"), script}
+         + command.mid(1);
+  return true;
+}
+
+} // namespace winakase::qs
+
+namespace winakase::qs {
+
+void launchDetached(const QStringList& command) {
+  BuiltinResult builtin;
+  if (runBuiltin(command, builtin)) {
+    recordCommand(QStringLiteral("builtin"), unwrapCommand(command));
+    return;
+  }
+  QString program;
+  QStringList args;
+  if (!resolveScript(command, program, args)) {
+    recordCommand(QStringLiteral("dry-run"), unwrapCommand(command));
+    return;
+  }
+  recordCommand(QStringLiteral("detached"), unwrapCommand(command));
+  // Scripts run without a console window of their own; what they open (a terminal,
+  // a browser) brings its own window.
+  QProcess process;
+  process.setProgram(program);
+  process.setArguments(args);
+  process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* a) { a->flags |= CREATE_NO_WINDOW; });
+  if (!process.startDetached()) qWarning("launchDetached: cannot start %s", qPrintable(program));
+}
+
+} // namespace winakase::qs

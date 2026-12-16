@@ -1,0 +1,361 @@
+// winakase-shell: hosts Omarchy's Quickshell desktop on Windows.
+//
+// Loads the staged Omarchy shell.qml against Windows re-implementations of the
+// Quickshell modules, runs winakase-wm (workspaces + hotkeys) behind the Hyprland
+// API, and records every external command the shell runs.
+
+#include "bindings.h"
+#include "log.h"
+#include "qs/appbar.h"
+#include "qs/commands.h"
+#include "qs/hyprland.h"
+#include "qs/io.h"
+#include "qs/register.h"
+#include "qs/audio.h"
+#include "qs/networking.h"
+#include "qs/tray.h"
+#include "qs/wintoasts.h"
+#include "qs/apps.h"
+#include <QFileSystemWatcher>
+#include <QJSValue>
+#include "selftest.h"
+#include "stage.h"
+#include "wm/hotkeys.h"
+#include "wm/wm.h"
+
+#include <QAbstractNativeEventFilter>
+#include <QCommandLineParser>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QFont>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <functional>
+#include <QQuickWindow>
+#include <QTimer>
+
+#include <cstdio>
+#include <windows.h>
+
+using namespace winakase;
+
+namespace {
+
+QString gJournal;
+QString gBannerJournal;
+
+// Routes the shell's AppBar notifications to the bar they are for.
+class AppBarEvents : public QAbstractNativeEventFilter {
+public:
+  bool nativeEventFilter(const QByteArray& type, void* message, qintptr*) override {
+    if (type != "windows_generic_MSG") return false;
+    const MSG* msg = static_cast<MSG*>(message);
+    if (msg->message == WM_SETTINGCHANGE && msg->wParam == SPI_SETWORKAREA) {
+      // The work area changed (Explorer applied a bar's edge, a monitor came, ...): the
+      // tiles follow it. Every window of ours hears it: once is enough.
+      static bool pending = false;
+      if (!pending) {
+        pending = true;
+        QTimer::singleShot(150, [] {
+          pending = false;
+          if (auto* wm = wm::WindowManager::instance()) wm->relayoutShown();
+        });
+      }
+      return false;
+    }
+    if (msg->message != qs::AppBar::callbackMessage()) return false;
+    auto* bar = qs::AppBar::forWindow(reinterpret_cast<quintptr>(msg->hwnd));
+    return bar && bar->handleCallback(msg->wParam, msg->lParam);
+  }
+};
+
+// Last line of defence: never leave windows hidden behind a crashed WM.
+LONG WINAPI crashHandler(EXCEPTION_POINTERS* info) {
+  // Where it happened: module and offset, for a symbolized look later (RelWithDebInfo).
+  if (info && info->ExceptionRecord) {
+    void* at = info->ExceptionRecord->ExceptionAddress;
+    HMODULE module = nullptr;
+    wchar_t name[MAX_PATH] = L"?";
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(at), &module))
+      GetModuleFileNameW(module, name, MAX_PATH);
+    qCritical("crash: exception 0x%08lx at %ls+0x%llx (thread %lu)", info->ExceptionRecord->ExceptionCode, name,
+              static_cast<unsigned long long>(reinterpret_cast<quintptr>(at) - reinterpret_cast<quintptr>(module)), GetCurrentThreadId());
+  }
+  if (!gJournal.isEmpty()) wm::WindowManager::restoreFromJournal(gJournal);
+  if (!gBannerJournal.isEmpty()) qs::wintoasts::restoreBanners(gBannerJournal);
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+// Ctrl+C, a closed console window, logoff or shutdown end the process without
+// aboutToQuit: put every window back from the journal before Windows ends it.
+BOOL WINAPI consoleHandler(DWORD event) {
+  if (!gJournal.isEmpty()) {
+    const int n = wm::WindowManager::restoreFromJournal(gJournal);
+    qInfo("console event %lu: restored %d window(s)", event, n);
+  }
+  if (!gBannerJournal.isEmpty()) qs::wintoasts::restoreBanners(gBannerJournal);
+  return FALSE; // and let the default handler end the process
+}
+
+void captureWindows(const QString& dir) {
+  QDir().mkpath(dir);
+  int n = 0;
+  for (auto* window : QGuiApplication::topLevelWindows()) {
+    auto* quick = qobject_cast<QQuickWindow*>(window);
+    if (!quick || !quick->isVisible()) continue;
+    const QImage image = quick->grabWindow().convertToFormat(QImage::Format_ARGB32);
+    int opaque = 0;
+    for (int y = 0; y < image.height(); y += 4) {
+      for (int x = 0; x < image.width(); x += 4) opaque += qAlpha(image.pixel(x, y)) > 0;
+    }
+    const int samples = qMax(1, (image.width() / 4 + 1) * (image.height() / 4 + 1));
+    const QString title = quick->title().isEmpty() ? QStringLiteral("untitled") : quick->title();
+    const QString name = QStringLiteral("%1/%2-%3-%4x%5.png").arg(dir).arg(n++).arg(title).arg(quick->width()).arg(quick->height());
+    image.save(name);
+    qInfo("window %s at %d,%d %dx%d painted=%d%% clickThrough=%d topmost=%d", qPrintable(title), quick->x(), quick->y(),
+          quick->width(), quick->height(), 100 * opaque / samples,
+          int(quick->flags().testFlag(Qt::WindowTransparentForInput)), int(quick->flags().testFlag(Qt::WindowStaysOnTopHint)));
+  }
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+  QQuickWindow::setDefaultAlphaBuffer(true);
+  // Omarchy styles every control itself on top of the Basic style (what Quickshell gets on
+  // Linux). The default on Windows is the native style, which refuses those customizations
+  // and draws native scrollbars and fields over Omarchy's look.
+  qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+  QGuiApplication app(argc, argv);
+  app.setApplicationName(QStringLiteral("winakase-shell"));
+  app.setQuitOnLastWindowClosed(false);
+  AppBarEvents appBarEvents;
+  app.installNativeEventFilter(&appBarEvents);
+
+  // Our mark replaces Omarchy's: the menu button asks for the "omarchy" font's U+E900.
+  const int brandFont = QFontDatabase::addApplicationFont(QStringLiteral(WINAKASE_SOURCE_DIR "/branding/fonts/winakase-symbols.ttf"));
+  if (brandFont >= 0) QFont::insertSubstitution(QStringLiteral("omarchy"), QFontDatabase::applicationFontFamilies(brandFont).value(0));
+
+  // Omarchy draws with "monospace", which fontconfig resolves to JetBrainsMono Nerd
+  // Font; its icons are that font's. Windows has no such alias: point it at the Nerd
+  // Font when one is installed, or the icons come out as other fonts' letters.
+  for (const char* family : {"JetBrainsMono Nerd Font", "JetBrainsMono NF", "JetBrainsMonoNL Nerd Font", "JetBrainsMonoNL NF"}) {
+    if (!QFontDatabase::hasFamily(QString::fromLatin1(family))) continue;
+    QFont::insertSubstitution(QStringLiteral("monospace"), QString::fromLatin1(family));
+    qputenv("WINAKASE_MONOSPACE", family);
+    break;
+  }
+
+  QCommandLineParser cli;
+  cli.addHelpOption();
+  cli.addOption({QStringLiteral("omarchy"), QStringLiteral("Omarchy checkout to stage."), QStringLiteral("dir")});
+  cli.addOption({QStringLiteral("restage"), QStringLiteral("Recopy the Omarchy checkout.")});
+  cli.addOption({QStringLiteral("exit-after"), QStringLiteral("Screenshot windows and quit after N seconds."), QStringLiteral("seconds")});
+  cli.addOption({QStringLiteral("restore"), QStringLiteral("Show windows a crashed run left hidden, then exit.")});
+  cli.addOption({QStringLiteral("no-wm"), QStringLiteral("Don't manage windows or take hotkeys.")});
+  cli.addOption({QStringLiteral("icon-test"), QStringLiteral("Save some apps' icons as PNG into <dir>, then exit (no UI, no stage)."),
+                 QStringLiteral("dir")});
+  cli.process(app);
+  if (cli.isSet(QStringLiteral("icon-test"))) {
+    // Diagnostics that touch nothing of a running shell: no stage, no log, no windows.
+    const QString dir = cli.value(QStringLiteral("icon-test"));
+    QDir().mkpath(dir);
+    qs::DesktopEntries entries(dir + QStringLiteral("/shell.json"));
+    entries.refresh();
+    qs::AppIconProvider icons;
+    int n = 0;
+    for (QObject* o : entries.applications()->values()) {
+      auto* e = qobject_cast<qs::DesktopEntry*>(o);
+      if (!e || n >= 16) continue;
+      QSize size;
+      const QImage image = icons.requestImage(e->id, &size, QSize(64, 64));
+      int transparent = 0;
+      for (int y = 0; y < image.height(); y++)
+        for (int x = 0; x < image.width(); x++) transparent += qAlpha(image.pixel(x, y)) == 0;
+      image.save(QStringLiteral("%1/%2.png").arg(dir).arg(e->id));
+      std::printf("%s %dx%d transparent=%d%%\n", qPrintable(e->id), image.width(), image.height(),
+                  image.isNull() ? 0 : 100 * transparent / (image.width() * image.height()));
+      n++;
+    }
+    return 0;
+  }
+
+  gJournal = QStringLiteral(WINAKASE_SOURCE_DIR "/.sandbox/run/hidden-windows");
+  gBannerJournal = QStringLiteral(WINAKASE_SOURCE_DIR "/.sandbox/run/notification-banners");
+  if (cli.isSet(QStringLiteral("restore"))) {
+    const int n = wm::WindowManager::restoreFromJournal(gJournal);
+    const int banners = qs::wintoasts::restoreBanners(gBannerJournal);
+    std::printf("restored %d windows, %d notification banner settings\n", n, banners);
+    return 0;
+  }
+  SetUnhandledExceptionFilter(crashHandler);
+  SetConsoleCtrlHandler(consoleHandler, TRUE);
+
+  const QString source = cli.value(QStringLiteral("omarchy")).isEmpty() ? qEnvironmentVariable("WINAKASE_OMARCHY_SRC")
+                                                                         : cli.value(QStringLiteral("omarchy"));
+  StagePaths paths;
+  if (source.isEmpty() || !prepareStage(QDir::fromNativeSeparators(source), cli.isSet(QStringLiteral("restage")), paths)) {
+    qCritical("need --omarchy <checkout> (or WINAKASE_OMARCHY_SRC)");
+    return 2;
+  }
+  installLog(paths.sandbox + QStringLiteral("/winakase.log"));
+
+  // What the Omarchy session environment provides on Linux. Paths are handed to QML in
+  // POSIX shape ("/C:/...") because Omarchy assumes absolute paths start with "/"
+  // (e.g. "file://" + path). The host maps them back with qs::nativePath().
+  // What the user's own HOME was (usually unset on Windows), for scripts that start the
+  // user's programs: those must not inherit the shell's sandbox HOME.
+  qputenv("WINAKASE_USER_HOME", qgetenv("HOME"));
+  qputenv("HOME", qs::posixPath(paths.home).toUtf8());
+  qputenv("OMARCHY_PATH", qs::posixPath(paths.omarchy).toUtf8());
+  qputenv("XDG_RUNTIME_DIR", qs::posixPath(paths.sandbox + QStringLiteral("/run")).toUtf8());
+  // No startup cover. On Omarchy it carries the boot splash over until the wallpaper is
+  // up; Windows has no boot splash to continue, so it would only hide the desktop. Take
+  // Omarchy's own "shell restarted within this session" path, which skips it: a session
+  // id, and the marker saying the intro for that session already ran.
+  qputenv("OMARCHY_STARTUP_NO_INTRO", "1");
+  qputenv("OMARCHY_SESSION_ID", "winakase");
+  {
+    const QString marker = paths.home + QStringLiteral("/.local/state/omarchy/background-intro.session-id");
+    QDir().mkpath(QFileInfo(marker).absolutePath());
+    QFile file(marker);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) file.write("winakase\n");
+  }
+  QDir().mkpath(paths.sandbox + QStringLiteral("/run"));
+
+  qs::setSandbox(paths.omarchy, paths.home);
+  qs::setCommandRoot(QStringLiteral(WINAKASE_SOURCE_DIR "/windows/bin"));
+  qs::registerModules(QStringLiteral(WINAKASE_SOURCE_DIR "/stubs"), qs::posixPath(paths.shell), qs::posixPath(paths.home));
+
+  wm::WindowManager windowManager(gJournal);
+  wm::Hotkeys hotkeys;
+  const bool manageWindows = !cli.isSet(QStringLiteral("no-wm"));
+  if (manageWindows) windowManager.start();
+  qs::Hyprland hyprland(&windowManager);
+  qs::registerHyprland(&hyprland);
+  // The notification area: with the taskbar gone the bar's tray shows it.
+  qs::Pipewire audio;
+  qs::registerAudio(&audio);
+  audio.start();
+  qs::Networking networking;
+  qs::registerNetworking(&networking);
+  networking.start();
+  // The apps Windows lists in Start, for the dock, the app grid and the menu. Read before
+  // QML so the dock's first pins (from the taskbar) are in shell.json when it loads.
+  qs::DesktopEntries apps(paths.home + QStringLiteral("/.config/omarchy/shell.json"));
+  qs::registerApps(&apps);
+  apps.refresh();
+  // Installs and uninstalls show up as their Start menu shortcuts come and go.
+  QFileSystemWatcher startMenu;
+  QTimer appsRefresh;
+  appsRefresh.setSingleShot(true);
+  appsRefresh.setInterval(2000);
+  QObject::connect(&appsRefresh, &QTimer::timeout, &apps, &qs::DesktopEntries::refresh);
+  for (const QString& dir : {qEnvironmentVariable("APPDATA") + QStringLiteral("/Microsoft/Windows/Start Menu/Programs"),
+                             qEnvironmentVariable("ProgramData") + QStringLiteral("/Microsoft/Windows/Start Menu/Programs")}) {
+    if (QFileInfo::exists(dir)) startMenu.addPath(dir);
+  }
+  QObject::connect(&startMenu, &QFileSystemWatcher::directoryChanged, &appsRefresh, qOverload<>(&QTimer::start));
+  qs::SystemTray tray;
+  qs::registerTray(&tray);
+  if (!qEnvironmentVariableIsSet("WINAKASE_NO_TRAY")) tray.start();
+  // Windows' notifications into Omarchy's deck (WINAKASE_NO_TOASTS=1: not followed).
+  if (!qEnvironmentVariableIsSet("WINAKASE_NO_TOASTS")) {
+    qs::wintoasts::start(gBannerJournal);
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, [] { qs::wintoasts::stop(); });
+  }
+  QObject::connect(&app, &QGuiApplication::aboutToQuit, [&] { windowManager.restoreAll(); });
+
+  QQmlApplicationEngine engine;
+  engine.addImportPath(paths.imports);
+  engine.addImageProvider(QStringLiteral("wintray"), new qs::TrayImageProvider);
+  engine.addImageProvider(QStringLiteral("qsimage"), new qs::TrayImageProvider);
+  engine.addImageProvider(QStringLiteral("appicon"), new qs::AppIconProvider);
+  engine.load(QUrl::fromLocalFile(paths.shell + QStringLiteral("/shell.qml")));
+  if (engine.rootObjects().isEmpty()) {
+    qCritical("shell.qml failed to load");
+    writeCommandReport(paths.sandbox + QStringLiteral("/commands.tsv"));
+    return 1;
+  }
+  qInfo("shell.qml loaded");
+  // omarchy-shell calls (the menu's Apps, panels, refreshes): what Omarchy's socket does.
+  qs::setIpcCall([&engine](const QString& target, const QString& method, const QStringList& args, QString* output) {
+    QObject* registry = engine.singletonInstance<QObject*>("qs.Commons", "IpcRegistry");
+    if (!registry) return false;
+    QVariantList list;
+    for (const QString& a : args) list << a;
+    QVariant ret;
+    if (!QMetaObject::invokeMethod(registry, "call", Q_RETURN_ARG(QVariant, ret), Q_ARG(QVariant, target), Q_ARG(QVariant, method),
+                                   Q_ARG(QVariant, QVariant(list))))
+      return false;
+    const QVariantMap answer = ret.toMap().isEmpty() ? ret.value<QJSValue>().toVariant().toMap() : ret.toMap();
+    if (output) *output = answer.value(QStringLiteral("output")).toString();
+    return answer.value(QStringLiteral("ran")).toBool();
+  });
+  if (qEnvironmentVariableIsSet("WINAKASE_IPC_SELFTEST")) {
+    // Testing aid: one omarchy-shell call through the bridge, as a menu row makes it.
+    QTimer::singleShot(4000, [] {
+      qs::BuiltinResult r;
+      qs::runBuiltin({QStringLiteral("bash"), QStringLiteral("-lc"), QStringLiteral("omarchy-shell shell ping")}, r);
+      qInfo("ipc selftest: exit %d out '%s' err '%s'", r.exitCode, r.out.trimmed().constData(), r.err.trimmed().constData());
+      qs::BuiltinResult keys;
+      qs::runBuiltin({QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("--records")}, keys);
+      const QList<QByteArray> lines = keys.out.trimmed().split('\n');
+      qInfo("ipc selftest: %d keybinding records, first '%s'", int(lines.size()), lines.value(0).constData());
+      // Menu rows' actions, exactly as Util.execDetached hands them over; several
+      // separated by " | ", two seconds apart.
+      const QStringList actions = qEnvironmentVariable("WINAKASE_MENU_SELFTEST").split(QStringLiteral(" | "), Qt::SkipEmptyParts);
+      for (int i = 0; i < actions.size(); i++) {
+        const QString action = actions[i];
+        QTimer::singleShot(2000 * i, [action] {
+          qs::launchDetached({QStringLiteral("env"), QStringLiteral("-u"), QStringLiteral("MALLOC_CONF"), QStringLiteral("-u"),
+                              QStringLiteral("QT_QPA_PLATFORMTHEME"), QStringLiteral("bash"), QStringLiteral("-lc"), action});
+          qInfo("menu selftest: launched '%s'", qPrintable(action));
+        });
+      }
+    });
+  }
+
+  if (manageWindows) {
+    setupBindings(hotkeys, windowManager, paths.omarchy, [&engine]() -> QObject* {
+      return engine.rootObjects().isEmpty() ? nullptr : engine.rootObjects().first();
+    });
+    hotkeys.start();
+    if (qEnvironmentVariableIsSet("WINAKASE_SELFTEST")) QTimer::singleShot(3000, &app, runSelfTest);
+  }
+  // Testing aid: run one command (a JSON argv) through Quickshell.execDetached's path.
+  if (const QByteArray json = qgetenv("WINAKASE_DEBUG_EXEC"); !json.isEmpty()) {
+    QTimer::singleShot(2000, &app, [json] {
+      QStringList argv;
+      for (const auto& v : QJsonDocument::fromJson(json).array()) argv << v.toString();
+      qInfo("debug: exec %s", qPrintable(argv.join(QLatin1Char(' '))));
+      qs::launchDetached(argv);
+    });
+  }
+  // Testing aid: open a panel the way its bar widget does, e.g. WINAKASE_DEBUG_TOGGLE=omarchy.audio.
+  if (const QString plugin = qEnvironmentVariable("WINAKASE_DEBUG_TOGGLE"); !plugin.isEmpty()) {
+    QTimer::singleShot(qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_MS") ? qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_MS") : 3000, &app, [&engine, plugin] {
+      if (engine.rootObjects().isEmpty()) return;
+      QMetaObject::invokeMethod(engine.rootObjects().first(), "toggle", Q_ARG(QVariant, plugin), Q_ARG(QVariant, QStringLiteral("{}")));
+      qInfo("debug: toggled %s", qPrintable(plugin));
+    });
+  }
+
+  if (cli.isSet(QStringLiteral("exit-after"))) {
+    const int ms = cli.value(QStringLiteral("exit-after")).toInt() * 1000;
+    QTimer::singleShot(ms, &app, [&] {
+      captureWindows(paths.sandbox + QStringLiteral("/captures"));
+      writeCommandReport(paths.sandbox + QStringLiteral("/commands.tsv"));
+      QGuiApplication::quit();
+    });
+  }
+  QObject::connect(&app, &QGuiApplication::aboutToQuit,
+                   [&] { writeCommandReport(paths.sandbox + QStringLiteral("/commands.tsv")); });
+  return app.exec();
+}

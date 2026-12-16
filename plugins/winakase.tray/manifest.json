@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "winakase.tray",
+  "name": "Tray menu",
+  "version": "1.0.0",
+  "author": "Winakase",
+  "description": "The notification area's apps as one menu",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "TrayMenu.qml" },
+  "barWidget": {
+    "displayName": "Tray menu",
+    "description": "The notification area's apps as one menu",
+    "category": "Status",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

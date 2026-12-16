@@ -1,0 +1,293 @@
+#include "stage.h"
+
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QImageReader>
+#include <QStandardPaths>
+#include <QPainter>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QTextStream>
+
+#include <windows.h>
+
+namespace winakase {
+namespace {
+
+QString themeColor(const QString& colorsToml, const QString& key) {
+  QFile f(colorsToml);
+  if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
+  const QRegularExpression re(QStringLiteral(R"re(^\s*%1\s*=\s*"(#[0-9a-fA-F]{6})")re").arg(key), QRegularExpression::MultilineOption);
+  return re.match(QString::fromUtf8(f.readAll())).captured(1);
+}
+
+// omarchy-theme-bg-generate's counterpart: a theme without backgrounds gets one drawn
+// from its colours, our mark (not Omarchy's) in the accent on the background colour.
+bool generateBackground(const QString& themeDir, const QString& target) {
+  const QString bg = themeColor(themeDir + QStringLiteral("/colors.toml"), QStringLiteral("background"));
+  const QString accent = themeColor(themeDir + QStringLiteral("/colors.toml"), QStringLiteral("accent"));
+  if (bg.isEmpty() || accent.isEmpty()) return false;
+  QFile svg(QStringLiteral(WINAKASE_SOURCE_DIR "/branding/winakase-mark.svg"));
+  if (!svg.open(QIODevice::ReadOnly)) return false;
+  const QString text = QString::fromUtf8(svg.readAll());
+  // The mark is a 90 x 90 grid of rectangles.
+  static const QRegularExpression rectRe(
+      QStringLiteral(R"re(<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)")re"));
+  QImage image(3840, 2160, QImage::Format_RGB32);
+  image.fill(QColor(bg));
+  QPainter painter(&image);
+  const double unit = 432.0 / 90.0; // as tall as Omarchy's 432 pt glyph
+  const QPointF origin(3840 / 2.0 - 45 * unit, 2160 / 2.0 - 45 * unit);
+  for (auto it = rectRe.globalMatch(text); it.hasNext();) {
+    const auto m = it.next();
+    painter.fillRect(QRectF(origin.x() + m.captured(1).toDouble() * unit, origin.y() + m.captured(2).toDouble() * unit,
+                            m.captured(3).toDouble() * unit, m.captured(4).toDouble() * unit),
+                     QColor(accent));
+  }
+  painter.end();
+  QDir().mkpath(QFileInfo(target).absolutePath());
+  return image.save(target, "PNG");
+}
+
+// The wallpaper Windows shows now, copied with an extension the shell's image
+// loading recognises. Empty when there is none (a solid colour, a slideshow off).
+QString copyWindowsWallpaper(const QString& toDir) {
+  wchar_t buf[MAX_PATH] = {};
+  QString source;
+  if (SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, buf, 0)) source = QString::fromWCharArray(buf);
+  // Spotlight, slideshows and pictures from elsewhere end up here, re-encoded.
+  if (source.isEmpty() || !QFileInfo::exists(source))
+    source = qEnvironmentVariable("APPDATA") + QStringLiteral("/Microsoft/Windows/Themes/TranscodedWallpaper");
+  QImageReader reader(source);
+  const QByteArray format = reader.format();
+  if (format.isEmpty() || !reader.canRead()) return {};
+  QDir().mkpath(toDir);
+  const QString target = toDir + QStringLiteral("/windows-wallpaper.") + QString::fromLatin1(format == "jpeg" ? QByteArray("jpg") : format);
+  QFile::remove(target);
+  return QFile::copy(source, target) ? target : QString();
+}
+
+// current/background names the wallpaper, a symbolic link on Omarchy. Windows lets an
+// unprivileged process make one only in developer mode; a hard link (same file) else.
+bool linkBackground(const QString& link, const QString& target) {
+  QFile::remove(link);
+  const auto l = reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(link).utf16());
+  const auto t = reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(target).utf16());
+  if (CreateSymbolicLinkW(l, t, SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) return true;
+  if (CreateHardLinkW(l, t, nullptr)) return true;
+  return QFile::copy(target, link);
+}
+
+bool copyTree(const QString& from, const QString& to) {
+  QDir src(from);
+  if (!src.exists()) return false;
+  QDir().mkpath(to);
+  for (const auto& entry : src.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)) {
+    if (entry.fileName() == QLatin1String(".git")) continue;
+    const QString target = to + QLatin1Char('/') + entry.fileName();
+    if (entry.isDir()) {
+      if (!copyTree(entry.absoluteFilePath(), target)) return false;
+    } else {
+      QFile::remove(target);
+      if (!QFile::copy(entry.absoluteFilePath(), target)) return false;
+    }
+  }
+  return true;
+}
+
+struct QmlEntry {
+  QString name;
+  bool singleton = false;
+  bool internal = false;
+};
+
+// Header scan only, like Quickshell's QmlScanner: pragmas before the first `{`.
+QmlEntry scanQmlFile(const QFileInfo& info) {
+  QmlEntry entry{info.fileName()};
+  QFile file(info.absoluteFilePath());
+  if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return entry;
+  QTextStream in(&file);
+  while (!in.atEnd()) {
+    const QString line = in.readLine().trimmed();
+    if (line == QLatin1String("pragma Singleton")) entry.singleton = true;
+    else if (line == QLatin1String("//@ pragma Internal")) entry.internal = true;
+    else if (line.contains(QLatin1Char('{'))) break;
+  }
+  return entry;
+}
+
+void synthesizeQmldirs(const QString& shellRoot) {
+  static const QRegularExpression validModule(QStringLiteral("^[A-Za-z0-9_/]*$"));
+  QDirIterator it(shellRoot, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+  QStringList dirs{shellRoot};
+  while (it.hasNext()) dirs << it.next();
+
+  for (const auto& path : dirs) {
+    QDir dir(path);
+    if (dir.exists(QStringLiteral("qmldir"))) continue;
+    QList<QmlEntry> entries;
+    for (const auto& info : dir.entryInfoList({QStringLiteral("*.qml")}, QDir::Files)) {
+      if (!info.fileName().at(0).isUpper()) continue;
+      entries << scanQmlFile(info);
+    }
+    if (entries.isEmpty()) continue;
+
+    QString qmldir;
+    QTextStream out(&qmldir);
+    const QString rel = path.mid(shellRoot.size());
+    if (validModule.match(rel).hasMatch()) {
+      out << "module qs" << QString(rel).replace(QLatin1Char('/'), QLatin1Char('.')) << '\n';
+    }
+    for (const auto& e : entries) {
+      if (e.internal) out << "internal ";
+      if (e.singleton) out << "singleton ";
+      out << e.name.chopped(4) << " 1.0 " << e.name << '\n';
+    }
+    QFile file(dir.filePath(QStringLiteral("qmldir")));
+    if (file.open(QIODevice::WriteOnly | QIODevice::Text)) file.write(qmldir.toUtf8());
+  }
+}
+
+// base/winakase is the real folder, base/omarchy a junction to it. A real base/omarchy
+// left by an earlier start becomes base/winakase.
+bool makeJunction(const QString& link, const QString& target);
+
+bool linkCompatDir(const QString& base) {
+  const QString real = base + QStringLiteral("/winakase");
+  const QString compat = base + QStringLiteral("/omarchy");
+  const QFileInfo info(compat);
+  if (info.exists() && !info.isJunction() && !info.isSymLink()) {
+    if (QFileInfo::exists(real)) {
+      qWarning("%s and %s both exist; keeping both", qPrintable(compat), qPrintable(real));
+      return false;
+    }
+    if (!QDir().rename(compat, real)) return false;
+    qInfo("stage: moved %s to %s", qPrintable(compat), qPrintable(real));
+  }
+  QDir().mkpath(real);
+  return makeJunction(compat, real);
+}
+
+bool makeJunction(const QString& link, const QString& target) {
+  if (QFileInfo::exists(link)) return true;
+  // Junctions need no privilege, unlike symlinks.
+  const int rc = QProcess::execute(QStringLiteral("cmd.exe"),
+                                   {QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"),
+                                    QDir::toNativeSeparators(link), QDir::toNativeSeparators(target)});
+  return rc == 0;
+}
+
+} // namespace
+
+bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
+  out.sandbox = QStringLiteral(WINAKASE_SOURCE_DIR "/.sandbox");
+  const QString stage = out.sandbox + QStringLiteral("/stage");
+  out.omarchy = stage + QStringLiteral("/omarchy");
+  out.shell = out.omarchy + QStringLiteral("/shell");
+  out.imports = stage + QStringLiteral("/imports");
+  out.home = out.sandbox + QStringLiteral("/home");
+
+  if (restage) {
+    // rmdir on a junction removes the link only; never recurse through it.
+    QDir().rmdir(out.imports + QStringLiteral("/qs"));
+    QDir(out.omarchy).removeRecursively();
+  }
+  if (!QFileInfo::exists(out.shell + QStringLiteral("/shell.qml"))) {
+    qInfo("staging %s -> %s", qPrintable(omarchySource), qPrintable(out.omarchy));
+    if (!copyTree(omarchySource, out.omarchy)) {
+      qCritical("failed to copy Omarchy checkout from %s", qPrintable(omarchySource));
+      return false;
+    }
+    synthesizeQmldirs(out.shell);
+  }
+
+  // Our branding replaces Omarchy's marks (its logo and wordmark are not ours to ship).
+  // Applied on every start so edits under branding/overlay show up without --restage.
+  const QString overlay = QStringLiteral(WINAKASE_SOURCE_DIR "/branding/overlay");
+  if (QFileInfo::exists(overlay) && !copyTree(overlay, out.omarchy)) qWarning("failed to apply branding overlay");
+  // Winakase's Windows content in Omarchy's places: the menu, built on winget, Windows
+  // Settings and the rest of what Windows has (windows/overlay).
+  const QString windowsOverlay = QStringLiteral(WINAKASE_SOURCE_DIR "/windows/overlay");
+  if (QFileInfo::exists(windowsOverlay) && !copyTree(windowsOverlay, out.omarchy)) qWarning("failed to apply Windows overlay");
+
+  QDir().mkpath(out.imports);
+  if (!makeJunction(out.imports + QStringLiteral("/qs"), out.shell)) {
+    qCritical("failed to create qs junction");
+    return false;
+  }
+
+  // The settings and state are Winakase's own: .config/winakase and .local/state/winakase.
+  // Omarchy's plugins, run unmodified, look under .../omarchy, which is a junction to them.
+  for (const char* base : {"/.config", "/.local/state"}) {
+    if (!linkCompatDir(out.home + QLatin1String(base))) qWarning("cannot link %s/omarchy to winakase", base);
+  }
+
+  // Sandboxed HOME with the theme Omarchy's installer would have put in place.
+  const QString themeDir = out.home + QStringLiteral("/.local/state/omarchy/current/theme");
+  if (!QFileInfo::exists(themeDir + QStringLiteral("/colors.toml"))) {
+    copyTree(out.omarchy + QStringLiteral("/themes/tokyo-night"), themeDir);
+  }
+  // A wallpaper: the one Windows shows (as one of the user's backgrounds for this theme,
+  // which Omarchy's picker offers too), else the theme's first, else one drawn from its
+  // colours. A wallpaper picked in the shell is kept.
+  {
+    const QString link = out.home + QStringLiteral("/.local/state/omarchy/current/background");
+    const QString current = QFileInfo(link).canonicalFilePath();
+    const bool ours = current.isEmpty() || current.endsWith(QLatin1String("/winakase.png")) || current.contains(QLatin1String("/windows-wallpaper."));
+    QString themeName = QStringLiteral("tokyo-night");
+    if (QFile f(out.home + QStringLiteral("/.local/state/winakase/current/theme.name")); f.open(QIODevice::ReadOnly)) {
+      const QString n = QString::fromUtf8(f.readAll()).trimmed();
+      if (!n.isEmpty()) themeName = n;
+    }
+    QString image = copyWindowsWallpaper(out.home + QStringLiteral("/.config/omarchy/backgrounds/") + themeName);
+    if (image.isEmpty()) {
+      const QStringList images = QDir(themeDir + QStringLiteral("/backgrounds"))
+                                     .entryList({QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.png")}, QDir::Files, QDir::Name);
+      for (const QString& name : images) {
+        if (name != QLatin1String("winakase.png")) {
+          image = themeDir + QStringLiteral("/backgrounds/") + name;
+          break;
+        }
+      }
+    }
+    if (image.isEmpty()) {
+      image = themeDir + QStringLiteral("/backgrounds/winakase.png");
+      if (!QFileInfo::exists(image) && !generateBackground(themeDir, image)) image.clear();
+    }
+    if (ours && !image.isEmpty() && QFileInfo(image).canonicalFilePath() != current && !linkBackground(link, image))
+      qWarning("no wallpaper: cannot set up %s", qPrintable(link));
+  }
+  // The theme's name beside it, as omarchy-theme-set writes it.
+  const QString themeName = out.home + QStringLiteral("/.local/state/winakase/current/theme.name");
+  if (!QFileInfo::exists(themeName)) {
+    QFile f(themeName);
+    if (f.open(QIODevice::WriteOnly)) f.write("tokyo-night\n");
+  }
+  const QString plugins = out.home + QStringLiteral("/.config/omarchy/plugins");
+  QDir().mkpath(plugins);
+  // Winakase's own bar widgets, as third-party plugins (Omarchy's stay unmodified),
+  // refreshed on every start like the branding.
+  const QDir ours(QStringLiteral(WINAKASE_SOURCE_DIR "/plugins"));
+  for (const QString& id : ours.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+    if (!copyTree(ours.filePath(id), plugins + QLatin1Char('/') + id)) qWarning("failed to install plugin %s", qPrintable(id));
+  }
+  // The tray as a menu: on Windows the notification area holds a dozen apps, and a row
+  // of their icons on the bar is clutter. Swapped once; the user's layout is theirs after.
+  const QString shellJson = out.home + QStringLiteral("/.config/omarchy/shell.json");
+  QFile config(shellJson);
+  if (config.open(QIODevice::ReadOnly)) {
+    QByteArray text = config.readAll();
+    config.close();
+    if (!text.contains("\"winakase.tray\"") && text.contains("\"id\": \"omarchy.tray\"")) {
+      text.replace("\"id\": \"omarchy.tray\"", "\"id\": \"winakase.tray\"");
+      if (config.open(QIODevice::WriteOnly | QIODevice::Truncate)) config.write(text);
+      qInfo("bar: tray menu in place of the tray");
+    }
+  }
+  return true;
+}
+
+} // namespace winakase

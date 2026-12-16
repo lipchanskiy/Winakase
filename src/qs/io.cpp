@@ -1,0 +1,396 @@
+#include "io.h"
+
+#include <windows.h>
+
+#include "commands.h"
+#include "log.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QTimer>
+
+namespace winakase::qs {
+namespace {
+
+QString gOmarchyPath;
+QString gHome;
+
+const QString kGitPerl = QStringLiteral("C:/Program Files/Git/usr/bin/perl.exe");
+
+// Commands really run as processes: Windows implementations (see commands.h) and the
+// read-only Perl plugin scanner. Everything else is recorded and answered with 127.
+bool resolveAllowed(const QStringList& command, QString& program, QStringList& args) {
+  if (command.isEmpty()) return false;
+  const QString name = command.first().section(QLatin1Char('/'), -1);
+  if (name == QLatin1String("scan-plugins")) {
+    // Git for Windows ships Perl.
+    program = kGitPerl;
+    for (const auto& arg : command) args << nativePath(arg);
+    return QFileInfo::exists(program);
+  }
+  // Windows ships curl (the weather's source): the same tool, run as it is.
+  if (name == QLatin1String("curl")) {
+    wchar_t system[MAX_PATH];
+    GetSystemDirectoryW(system, MAX_PATH);
+    program = QString::fromWCharArray(system) + QStringLiteral("\\curl.exe");
+    args = command.mid(1);
+    return QFileInfo::exists(program);
+  }
+  return resolveScript(command, program, args);
+}
+
+bool isUnder(const QString& path, const QString& root) {
+  return !root.isEmpty() && QDir::cleanPath(path).startsWith(QDir::cleanPath(root) + QLatin1Char('/'), Qt::CaseInsensitive);
+}
+
+} // namespace
+
+void setSandbox(const QString& omarchyPath, const QString& home) {
+  gOmarchyPath = nativePath(omarchyPath);
+  gHome = nativePath(home);
+}
+
+QString nativePath(const QString& path) {
+  if (path.size() >= 3 && path.at(0) == QLatin1Char('/') && path.at(1).isLetter() && path.at(2) == QLatin1Char(':')) {
+    return path.mid(1);
+  }
+  return path;
+}
+
+QString posixPath(const QString& path) {
+  if (path.size() >= 2 && path.at(0).isLetter() && path.at(1) == QLatin1Char(':')) return QLatin1Char('/') + path;
+  return path;
+}
+
+// --- parsers ---
+
+void StdioCollector::parseBytes(const QByteArray& bytes, bool streamEnded) {
+  if (mWaitForEnd) {
+    mBuffer += bytes;
+    if (!streamEnded) return;
+    mData = mBuffer;
+    mBuffer.clear();
+    emit dataChanged();
+  } else if (!bytes.isEmpty()) {
+    mData += bytes;
+    emit dataChanged();
+  }
+  if (streamEnded) emit streamFinished();
+}
+
+void SplitParser::parseBytes(const QByteArray& bytes, bool streamEnded) {
+  mBuffer += bytes;
+  const QByteArray marker = mSplitMarker.toUtf8();
+  if (!marker.isEmpty()) {
+    qsizetype at;
+    while ((at = mBuffer.indexOf(marker)) != -1) {
+      emit read(QString::fromUtf8(mBuffer.left(at)));
+      mBuffer.remove(0, at + marker.size());
+    }
+  }
+  if (streamEnded && !mBuffer.isEmpty()) {
+    emit read(QString::fromUtf8(mBuffer));
+    mBuffer.clear();
+  }
+}
+
+// --- Process ---
+
+Process::Process(QObject* parent): QObject(parent) {}
+
+Process::~Process() {
+  if (mProcess) {
+    mProcess->disconnect(this);
+    mProcess->kill();
+    mProcess->waitForFinished(500);
+  }
+}
+
+void Process::componentComplete() {
+  mComplete = true;
+  if (mRunning && !mProcess) start();
+}
+
+QVariant Process::processId() const {
+  if (!mProcess || mProcess->processId() == 0) return {};
+  return QVariant::fromValue(qint64(mProcess->processId()));
+}
+
+void Process::setStdoutParser(DataStreamParser* parser) {
+  if (parser == mStdout) return;
+  mStdout = parser;
+  emit stdoutParserChanged();
+}
+
+void Process::setStderrParser(DataStreamParser* parser) {
+  if (parser == mStderr) return;
+  mStderr = parser;
+  emit stderrParserChanged();
+}
+
+void Process::setRunning(bool running) {
+  if (running == mRunning) return;
+  if (running) {
+    mRunning = true;
+    emit runningChanged();
+    if (mComplete) start();
+  } else if (mProcess) {
+    mProcess->kill();
+  } else {
+    mRunning = false;
+    emit runningChanged();
+  }
+}
+
+void Process::exec(const QVariant& context) {
+  if (context.typeId() == QMetaType::QVariantMap) {
+    const auto map = context.toMap();
+    if (map.contains(QStringLiteral("command"))) mCommand = map.value(QStringLiteral("command")).toStringList();
+    if (map.contains(QStringLiteral("workingDirectory"))) mWorkingDirectory = map.value(QStringLiteral("workingDirectory")).toString();
+  } else {
+    mCommand = context.toStringList();
+  }
+  emit commandChanged();
+  if (mProcess) mProcess->kill();
+  setRunning(true);
+}
+
+void Process::start() {
+  if (mStdout) mStdout->reset();
+  if (mStderr) mStderr->reset();
+
+  BuiltinResult builtin;
+  if (runBuiltin(mCommand, builtin)) {
+    recordCommand(QStringLiteral("builtin"), mCommand);
+    QTimer::singleShot(0, this, [this, builtin] {
+      if (!mRunning) return;
+      emit started();
+      if (mStdout) mStdout->parseBytes(builtin.out, true);
+      if (mStderr) mStderr->parseBytes(builtin.err, true);
+      finish(builtin.exitCode, 0);
+    });
+    return;
+  }
+
+  QString program;
+  QStringList args;
+  if (!resolveAllowed(mCommand, program, args)) {
+    recordCommand(QStringLiteral("dry-run"), mCommand);
+    // Behave like a command that isn't installed, asynchronously, as a real process would.
+    QTimer::singleShot(0, this, [this] {
+      if (!mRunning) return;
+      emit started();
+      if (mStdout) mStdout->parseBytes({}, true);
+      if (mStderr) mStderr->parseBytes({}, true);
+      finish(127, 0);
+    });
+    return;
+  }
+
+  recordCommand(QStringLiteral("run"), mCommand);
+  // Output may carry native paths; deliver it whole, mapped back to POSIX shape.
+  mMapOutputPaths = true;
+  mStdoutBuffer.clear();
+  mProcess = new QProcess(this);
+  mProcess->setProgram(program);
+  mProcess->setArguments(args);
+  if (!mWorkingDirectory.isEmpty()) mProcess->setWorkingDirectory(nativePath(mWorkingDirectory));
+  QProcessEnvironment env = mClearEnvironment ? QProcessEnvironment() : QProcessEnvironment::systemEnvironment();
+  for (auto it = mEnvironment.cbegin(); it != mEnvironment.cend(); ++it) {
+    if (it.value().isNull()) env.remove(it.key());
+    else env.insert(it.key(), it.value().toString());
+  }
+  mProcess->setProcessEnvironment(env);
+
+  connect(mProcess, &QProcess::started, this, [this] {
+    emit started();
+    emit processIdChanged();
+  });
+  connect(mProcess, &QProcess::readyReadStandardOutput, this, [this] {
+    mStdoutBuffer += mProcess->readAllStandardOutput();
+  });
+  connect(mProcess, &QProcess::readyReadStandardError, this, [this] {
+    const QByteArray bytes = mProcess->readAllStandardError();
+    if (mStderr) mStderr->parseBytes(bytes, false);
+  });
+  connect(mProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+    mStdoutBuffer += mProcess->readAllStandardOutput();
+    static const QRegularExpression drivePath(QStringLiteral("(^|[\\s:=\"'])([A-Za-z]:/)"), QRegularExpression::MultilineOption);
+    const QString out = QString::fromUtf8(mStdoutBuffer).replace(drivePath, QStringLiteral("\\1/\\2"));
+    mStdoutBuffer.clear();
+    if (qEnvironmentVariableIsSet("WINAKASE_DEBUG_PROCESS"))
+      qInfo("debug process: %s exit %d, %d bytes out", qPrintable(mCommand.value(0)), code, int(out.size()));
+    if (mStdout) mStdout->parseBytes(out.toUtf8(), true);
+    if (mStderr) mStderr->parseBytes(mProcess->readAllStandardError(), true);
+    mProcess->deleteLater();
+    mProcess = nullptr;
+    finish(code, status == QProcess::NormalExit ? 0 : 1);
+  });
+  connect(mProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+    if (error != QProcess::FailedToStart) return;
+    qWarning("Process failed to start: %s", qPrintable(mCommand.join(QLatin1Char(' '))));
+    mProcess->deleteLater();
+    mProcess = nullptr;
+    finish(127, 1);
+  });
+  mProcess->start();
+}
+
+void Process::finish(int exitCode, int exitStatus) {
+  // Quickshell reports `running` false by the time `exited` fires, so handlers can restart.
+  mRunning = false;
+  emit exited(exitCode, exitStatus);
+  emit runningChanged();
+  emit processIdChanged();
+}
+
+void Process::startDetached() { launchDetached(mCommand); }
+
+void Process::signal(qint32 signal) {
+  if (mProcess && (signal == 9 || signal == 15)) mProcess->kill();
+}
+
+void Process::write(const QString& data) {
+  if (mProcess && mStdinEnabled) mProcess->write(data.toUtf8());
+}
+
+void Process::closeStdin() {
+  if (mProcess) mProcess->closeWriteChannel();
+}
+
+// --- FileView ---
+
+FileView::FileView(QObject* parent): QObject(parent) {}
+
+void FileView::componentComplete() {
+  mComplete = true;
+  updateWatch();
+  if (mPreload && !mPath.isEmpty()) load(true);
+}
+
+void FileView::setPath(const QString& path) {
+  if (path == mPath) return;
+  mPath = path;
+  mLoaded = false;
+  mData.clear();
+  emit pathChanged();
+  if (!mComplete) return;
+  updateWatch();
+  if (mPreload && !mPath.isEmpty()) load(true);
+}
+
+void FileView::setWatchChanges(bool watch) {
+  if (watch == mWatchChanges) return;
+  mWatchChanges = watch;
+  emit optionsChanged();
+  if (mComplete) updateWatch();
+}
+
+void FileView::load(bool notify) {
+  QFile file(nativePath(mPath));
+  // Linux-only paths (/proc, /run, /sys, ...) resolve to nothing on Windows and simply fail.
+  const bool ok = !mPath.isEmpty() && file.open(QIODevice::ReadOnly);
+  if (!ok && notify && !mPath.isEmpty() && mLoadRetries < 5) {
+    // Windows replaces a file in steps another reader can land between: briefly absent,
+    // or open in the writer with no sharing. Quickshell on Linux never sees either (rename
+    // is atomic there), so a reload keeps the old text and looks again shortly instead of
+    // reporting a failure that the plugin would show as an empty record.
+    mLoadRetries++;
+    QTimer::singleShot(40 * mLoadRetries, this, [this] { load(true); });
+    return;
+  }
+  mLoadRetries = 0;
+  if (ok) {
+    mData = file.readAll();
+    mLoaded = true;
+  } else {
+    mData.clear();
+    mLoaded = false;
+  }
+  if (!notify) return;
+
+  auto emitResult = [this, ok] {
+    emit loadedChanged();
+    if (ok) {
+      emit textChanged();
+      emit dataChanged();
+      emit loaded();
+    } else {
+      if (mPrintErrors) qInfo("FileView: cannot read %s", qPrintable(mPath));
+      emit loadFailed(1);
+    }
+  };
+  if (mBlockLoading) emitResult();
+  else QTimer::singleShot(0, this, emitResult);
+}
+
+QString FileView::text() {
+  if (!mLoaded && !mPath.isEmpty()) load(false);
+  return QString::fromUtf8(mData);
+}
+
+QByteArray FileView::data() {
+  if (!mLoaded && !mPath.isEmpty()) load(false);
+  return mData;
+}
+
+void FileView::reload() { load(true); }
+
+bool FileView::writeAllowed() const { return isUnder(nativePath(mPath), gHome); }
+
+void FileView::setText(const QString& text) { setData(text.toUtf8()); }
+
+void FileView::setData(const QByteArray& data) {
+  if (mBlockWrites) return;
+  if (!writeAllowed()) {
+    recordCommand(QStringLiteral("write-denied"), {QStringLiteral("FileView.setText"), mPath});
+    QTimer::singleShot(0, this, [this] { emit saveFailed(2); });
+    return;
+  }
+  QDir().mkpath(QFileInfo(nativePath(mPath)).absolutePath());
+  QSaveFile file(nativePath(mPath));
+  bool ok = file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
+  if (ok) {
+    mData = data;
+    mLoaded = true;
+    emit textChanged();
+    emit dataChanged();
+  }
+  QTimer::singleShot(0, this, [this, ok] { ok ? emit saved() : emit saveFailed(1); });
+}
+
+void FileView::writeAdapter() {
+  recordCommand(QStringLiteral("unsupported"), {QStringLiteral("FileView.writeAdapter"), mPath});
+}
+
+void FileView::updateWatch() {
+  if (mWatcher) {
+    delete mWatcher;
+    mWatcher = nullptr;
+  }
+  if (!mWatchChanges || mPath.isEmpty()) return;
+  const QFileInfo info(nativePath(mPath));
+  if (!info.absoluteDir().exists()) return;
+
+  mWatcher = new QFileSystemWatcher(this);
+  mWatcher->addPath(info.absolutePath());
+  if (info.exists()) mWatcher->addPath(info.absoluteFilePath());
+  auto changed = [this] {
+    // Re-arm on the file: editors replace files, which drops the watch.
+    const QFileInfo now(nativePath(mPath));
+    if (now.exists() && !mWatcher->files().contains(now.absoluteFilePath())) mWatcher->addPath(now.absoluteFilePath());
+    emit fileChanged();
+  };
+  connect(mWatcher, &QFileSystemWatcher::fileChanged, this, changed);
+  connect(mWatcher, &QFileSystemWatcher::directoryChanged, this, [this, changed](const QString&) {
+    const QFileInfo now(nativePath(mPath));
+    const bool exists = now.exists();
+    const bool watched = mWatcher->files().contains(now.absoluteFilePath());
+    if (exists != watched) changed();
+  });
+}
+
+} // namespace winakase::qs

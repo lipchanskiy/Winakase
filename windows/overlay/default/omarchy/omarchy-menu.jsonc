@@ -157,12 +157,12 @@
   "learn.windows": {"icon":"","label":"Windows Shortcuts","action":"winakase-open https://support.microsoft.com/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec"},
   "learn.winget": {"icon":"","label":"winget","action":"winakase-open https://learn.microsoft.com/windows/package-manager/winget/"},
   "system.about": {"icon":"","label":"About","action":"winakase-open ms-settings:about"},
-  "system.quit": {"icon":"󰗼","label":"Quit Winakase","description":"Back to the Windows desktop","action":"winakase-quit"},
   "system.lock": {"icon":"","label":"Lock","action":"winakase-system lock"},
   "system.suspend": {"icon":"󰒲","label":"Sleep","action":"winakase-system sleep","when":"winakase-can sleep"},
   "system.hibernate": {"icon":"󰤁","label":"Hibernate","action":"winakase-system hibernate","when":"winakase-can hibernate"},
   "system.logout": {"icon":"󰍃","label":"Sign Out","action":"winakase-system logout"},
   "system.reboot": {"icon":"󰜉","label":"Restart","action":"winakase-system reboot","alt":"system.firmware"},
   "system.firmware": {"icon":"󰘚","label":"Restart to BIOS","description":"Restart into the UEFI firmware setup","action":"winakase-system firmware"},
-  "system.shutdown": {"icon":"󰐥","label":"Shut Down","action":"winakase-system shutdown"}
+  "system.shutdown": {"icon":"󰐥","label":"Shut Down","action":"winakase-system shutdown"},
+  "system.quit": {"icon":"󰗼","label":"Quit Winakase","description":"Back to the Windows desktop","action":"winakase-quit"}
 }

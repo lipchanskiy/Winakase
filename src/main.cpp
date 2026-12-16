@@ -27,6 +27,8 @@
 #include "wm/wm.h"
 
 #include <QAbstractNativeEventFilter>
+#include <QMouseEvent>
+#include <QQuickItem>
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFile>
@@ -351,6 +353,62 @@ int main(int argc, char* argv[]) {
       for (const auto& v : QJsonDocument::fromJson(json).array()) argv << v.toString();
       qInfo("debug: exec %s", qPrintable(argv.join(QLatin1Char(' '))));
       qs::launchDetached(argv);
+    });
+  }
+  // Testing aid: a click on the bar at x (logical px), delivered to the bar's window
+  // inside the process: no real input, so it can't reach anything else on screen.
+  // WINAKASE_DEBUG_CLICK=<x>[,<ms>], e.g. 1364,9000 for the audio widget at 1440 wide.
+  if (const QStringList click = qEnvironmentVariable("WINAKASE_DEBUG_CLICK").split(QLatin1Char(',')); !click.first().isEmpty()) {
+    const int x = click.value(0).toInt();
+    QTimer::singleShot(click.value(1, QStringLiteral("9000")).toInt(), &app, [x, &engine] {
+      for (auto* window : QGuiApplication::topLevelWindows()) {
+        if (window->title() != QLatin1String("winakase-bar") || !window->isVisible()) continue;
+        const QPointF local(x, window->height() / 2.0);
+        const QPointF global = window->mapToGlobal(local);
+        QMouseEvent press(QEvent::MouseButtonPress, local, global, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, local, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window, &press);
+        QCoreApplication::sendEvent(window, &release);
+        qInfo("debug: clicked the bar at %d", x);
+        // What the opened panel was anchored with (KeyboardPanel: anchorItem, bar).
+        for (int delay : {300, 1500, 2800}) QTimer::singleShot(delay, [&engine, delay] {
+          QList<QObject*> all;
+          for (QObject* r : engine.rootObjects()) all << r << r->findChildren<QObject*>();
+          for (auto* w : QGuiApplication::topLevelWindows())
+            if (auto* q = qobject_cast<QQuickWindow*>(w)) all << q->contentItem()->findChildren<QObject*>();
+          {
+            for (QObject* o : all) {
+              const QVariant anchor = o->property("anchorItem");
+              if (!anchor.isValid()) continue;
+              auto str = [](const QVariant& v) {
+                QObject* obj = v.value<QObject*>();
+                return obj ? QString::fromLatin1(obj->metaObject()->className()) : QStringLiteral("null(%1)").arg(QString::fromLatin1(v.typeName()));
+              };
+              if (o->property("open").toBool())
+                qInfo("debug: open %s: anchorScreenPos=%s screenW=%s barPos=%s centerOnBar=%s contentWidth=%s cardOrigin=%s", o->metaObject()->className(),
+                      qPrintable(QVariant(o->property("anchorScreenPos").toPointF()).toString() + QString::number(o->property("anchorScreenPos").toPointF().x())),
+                      qPrintable(o->property("screenW").toString()), qPrintable(o->property("barPos").toString()),
+                      qPrintable(o->property("centerOnBar").toString()), qPrintable(o->property("contentWidth").toString()),
+                      qPrintable(QString::number(o->property("cardOrigin").toPointF().x()) + QStringLiteral(" morph=") + o->property("morph").toString() +
+                                 QStringLiteral(" morphFromX=") + QString::number(o->property("morphFrom").toRectF().x())));
+              if (delay == 2800) {
+                for (QQuickItem* it : o->findChildren<QQuickItem*>()) {
+                  if (!QString::fromLatin1(it->metaObject()->className()).startsWith(QLatin1String("BorderSurface")) || it->parentItem() == nullptr || qstrcmp(it->parentItem()->metaObject()->className(), "QQuickRootItem")) continue;
+                  const QPointF sp = it->mapToScene(QPointF(0, 0));
+                  qInfo("debug: +%dms %s open=%d card x=%.0f opacity=%.2f winVisible=%d win=%p scene=%.0f,%.0f parent=%s window=%s at %d,%d %dx%d", delay,
+                        o->metaObject()->className(), o->property("open").toBool(), it->x(), it->opacity(), it->window() && it->window()->isVisible(), (void*)it->window(), sp.x(), sp.y(),
+                        it->parentItem() ? it->parentItem()->metaObject()->className() : "none",
+                        it->window() ? qPrintable(it->window()->title()) : "none", it->window() ? it->window()->x() : -1,
+                        it->window() ? it->window()->y() : -1, it->window() ? it->window()->width() : -1, it->window() ? it->window()->height() : -1);
+                }
+              }
+              qInfo("debug: %s: anchorItem=%s bar=%s anchorWindow=%s", o->metaObject()->className(),
+                    qPrintable(str(anchor)), qPrintable(str(o->property("bar"))), qPrintable(str(o->property("anchorWindow"))));
+            }
+          }
+        });
+        return;
+      }
     });
   }
   // Testing aid: open a panel the way its bar widget does, e.g. WINAKASE_DEBUG_TOGGLE=omarchy.audio.

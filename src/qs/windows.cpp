@@ -33,6 +33,53 @@ void WlrLayershell::setKeyboardFocus(int v) {
   emit changed();
 }
 
+// --- TransformWatcher ---
+
+void TransformWatcher::setA(QQuickItem* item) {
+  if (item == mA) return;
+  mA = item;
+  emit aChanged();
+  rewatch();
+}
+
+void TransformWatcher::setB(QQuickItem* item) {
+  if (item == mB) return;
+  mB = item;
+  emit bChanged();
+  rewatch();
+}
+
+void TransformWatcher::setCommonParent(QQuickItem* item) {
+  if (item == mCommon) return;
+  mCommon = item;
+  emit commonParentChanged();
+  rewatch();
+}
+
+void TransformWatcher::bump() {
+  mGeneration++;
+  emit transformChanged();
+}
+
+void TransformWatcher::rewatch() {
+  for (const auto& c : std::as_const(mConnections)) disconnect(c);
+  mConnections.clear();
+  // Both chains up to the common parent (or the root): a's position counts as much as b's.
+  QSet<QQuickItem*> seen;
+  for (QQuickItem* start : {mB.data(), mA.data()}) {
+    for (QQuickItem* item = start; item && !seen.contains(item); item = item->parentItem()) {
+      seen.insert(item);
+      for (auto signal : {&QQuickItem::xChanged, &QQuickItem::yChanged, &QQuickItem::widthChanged, &QQuickItem::heightChanged})
+        mConnections << connect(item, signal, this, &TransformWatcher::bump);
+      // A new parent is a new chain.
+      mConnections << connect(item, &QQuickItem::parentChanged, this, [this] { QMetaObject::invokeMethod(this, &TransformWatcher::rewatch, Qt::QueuedConnection); });
+      mConnections << connect(item, &QObject::destroyed, this, [this] { QMetaObject::invokeMethod(this, &TransformWatcher::rewatch, Qt::QueuedConnection); });
+      if (item == mCommon) break;
+    }
+  }
+  bump();
+}
+
 // --- QsWindowAttached ---
 
 namespace {

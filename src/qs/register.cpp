@@ -64,8 +64,9 @@ void registerModules(const QString& stubsDir, const QString& shellDir, const QSt
   qmlRegisterType<FloatingWindow>(core, kMajor, kMinor, "FloatingWindow");
   qmlRegisterUncreatableType<PopupAnchor>(core, kMajor, kMinor, "PopupAnchor", QStringLiteral("grouped"));
   qmlRegisterUncreatableType<QsWindowAttached>(core, kMajor, kMinor, "QsWindow", QStringLiteral("attached"));
+  qmlRegisterType<TransformWatcher>(core, kMajor, kMinor, "TransformWatcher");
   for (auto* name : {"Scope", "ShellRoot", "Singleton", "Variants", "LazyLoader", "PersistentProperties",
-                     "ScriptModel", "TransformWatcher", "QsMenuOpener", "Edges", "PopupAdjustment", "QsMenuButtonType"}) {
+                     "ScriptModel", "QsMenuOpener", "Edges", "PopupAdjustment", "QsMenuButtonType"}) {
     qmlType(core, name);
   }
 

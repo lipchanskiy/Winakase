@@ -333,10 +333,14 @@ bool WindowManager::isManageable(HWND hwnd) const {
   if (GetWindowTextLengthW(hwnd) == 0) return false;
   // Testing aid: manage only windows whose title, class or program contains
   // WINAKASE_WM_FILTER.
-  static const QString filter = qEnvironmentVariable("WINAKASE_WM_FILTER");
-  if (!filter.isEmpty() && !windowText(hwnd).contains(filter) && !windowClass(hwnd).contains(filter) &&
-      !processNameOf(hwnd).contains(filter))
-    return false;
+  // Alternatives separated by '|'.
+  static const QStringList filters = qEnvironmentVariable("WINAKASE_WM_FILTER").split(QLatin1Char('|'), Qt::SkipEmptyParts);
+  if (!filters.isEmpty()) {
+    const QString text = windowText(hwnd), cls = windowClass(hwnd), process = processNameOf(hwnd);
+    bool match = false;
+    for (const QString& f : filters) match = match || text.contains(f) || cls.contains(f) || process.contains(f);
+    if (!match) return false;
+  }
   static const QStringList shellClasses{QStringLiteral("Progman"), QStringLiteral("WorkerW"),
                                         QStringLiteral("Shell_TrayWnd"), QStringLiteral("Shell_SecondaryTrayWnd"),
                                         QStringLiteral("Windows.UI.Core.CoreWindow")};
@@ -1862,6 +1866,12 @@ void WindowManager::showPlaced(HWND hwnd) {
 // out anyway. A hung app is skipped, as is one minimized or maximized.
 void WindowManager::measureMinSize(Window& w) {
   if (IsIconic(w.hwnd) || IsZoomed(w.hwnd) || IsHungAppWindow(w.hwnd)) return;
+  // Not terminals: squeezed, a console scrolls its text up out of view and leaves only
+  // the prompt line showing, which looks like an empty window. Their tile is what
+  // tells their minimum.
+  static const QStringList terminals{QStringLiteral("ConsoleWindowClass"), QStringLiteral("CASCADIA_HOSTING_WINDOW_CLASS"),
+                                     QStringLiteral("mintty"), QStringLiteral("VirtualConsoleClass")};
+  if (terminals.contains(windowClass(w.hwnd))) return;
   SetWindowPos(w.hwnd, nullptr, 0, 0, 1, 1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
   const QRect after = visibleRect(w.hwnd);
   const QSize min(after.width(), after.height());

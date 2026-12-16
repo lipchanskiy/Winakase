@@ -63,3 +63,5 @@ Copy-Item LICENSE $app
 
 $size = (Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 "{0}: {1:N0} MB" -f $app, $size
+# robocopy returns 1-7 on success; GitHub runs scripts with "exit $LASTEXITCODE" after them.
+exit 0

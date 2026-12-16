@@ -14,7 +14,7 @@
 
   <Properties>
     <DisplayName>Winakase</DisplayName>
-    <PublisherDisplayName>Alexey Lipchanskiy</PublisherDisplayName>
+    <PublisherDisplayName>LSN lab</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <!-- The shell works on the real desktop: banner settings in HKCU, its state in
          %LOCALAPPDATA%\Winakase and the settings in ~/.config, as unpackaged. -->

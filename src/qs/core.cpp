@@ -34,22 +34,32 @@ QuickshellGlobal::QuickshellGlobal(const QString& shellDir, const QString& home,
     : QObject(parent), mShellDir(shellDir), mHome(home) {
   gInstance = this;
   rebuildScreens();
-  connect(qGuiApp, &QGuiApplication::screenAdded, this, &QuickshellGlobal::rebuildScreens);
-  connect(qGuiApp, &QGuiApplication::screenRemoved, this, &QuickshellGlobal::rebuildScreens);
+  connect(qGuiApp, &QGuiApplication::screenAdded, this, [this] { rebuildScreens(); });
+  // A screen going away may still be in screens() while this is emitted (a remote
+  // session swaps the monitor for its own): leave it out, or its bar stays, moved by Qt
+  // onto the new screen next to that screen's own bar.
+  connect(qGuiApp, &QGuiApplication::screenRemoved, this, [this](QScreen* gone) { rebuildScreens(gone); });
   connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &QuickshellGlobal::clipboardTextChanged);
 }
 
 QuickshellGlobal* QuickshellGlobal::instance() { return gInstance; }
 
-void QuickshellGlobal::rebuildScreens() {
+void QuickshellGlobal::rebuildScreens(QScreen* gone) {
   QList<ShellScreen*> next;
   for (auto* screen : QGuiApplication::screens()) {
+    if (screen == gone) continue;
     ShellScreen* existing = screenFor(screen);
     next << (existing ? existing : new ShellScreen(screen, this));
   }
   for (auto* old : std::as_const(mScreens)) {
     if (!next.contains(old)) old->deleteLater();
   }
+  if (next == mScreens) return;
+  qInfo("screens: %s", qPrintable([&] {
+    QStringList names;
+    for (auto* s : next) names << QStringLiteral("%1 %2x%3").arg(s->name()).arg(s->width()).arg(s->height());
+    return names.join(QStringLiteral(", "));
+  }()));
   mScreens = next;
   emit screensChanged();
 }

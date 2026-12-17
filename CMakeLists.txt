@@ -24,6 +24,8 @@ add_executable(winakase-shell
   src/qs/windows.cpp src/qs/windows.h
   src/qs/appbar.cpp src/qs/appbar.h
   src/qs/io.cpp src/qs/io.h
+  src/qs/scriptmodel.cpp src/qs/scriptmodel.h
+  src/qs/ipc.cpp src/qs/ipc.h
   src/qs/commands.cpp src/qs/commands.h
   src/qs/hyprland.cpp src/qs/hyprland.h
   src/qs/tray.cpp src/qs/tray.h

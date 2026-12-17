@@ -3,9 +3,11 @@
 #include "core.h"
 #include "hyprland.h"
 #include "io.h"
+#include "ipc.h"
 #include "audio.h"
 #include "networking.h"
 #include "notifications.h"
+#include "scriptmodel.h"
 #include "tray.h"
 #include "windows.h"
 
@@ -65,8 +67,9 @@ void registerModules(const QString& stubsDir, const QString& shellDir, const QSt
   qmlRegisterUncreatableType<PopupAnchor>(core, kMajor, kMinor, "PopupAnchor", QStringLiteral("grouped"));
   qmlRegisterUncreatableType<QsWindowAttached>(core, kMajor, kMinor, "QsWindow", QStringLiteral("attached"));
   qmlRegisterType<TransformWatcher>(core, kMajor, kMinor, "TransformWatcher");
+  qmlRegisterType<ScriptModel>(core, kMajor, kMinor, "ScriptModel");
   for (auto* name : {"Scope", "ShellRoot", "Singleton", "Variants", "LazyLoader", "PersistentProperties",
-                     "ScriptModel", "QsMenuOpener", "Edges", "PopupAdjustment", "QsMenuButtonType"}) {
+                     "QsMenuOpener", "Edges", "PopupAdjustment", "QsMenuButtonType"}) {
     qmlType(core, name);
   }
 
@@ -78,7 +81,8 @@ void registerModules(const QString& stubsDir, const QString& shellDir, const QSt
   qmlRegisterType<Process>(io, kMajor, kMinor, "Process");
   qmlRegisterType<FileView>(io, kMajor, kMinor, "FileViewInternal");
   qmlType(io, "FileView");
-  for (auto* name : {"IpcHandler", "Socket", "SocketServer", "JsonAdapter", "JsonObject"}) qmlType(io, name);
+  qmlRegisterType<IpcHandler>(io, kMajor, kMinor, "IpcHandler");
+  for (auto* name : {"Socket", "SocketServer", "JsonAdapter", "JsonObject"}) qmlType(io, name);
 
   // --- Quickshell.Wayland ---
   const char* wl = "Quickshell.Wayland";

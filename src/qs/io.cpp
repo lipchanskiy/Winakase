@@ -374,6 +374,13 @@ void FileView::updateWatch() {
     // Re-arm on the file: editors replace files, which drops the watch.
     const QFileInfo now(nativePath(mPath));
     if (now.exists() && !mWatcher->files().contains(now.absoluteFilePath())) mWatcher->addPath(now.absoluteFilePath());
+    // The file as this view last wrote or read it: its own save, not a change. Reloading
+    // on it rebuilt whatever the text feeds (the bar from shell.json, closing an open
+    // panel each time it saved a setting).
+    if (mLoaded && now.exists() && now.size() == mData.size()) {
+      QFile file(now.absoluteFilePath());
+      if (file.open(QIODevice::ReadOnly) && file.readAll() == mData) return;
+    }
     emit fileChanged();
   };
   connect(mWatcher, &QFileSystemWatcher::fileChanged, this, changed);

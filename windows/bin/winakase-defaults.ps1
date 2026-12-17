@@ -30,7 +30,9 @@ $script:browserExe = [ordered]@{ chrome = 'chrome'; edge = 'msedge'; firefox = '
 
 # The browser Windows opens web links with, by Omarchy's name for it.
 function Get-WindowsBrowser {
-  # Windows 11 keeps the choice in UserChoiceLatest now; UserChoice can be a stale one.
+  # Where each Windows keeps the choice: recent Windows 11 builds in UserChoiceLatest (and
+  # UserChoice may hold an old one), Windows 10 and older 11 builds in UserChoice only.
+  # Read here rather than asked of AssocQueryString, whose Add-Type costs a second a key.
   $key = 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https'
   $progId = (Get-ItemProperty "$key\UserChoiceLatest\ProgId" -ErrorAction SilentlyContinue).ProgId
   if (-not $progId) { $progId = (Get-ItemProperty "$key\UserChoice" -ErrorAction SilentlyContinue).ProgId }

@@ -141,7 +141,9 @@ void setupBindings(wm::Hotkeys& hotkeys, wm::WindowManager& wm, const QString& o
       const QStringList argv = QProcess::splitCommand(QStringLiteral("omarchy-launch-") + what);
       QString program;
       QStringList args;
-      if (argv.isEmpty() || !qs::resolveScript(argv, program, args)) continue;
+      // A script of ours, or a launcher the shell runs in-process.
+      static const QStringList inProcess{QStringLiteral("omarchy-launch-browser")};
+      if (argv.isEmpty() || (!qs::resolveScript(argv, program, args) && !inProcess.contains(argv.first()))) continue;
       commands += hotkeys.bind(m.captured(1), m.captured(2), [argv] { qs::launchDetached(argv); });
     }
   }

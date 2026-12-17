@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QTimer>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QFileInfo>
 #include <QTimeZone>
 #include <QDateTime>
@@ -292,6 +293,74 @@ QString currentDefault(const QString& kind) {
   return {};
 }
 
+// A program's path: on PATH, else registered in App Paths (where browsers are).
+QString programPath(const QString& name) {
+  const QString onPath = QStandardPaths::findExecutable(name);
+  if (!onPath.isEmpty()) return onPath;
+  const QString exe = name.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive) ? name : name + QStringLiteral(".exe");
+  for (const char* root : {"HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE"}) {
+    QSettings reg(QString::fromLatin1(root) + QStringLiteral("\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + exe,
+                  QSettings::NativeFormat);
+    QString path = reg.value(QStringLiteral("Default")).toString();
+    path.remove(QLatin1Char('"'));
+    if (!path.isEmpty() && QFileInfo::exists(path)) return path;
+  }
+  return {};
+}
+
+// The user's own environment, for their programs: as winakase-user-env.ps1, their HOME
+// if they had one and none of the shell's sandbox or Omarchy plumbing.
+QProcessEnvironment userEnvironment() {
+  QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+  const QString home = env.value(QStringLiteral("WINAKASE_USER_HOME"));
+  if (home.isEmpty()) env.remove(QStringLiteral("HOME"));
+  else env.insert(QStringLiteral("HOME"), home);
+  for (const char* name : {"WINAKASE_USER_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+                           "OMARCHY_PATH", "OMARCHY_SESSION_ID", "OMARCHY_STARTUP_NO_INTRO", "QT_QUICK_CONTROLS_STYLE", "WINAKASE_WM_FILTER",
+                           "WINAKASE_SELFTEST", "LC_MEASUREMENT", "WINAKASE_MONOSPACE"})
+    env.remove(QString::fromLatin1(name));
+  return env;
+}
+
+// omarchy-launch-browser [--private] [url]: a new window of the browser chosen in
+// Setup > Defaults, else of the one Windows opens web links with (asked of Windows, which
+// knows where its version keeps the choice).
+bool launchBrowser(const QStringList& args, BuiltinResult& result) {
+  QStringList rest = args;
+  const bool privately = rest.removeAll(QStringLiteral("--private")) > 0;
+  static const QHash<QString, QString> exes{{QStringLiteral("chrome"), QStringLiteral("chrome")}, {QStringLiteral("edge"), QStringLiteral("msedge")},
+                                            {QStringLiteral("firefox"), QStringLiteral("firefox")}, {QStringLiteral("brave"), QStringLiteral("brave")},
+                                            {QStringLiteral("zen"), QStringLiteral("zen")}, {QStringLiteral("chromium"), QStringLiteral("chromium")}};
+  QFile file(nativePath(qEnvironmentVariable("HOME")) + QStringLiteral("/.local/state/omarchy/defaults/browser"));
+  QString exe;
+  if (file.open(QIODevice::ReadOnly)) exe = programPath(exes.value(QString::fromUtf8(file.readLine()).trimmed()));
+  if (exe.isEmpty()) {
+    wchar_t buffer[MAX_PATH];
+    DWORD size = MAX_PATH;
+    if (SUCCEEDED(AssocQueryStringW(0, ASSOCSTR_EXECUTABLE, L"https", L"open", buffer, &size))) exe = QString::fromWCharArray(buffer);
+  }
+  if (exe.isEmpty()) {
+    qWarning("omarchy-launch-browser: no browser found");
+    result.exitCode = 1;
+    return true;
+  }
+  const QString name = QFileInfo(exe).completeBaseName().toLower();
+  QStringList flags;
+  if (name == QLatin1String("firefox") || name == QLatin1String("zen")) {
+    flags << (privately ? QStringLiteral("-private-window") : QStringLiteral("-new-window"));
+  } else {
+    flags << QStringLiteral("--new-window"); // Chromium browsers, Edge among them
+    if (privately) flags << (name == QLatin1String("msedge") ? QStringLiteral("--inprivate") : QStringLiteral("--incognito"));
+  }
+  QProcess process;
+  process.setProgram(exe);
+  process.setArguments(flags + rest);
+  process.setProcessEnvironment(userEnvironment());
+  process.setWorkingDirectory(QDir::homePath());
+  result.exitCode = process.startDetached() ? 0 : 1;
+  return true;
+}
+
 // One term: 1 true, 0 false, -1 outside the vocabulary.
 int guardTerm(QString term, const QStringList& installed) {
   term = term.trimmed();
@@ -487,6 +556,11 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     return true;
   }
   if (name == QLatin1String("omarchy-shell")) return omarchyShell(command.mid(1), result);
+  if (name == QLatin1String("omarchy-launch-browser")) return launchBrowser(command.mid(1), result);
+  if (name == QLatin1String("omarchy-default-browser") && command.size() == 1) {
+    result.out = (currentDefault(QStringLiteral("browser")) + QLatin1Char('\n')).toUtf8();
+    return true;
+  }
   // The keybindings list (Learn > Keybindings): what our hotkeys really bind.
   if (name == QLatin1String("omarchy-menu-keybindings")) {
     auto* hotkeys = wm::Hotkeys::instance();

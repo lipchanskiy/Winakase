@@ -1,15 +1,14 @@
 # omarchy:summary=Set the default browser for Omarchy's hotkeys and launchers
 # omarchy:args=[chrome|edge|firefox|brave|zen|chromium]
-# Omarchy's bin/omarchy-default-browser on Windows. Without an argument: the browser in
-# use, Winakase's own choice, else the one Windows opens links with. Windows lets no
-# program change its own default browser, so a choice here is for Winakase: Super+Shift+B
-# and the other launchers. Links clicked in apps still open in Windows' default.
+# Omarchy's bin/omarchy-default-browser on Windows. Windows lets no program change its own
+# default browser, so a choice here is for Winakase: Super+Shift+B and the other
+# launchers. Links clicked in apps still open in Windows' default. Without an argument:
+# the browser in use, which the shell answers (it asks Windows when there is no choice
+# here); run outside the shell, only the choice, empty when Windows' default is used.
 . (Join-Path $PSScriptRoot 'winakase-defaults.ps1')
 $choice = $args | Select-Object -First 1
 if (-not $choice) {
-  $current = Get-OmarchyDefault browser
-  if (-not $current) { $current = Get-WindowsBrowser }
-  $current
+  Get-OmarchyDefault browser
   exit 0
 }
 if (-not $script:browserExe.Contains($choice)) {

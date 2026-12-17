@@ -199,6 +199,7 @@ row("system.logout", "Sign Out", action="winakase-system logout")
 row("system.reboot", "Restart", action="winakase-system reboot", alt="system.firmware")
 row("system.firmware", "Restart to BIOS", description="Restart into the UEFI firmware setup", action="winakase-system firmware")
 row("system.shutdown", "Shut Down", action="winakase-system shutdown")
+row("system.quit", "Quit Winakase", "󰗼", description="Back to the Windows desktop", action="winakase-quit")
 # About keeps Omarchy's glyph for the row.
 items["system.about"]["icon"] = omarchy["system.about"].get("icon", G["info"])
 

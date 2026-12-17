@@ -181,5 +181,6 @@
   "system.logout": {"icon":"󰍃","label":"Sign Out","action":"winakase-system logout"},
   "system.reboot": {"icon":"󰜉","label":"Restart","action":"winakase-system reboot","alt":"system.firmware"},
   "system.firmware": {"icon":"󰘚","label":"Restart to BIOS","description":"Restart into the UEFI firmware setup","action":"winakase-system firmware"},
-  "system.shutdown": {"icon":"󰐥","label":"Shut Down","action":"winakase-system shutdown"}
+  "system.shutdown": {"icon":"󰐥","label":"Shut Down","action":"winakase-system shutdown"},
+  "system.quit": {"icon":"󰗼","label":"Quit Winakase","description":"Back to the Windows desktop","action":"winakase-quit"}
 }

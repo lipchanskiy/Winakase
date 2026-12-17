@@ -1949,6 +1949,15 @@ void WindowManager::newWindow(HWND hwnd) {
   // New windows often place themselves right after showing: tile (or fit) them once
   // they settle.
   QTimer::singleShot(250, this, [this, hwnd] { tileNewWindow(hwnd); });
+  // Hyprland focuses a new window. Windows doesn't when the app was started through
+  // Explorer (the launcher, the dock): it opened behind the window that had the focus.
+  // After it is placed and shown, so on the workspace it ended up on.
+  QTimer::singleShot(600, this, [this, hwnd] {
+    auto it = mWindows.find(hwnd);
+    if (it == mWindows.end() || it->hiddenByUs || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return;
+    if (it->workspace != activeOn(monitorOfWorkspace(it->workspace)) && it->workspace != mSpecialShown) return;
+    if (GetForegroundWindow() != hwnd) activate(hwnd);
+  });
   emit windowsChanged();
   emit workspacesChanged();
 }

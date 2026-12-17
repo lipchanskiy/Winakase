@@ -52,4 +52,4 @@ if(WINAKASE_GUI)
   set_target_properties(winakase-shell PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
-target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp)
+target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 shlwapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp)

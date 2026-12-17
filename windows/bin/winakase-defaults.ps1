@@ -30,7 +30,10 @@ $script:browserExe = [ordered]@{ chrome = 'chrome'; edge = 'msedge'; firefox = '
 
 # The browser Windows opens web links with, by Omarchy's name for it.
 function Get-WindowsBrowser {
-  $progId = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -ErrorAction SilentlyContinue).ProgId
+  # Windows 11 keeps the choice in UserChoiceLatest now; UserChoice can be a stale one.
+  $key = 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https'
+  $progId = (Get-ItemProperty "$key\UserChoiceLatest\ProgId" -ErrorAction SilentlyContinue).ProgId
+  if (-not $progId) { $progId = (Get-ItemProperty "$key\UserChoice" -ErrorAction SilentlyContinue).ProgId }
   switch -Wildcard ($progId) {
     'ChromeHTML*' { 'chrome' } 'MSEdge*' { 'edge' } 'Firefox*' { 'firefox' } 'Brave*' { 'brave' }
     'Zen*' { 'zen' } 'Chromium*' { 'chromium' } default { '' }

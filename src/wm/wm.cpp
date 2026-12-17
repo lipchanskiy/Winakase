@@ -376,7 +376,11 @@ void WindowManager::unmanage(HWND hwnd) {
   const int workspace = found->workspace;
   const bool tiled = found->tiled;
   untile(*found);
-  if (IsWindow(hwnd)) resetFrame(hwnd); // hid itself (to its tray icon): leave no border of ours
+  if (IsWindow(hwnd)) {
+    resetFrame(hwnd); // hid itself (to its tray icon): leave no border of ours
+    // Cloaked by us on another workspace: uncloak, or its next show would stay invisible.
+    if (found->cloakedByUs && !setCloaked(hwnd, false)) mCloakedHidden.insert(hwnd);
+  }
   mWindows.erase(found);
   mMinSize.remove(hwnd);
   mEnforced.remove(hwnd);
@@ -403,6 +407,12 @@ void WindowManager::setShown(Window& w, bool shown) {
     if (!w.hiddenByUs || w.scrolledOut || w.groupHidden) return;
     if (!w.cloakedByUs || !setCloaked(w.hwnd, false)) ShowWindowAsync(w.hwnd, SW_SHOWNA);
     w.cloakedByUs = false;
+    if (!IsWindowVisible(w.hwnd)) {
+      // Its app hid it while it was cloaked, and the hide went unseen: let it go.
+      const HWND gone = w.hwnd;
+      QTimer::singleShot(0, this, [this, gone] { if (!IsWindowVisible(gone)) unmanage(gone); });
+      return;
+    }
     // Shown minimized (it was minimized when hidden): a tile is never minimized here.
     if (IsIconic(w.hwnd) && (w.tiled || w.fullscreen)) ShowWindowAsync(w.hwnd, SW_SHOWNOACTIVATE);
     w.hiddenByUs = false;
@@ -459,6 +469,27 @@ void WindowManager::restoreAll() {
     w.hiddenByUs = false;
     if (IsWindow(w.hwnd)) resetFrame(w.hwnd);
   }
+  // Windows still hidden by their apps under our cloak: nobody would lift it after us,
+  // and their next show would stay invisible. A window can only be uncloaked while
+  // shown, so show it off screen for that moment and hide it again where it was.
+  for (HWND hwnd : std::as_const(mCloakedHidden)) {
+    if (!IsWindow(hwnd) || IsWindowVisible(hwnd)) {
+      if (IsWindow(hwnd)) setCloaked(hwnd, false);
+      continue;
+    }
+    RECT r{};
+    GetWindowRect(hwnd, &r);
+    const UINT flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+    SetWindowPos(hwnd, nullptr, -32000, -32000, 0, 0, flags);
+    ShowWindow(hwnd, SW_SHOWNA);
+    // The shell makes the window's view as it shows, not at once: try for a moment.
+    bool lifted = false;
+    for (int attempt = 0; attempt < 25 && !(lifted = setCloaked(hwnd, false)); attempt++) Sleep(20);
+    qInfo("wm: cloak lifted from a window its app hides: %s", lifted ? "ok" : "failed");
+    ShowWindow(hwnd, SW_HIDE);
+    SetWindowPos(hwnd, nullptr, r.left, r.top, 0, 0, flags);
+  }
+  mCloakedHidden.clear();
   mTaskbarHidden = false;
   mBorder.hide();
   QFile::remove(mJournalPath);
@@ -908,6 +939,12 @@ void WindowManager::onWinEvent(DWORD event, HWND hwnd) {
   }
   case EVENT_OBJECT_SHOW: {
     if (mTaskbarHidden) rehideTaskbar(hwnd);
+    if (mCloakedHidden.remove(hwnd)) {
+      // Shown again by its app, still under our cloak: lift it, then take it in.
+      setCloaked(hwnd, false);
+      if (!mWindows.contains(hwnd) && isManageable(hwnd)) newWindow(hwnd);
+      break;
+    }
     auto it = mWindows.find(hwnd);
     if (it == mWindows.end()) {
       if (isManageable(hwnd)) newWindow(hwnd);
@@ -945,10 +982,14 @@ void WindowManager::onWinEvent(DWORD event, HWND hwnd) {
   }
   case EVENT_OBJECT_HIDE: {
     auto it = mWindows.find(hwnd);
-    if (it != mWindows.end() && !it->hiddenByUs) unmanage(hwnd); // hid itself (e.g. to tray)
+    // Hid itself (e.g. to its tray icon). A window we cloaked can still be hidden by its
+    // app, and stays hidden when its workspace comes back: keeping it would leave an
+    // empty tile there, and its next show would land wherever the user is then.
+    if (it != mWindows.end() && (!it->hiddenByUs || it->cloakedByUs)) unmanage(hwnd);
     break;
   }
   case EVENT_OBJECT_DESTROY:
+    mCloakedHidden.remove(hwnd);
     unmanage(hwnd);
     break;
   case EVENT_SYSTEM_FOREGROUND:

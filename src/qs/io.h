@@ -123,6 +123,7 @@ private:
 
   bool mComplete = false;
   bool mRunning = false;
+  bool mIdleWatcher = false; // a watcher that doesn't exist here, kept "running"
   QStringList mCommand;
   QString mWorkingDirectory;
   QVariantHash mEnvironment;

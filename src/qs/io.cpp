@@ -123,6 +123,17 @@ void Process::setStderrParser(DataStreamParser* parser) {
   emit stderrParserChanged();
 }
 
+// A Linux event watcher (inotifywait -m, dbus-monitor, pactl subscribe, wl-paste
+// --watch, ...) that doesn't exist here. Ending at once, as a missing command does,
+// had Omarchy restart it thousands of times a session; it stays running instead and
+// reports nothing, which is what a watcher on a quiet system does.
+static bool isEventWatcher(const QStringList& command) {
+  static const QRegularExpression watcher(QStringLiteral(
+      R"re(\binotifywait\b[^\n]*\s(-m|--monitor)\b|\bdbus-monitor\b|\bpactl\s+subscribe\b|\bwl-paste\b[^\n]*--watch\b|)re"
+      R"re(\budevadm\s+monitor\b|\bbusctl\s+monitor\b|\bgdbus\s+monitor\b|\bnmcli\s+monitor\b|\bip\s+monitor\b|\bsocat\b[^\n]*\.socket2\.sock)re"));
+  return watcher.match(command.join(QLatin1Char(' '))).hasMatch();
+}
+
 void Process::setRunning(bool running) {
   if (running == mRunning) return;
   if (running) {
@@ -132,6 +143,7 @@ void Process::setRunning(bool running) {
   } else if (mProcess) {
     mProcess->kill();
   } else {
+    mIdleWatcher = false;
     mRunning = false;
     emit runningChanged();
   }
@@ -147,6 +159,7 @@ void Process::exec(const QVariant& context) {
   }
   emit commandChanged();
   if (mProcess) mProcess->kill();
+  if (mIdleWatcher) setRunning(false);
   setRunning(true);
 }
 
@@ -171,6 +184,14 @@ void Process::start() {
   QStringList args;
   if (!resolveAllowed(mCommand, program, args)) {
     recordCommand(QStringLiteral("dry-run"), mCommand);
+    if (isEventWatcher(mCommand)) {
+      QTimer::singleShot(0, this, [this] {
+        if (!mRunning) return;
+        mIdleWatcher = true;
+        emit started();
+      });
+      return;
+    }
     // Behave like a command that isn't installed, asynchronously, as a real process would.
     QTimer::singleShot(0, this, [this] {
       if (!mRunning) return;

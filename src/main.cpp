@@ -148,6 +148,12 @@ int main(int argc, char* argv[]) {
   // Linux). The default on Windows is the native style, which refuses those customizations
   // and draws native scrollbars and fields over Omarchy's look.
   qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+  // Every window renders on the GUI thread, so all can share one Direct3D device
+  // (sharedGraphicsDevice in qs/windows.cpp): a device per window cost each 17 driver
+  // threads and 100 MB and more.
+  if (!qEnvironmentVariableIsSet("QSG_RENDER_LOOP") && qEnvironmentVariable("WINAKASE_SHARED_DEVICE") != QLatin1String("0"))
+    qputenv("QSG_RENDER_LOOP", "basic");
+  QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
   QGuiApplication app(argc, argv);
   app.setApplicationName(QStringLiteral("winakase-shell"));
   app.setQuitOnLastWindowClosed(false);
@@ -479,6 +485,15 @@ int main(int argc, char* argv[]) {
       if (engine.rootObjects().isEmpty()) return;
       QMetaObject::invokeMethod(engine.rootObjects().first(), "toggle", Q_ARG(QVariant, plugin), Q_ARG(QVariant, QStringLiteral("{}")));
       qInfo("debug: toggled %s", qPrintable(plugin));
+      // WINAKASE_DEBUG_TOGGLE_EVERY_MS: keep toggling it, for what opening and closing costs.
+      if (const int every = qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_EVERY_MS"); every > 0) {
+        auto* again = new QTimer(&engine);
+        QObject::connect(again, &QTimer::timeout, &engine, [&engine, plugin] {
+          if (!engine.rootObjects().isEmpty())
+            QMetaObject::invokeMethod(engine.rootObjects().first(), "toggle", Q_ARG(QVariant, plugin), Q_ARG(QVariant, QStringLiteral("{}")));
+        });
+        again->start(every);
+      }
     });
   }
 

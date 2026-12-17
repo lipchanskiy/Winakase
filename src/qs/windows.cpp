@@ -5,10 +5,14 @@
 #include "wm/wm.h"
 
 #include <QGuiApplication>
+#include <QQuickGraphicsDevice>
 #include <QScreen>
 #include <QCursor>
 #include <QSet>
 #include <QTimer>
+
+#include <d3d11.h>
+#include <iterator>
 
 namespace winakase::qs {
 
@@ -118,10 +122,37 @@ QRectF QsWindowAttached::itemRect(QQuickItem* item) const {
 
 namespace {
 QSet<ProxyWindowBase*>& maskedWindows();
+
+// One Direct3D 11 device for every window. Qt gives each window a device of its own, and
+// the GPU driver runs its own threads for each (17 with Intel's) and keeps memory for it:
+// the bar, the wallpaper and every panel once opened, 100 MB and more apiece. All
+// windows render on the GUI thread (the basic render loop, set in main), so they can
+// share the one immediate context. WINAKASE_SHARED_DEVICE=0 goes back to Qt's way.
+QQuickGraphicsDevice sharedGraphicsDevice() {
+  static ID3D11Device* device = nullptr;
+  static ID3D11DeviceContext* context = nullptr;
+  static const bool tried = [] {
+    if (qEnvironmentVariable("WINAKASE_SHARED_DEVICE") == QLatin1String("0")) return true;
+    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels,
+                                   UINT(std::size(levels)), D3D11_SDK_VERSION, &device, nullptr, &context);
+    if (FAILED(hr)) {
+      qWarning("graphics: no shared Direct3D 11 device (0x%08lx), a device per window", hr);
+      device = nullptr;
+      context = nullptr;
+    } else {
+      qInfo("graphics: one Direct3D 11 device for all windows");
+    }
+    return true;
+  }();
+  Q_UNUSED(tried);
+  return device ? QQuickGraphicsDevice::fromDeviceAndContext(device, context) : QQuickGraphicsDevice();
+}
 }
 
 ProxyWindowBase::ProxyWindowBase(QObject* parent)
     : QObject(parent), mWindow(new QQuickWindow()), mSurfaceFormat(new SurfaceFormat(this)) {
+  if (const QQuickGraphicsDevice device = sharedGraphicsDevice(); !device.isNull()) mWindow->setGraphicsDevice(device);
   mWindow->setProperty(kProxyProperty, QVariant::fromValue(this));
   mWindow->setColor(mColor);
   connect(mWindow, &QWindow::widthChanged, this, &ProxyWindowBase::widthChanged);

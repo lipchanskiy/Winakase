@@ -232,6 +232,8 @@ bool find(const QStringList& args, BuiltinResult& result) {
 //   winakase-has <program>         a program on PATH or in App Paths
 //   winakase-pkg-manager <name>    winget, scoop or choco is there
 //   winakase-can hibernate|sleep   the power state is available
+//   winakase-default <kind> <name> the default browser or editor is <name>, as
+//                                  omarchy-default-browser and -editor print it
 //   true / false, `!` and `||`
 // A condition outside it gets no answer line: its row shows, unchecked.
 
@@ -265,6 +267,26 @@ bool hasProgram(const QString& name) {
   return false;
 }
 
+// What omarchy-default-browser or -editor would print: Omarchy's file in the shell's
+// HOME, else for the browser the one Windows opens web links with, for the editor Plain.
+QString currentDefault(const QString& kind) {
+  QFile file(nativePath(qEnvironmentVariable("HOME")) + QStringLiteral("/.local/state/omarchy/defaults/") + kind);
+  QString value;
+  if (file.open(QIODevice::ReadOnly)) value = QString::fromUtf8(file.readLine()).trimmed();
+  if (kind == QLatin1String("editor")) {
+    if (value == QLatin1String("sublime_text")) value = QStringLiteral("subl");
+    return value.isEmpty() ? QStringLiteral("plain") : value;
+  }
+  if (!value.isEmpty() || kind != QLatin1String("browser")) return value;
+  const QString progId = QSettings(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice"),
+                                   QSettings::NativeFormat).value(QStringLiteral("ProgId")).toString();
+  static const QList<QPair<const char*, const char*>> browsers{{"ChromeHTML", "chrome"}, {"MSEdge", "edge"}, {"Firefox", "firefox"},
+                                                               {"Brave", "brave"}, {"Zen", "zen"}, {"Chromium", "chromium"}};
+  for (const auto& [prefix, name] : browsers)
+    if (progId.startsWith(QLatin1String(prefix), Qt::CaseInsensitive)) return QString::fromLatin1(name);
+  return {};
+}
+
 // One term: 1 true, 0 false, -1 outside the vocabulary.
 int guardTerm(QString term, const QStringList& installed) {
   term = term.trimmed();
@@ -292,6 +314,8 @@ int guardTerm(QString term, const QStringList& installed) {
     value = hasProgram(arg) ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-pkg-manager") && !arg.isEmpty()) {
     value = hasProgram(arg) ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-default") && words.size() == 3) {
+    value = currentDefault(arg) == words[2] ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-can") && arg == QLatin1String("hibernate")) {
     QSettings power(QStringLiteral("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Power"), QSettings::NativeFormat);
     value = power.value(QStringLiteral("HibernateEnabled")).toInt() == 1 ? 1 : 0;

@@ -1,26 +1,21 @@
-# omarchy:summary=Open the editor
+# omarchy:summary=Launch the default editor selected via Omarchy defaults.
 # omarchy:args=[file]
-# Omarchy's bin/omarchy-launch-editor on Windows: $EDITOR when it names a program here
-# (a terminal editor opens in a terminal), else VS Code, else Notepad.
+# Omarchy's bin/omarchy-launch-editor on Windows: the editor chosen with
+# omarchy-default-editor (Setup > Defaults > Editor), Notepad for Plain and when the
+# chosen one isn't installed. A terminal editor opens in a terminal.
+. (Join-Path $PSScriptRoot 'winakase-defaults.ps1')
+$editor = Get-OmarchyDefault editor
+if ($editor -eq 'sublime_text') { $editor = 'subl' }
+if (-not $editor) { $editor = 'plain' }
+$exe = if ($script:editorExe.Contains($editor)) { Find-Program $script:editorExe[$editor] }
+if (-not $exe) { $exe = Find-Program 'notepad'; $editor = 'plain' }
 . (Join-Path $PSScriptRoot 'winakase-user-env.ps1')
-$guiEditors = 'code', 'code-insiders', 'cursor', 'zed', 'subl', 'notepad', 'notepad++'
-$editor = $null
-if ($env:EDITOR) { $editor = Get-Command ($env:EDITOR -split '\s+')[0] -ErrorAction SilentlyContinue | Select-Object -First 1 }
-if (-not $editor) {
-  foreach ($candidate in 'code', 'notepad') {
-    $editor = Get-Command $candidate -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($editor) { break }
-  }
-}
-$name = [IO.Path]::GetFileNameWithoutExtension($editor.Source).ToLowerInvariant()
 $quoted = @($args | ForEach-Object { "`"$_`"" })
-if ($guiEditors -contains $name) {
-  if ($quoted) { Start-Process -FilePath $editor.Source -ArgumentList $quoted } else { Start-Process -FilePath $editor.Source }
-  exit 0
-}
 $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
-if ($wt) {
-  Start-Process -FilePath $wt.Source -ArgumentList (@('-w', 'new', '-d', "`"$env:USERPROFILE`"", '--', "`"$($editor.Source)`"") + $quoted)
+if ($script:terminalEditors -contains $script:editorExe[$editor] -and $wt) {
+  Start-Process -FilePath $wt.Source -ArgumentList (@('-w', 'new', '-d', "`"$env:USERPROFILE`"", '--', "`"$exe`"") + $quoted)
+} elseif ($quoted) {
+  Start-Process -FilePath $exe -ArgumentList $quoted
 } else {
-  Start-Process -FilePath $editor.Source -ArgumentList $quoted -WorkingDirectory $env:USERPROFILE
+  Start-Process -FilePath $exe
 }

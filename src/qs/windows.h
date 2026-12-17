@@ -203,6 +203,7 @@ private:
   qint32 mImplicitHeight = 0;
   QColor mColor = Qt::white;
   QPointer<QObject> mScreen;
+  QString mLoggedPlace; // what the log last said about where it is
   QPointer<Region> mMask;
   SurfaceFormat* mSurfaceFormat;
   bool mUpdatesEnabled = true;

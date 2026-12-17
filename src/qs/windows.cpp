@@ -175,6 +175,7 @@ ProxyWindowBase::ProxyWindowBase(QObject* parent)
 
 ProxyWindowBase::~ProxyWindowBase() {
   maskedWindows().remove(this);
+  if (!mLoggedPlace.isEmpty()) qInfo("window: %s gone (0x%llx)", qPrintable(mWindow->title()), static_cast<unsigned long long>(mWindow->winId()));
   // Items in `data` belong to the content item; let the window take them down.
   delete mWindow;
 }
@@ -205,6 +206,18 @@ void ProxyWindowBase::applyNow() {
   }
   if (QScreen* target = targetScreen(); target && mWindow->screen() != target) mWindow->setScreen(target);
   updateGeometry();
+  // Which screen each shell window is on, as it changes: screens coming and going
+  // (RDP and the console) have left a window behind before.
+  if (mVisible && !mWindow->title().isEmpty()) {
+    const auto* shellScreen = qobject_cast<ShellScreen*>(mScreen.data());
+    const QString place = mWindow->title() + QLatin1Char(' ') +
+                          (shellScreen ? shellScreen->name() : QStringLiteral("(no screen of its own)")) + QLatin1Char(' ') +
+                          QStringLiteral("%1x%2").arg(mWindow->width()).arg(mWindow->height());
+    if (place != mLoggedPlace) {
+      mLoggedPlace = place;
+      qInfo("window: %s (0x%llx)", qPrintable(place), static_cast<unsigned long long>(mWindow->winId()));
+    }
+  }
   applyMask();
   if (mWindow->isVisible() != mVisible) {
     mWindow->setVisible(mVisible);

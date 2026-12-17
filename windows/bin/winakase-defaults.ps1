@@ -28,20 +28,6 @@ function Find-Program([string]$exe) {
 # Omarchy's browser names and their programs here.
 $script:browserExe = [ordered]@{ chrome = 'chrome'; edge = 'msedge'; firefox = 'firefox'; brave = 'brave'; zen = 'zen'; chromium = 'chromium' }
 
-# The browser Windows opens web links with, by Omarchy's name for it.
-function Get-WindowsBrowser {
-  # Where each Windows keeps the choice: recent Windows 11 builds in UserChoiceLatest (and
-  # UserChoice may hold an old one), Windows 10 and older 11 builds in UserChoice only.
-  # Read here rather than asked of AssocQueryString, whose Add-Type costs a second a key.
-  $key = 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https'
-  $progId = (Get-ItemProperty "$key\UserChoiceLatest\ProgId" -ErrorAction SilentlyContinue).ProgId
-  if (-not $progId) { $progId = (Get-ItemProperty "$key\UserChoice" -ErrorAction SilentlyContinue).ProgId }
-  switch -Wildcard ($progId) {
-    'ChromeHTML*' { 'chrome' } 'MSEdge*' { 'edge' } 'Firefox*' { 'firefox' } 'Brave*' { 'brave' }
-    'Zen*' { 'zen' } 'Chromium*' { 'chromium' } default { '' }
-  }
-}
-
 # Omarchy's editor commands and their programs here; plain, Omarchy's own, is Notepad.
 $script:editorExe = [ordered]@{ plain = 'notepad'; code = 'code'; cursor = 'cursor'; zeditor = 'zed'; subl = 'subl'; helix = 'hx'; vim = 'vim'; emacs = 'emacs'; nvim = 'nvim' }
 $script:terminalEditors = 'nvim', 'vim', 'vi', 'nano', 'micro', 'hx', 'helix'

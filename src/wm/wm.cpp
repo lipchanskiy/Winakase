@@ -267,13 +267,17 @@ void WindowManager::start() {
     if (touched.size() > 1) qInfo("wm: %d open windows spread over %d workspaces, %d per workspace", int(toTile.size()), int(touched.size()), perWorkspace);
   }
 
-  connect(qGuiApp, &QGuiApplication::screenAdded, this, &WindowManager::rebuildMonitors);
-  connect(qGuiApp, &QGuiApplication::screenRemoved, this, &WindowManager::rebuildMonitors);
+  connect(qGuiApp, &QGuiApplication::screenAdded, this, [this] { rebuildMonitors(); });
+  // Qt still lists the screen while it signals its removal: left out by hand, or a
+  // monitor gone (an RDP display, after a switch to the console) stayed in the list,
+  // and the bar's workspaces lost their active mark to it.
+  connect(qGuiApp, &QGuiApplication::screenRemoved, this, [this](QScreen* gone) { rebuildMonitors(gone); });
   qInfo("wm: managing %d windows on %d monitors", int(mWindows.size()), int(mMonitors.size()));
 }
 
-void WindowManager::rebuildMonitors() {
+void WindowManager::rebuildMonitors(QScreen* gone) {
   QList<QScreen*> screens = QGuiApplication::screens();
+  screens.removeAll(gone);
   std::sort(screens.begin(), screens.end(), [](QScreen* a, QScreen* b) {
     const QPoint pa = a->geometry().topLeft(), pb = b->geometry().topLeft();
     return pa.x() != pb.x() ? pa.x() < pb.x() : pa.y() < pb.y();
@@ -285,14 +289,27 @@ void WindowManager::rebuildMonitors() {
     m.name = screenName(screens[i]->name());
     m.block = i;
     m.activeWorkspace = i * kSlots + 1;
+    // Its workspaces as they were: by name, else the place of a monitor whose screen
+    // went (the same display under another name: RDP's and the console's).
+    const Monitor* was = nullptr;
     for (const auto& old : std::as_const(mMonitors)) {
-      if (old.name == m.name) {
-        m.activeWorkspace = old.activeWorkspace;
-        m.previousWorkspace = old.previousWorkspace;
+      if (old.name == m.name) was = &old;
+    }
+    if (!was) {
+      for (const auto& old : std::as_const(mMonitors)) {
+        const bool stays = std::any_of(screens.cbegin(), screens.cend(), [&](QScreen* s) { return screenName(s->name()) == old.name; });
+        if (old.block == i && !stays) was = &old;
       }
+    }
+    if (was) {
+      m.activeWorkspace = was->activeWorkspace;
+      m.previousWorkspace = was->previousWorkspace;
     }
     next << m;
   }
+  QStringList names;
+  for (const auto& m : std::as_const(next)) names << QStringLiteral("%1 (workspace %2)").arg(m.name).arg(m.activeWorkspace);
+  qInfo("wm: monitors: %s", qPrintable(names.join(QStringLiteral(", "))));
   mMonitors = next;
   mFocusedMonitor = qBound(0, mFocusedMonitor, int(mMonitors.size()) - 1);
   emit monitorsChanged();

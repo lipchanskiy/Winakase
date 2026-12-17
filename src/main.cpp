@@ -50,6 +50,8 @@
 
 #include <cstdio>
 #include <windows.h>
+#include <psapi.h>
+#include <tlhelp32.h>
 
 using namespace winakase;
 
@@ -488,6 +490,27 @@ int main(int argc, char* argv[]) {
       QGuiApplication::quit();
     });
   }
+  // Health, every 10 minutes: what grows in a long run shows here (a leak's first clue).
+  auto* health = new QTimer(&app);
+  QObject::connect(health, &QTimer::timeout, &app, [&app] {
+    PROCESS_MEMORY_COUNTERS_EX mem{};
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&mem), sizeof(mem));
+    DWORD handles = 0;
+    GetProcessHandleCount(GetCurrentProcess(), &handles);
+    int threads = 0;
+    if (HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); snap != INVALID_HANDLE_VALUE) {
+      THREADENTRY32 te{sizeof(te)};
+      for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te)) threads += te.th32OwnerProcessID == GetCurrentProcessId();
+      CloseHandle(snap);
+    }
+    const auto windows = QGuiApplication::allWindows();
+    int visible = 0;
+    for (QWindow* w : windows) visible += w->isVisible();
+    qInfo("health: private %d MB, %d threads, %lu handles, %d GDI, %d USER, %d windows (%d visible), %d top-level objects",
+          int(mem.PrivateUsage >> 20), threads, handles, int(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS)),
+          int(GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS)), int(windows.size()), visible, int(app.children().size()));
+  });
+  health->start(10 * 60 * 1000);
   QObject::connect(&app, &QGuiApplication::aboutToQuit,
                    [&] { writeCommandReport(paths.sandbox + QStringLiteral("/commands.tsv")); });
   return app.exec();

@@ -44,6 +44,7 @@ class Variants : public QObject, public QQmlParserStatus {
     QPointer<QObject> object;
   };
   void update();
+  void scheduleUpdate();
   QObject* create(const QVariant& value);
   void clear();
 
@@ -51,6 +52,7 @@ class Variants : public QObject, public QQmlParserStatus {
   QPointer<QQmlComponent> mDelegate;
   QList<Instance> mInstances;
   bool mComplete = false;
+  bool mUpdateQueued = false;
 };
 
 } // namespace winakase::qs

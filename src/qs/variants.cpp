@@ -46,7 +46,22 @@ Variants::~Variants() { clear(); }
 void Variants::setModel(const QVariant& model) {
   mModel = model;
   emit modelChanged();
-  update();
+  scheduleUpdate();
+}
+
+// A change is applied on the next turn of the event loop, not inside the binding that
+// set the model: making a window there lets Windows deliver pending screen changes,
+// which change the model again while its binding is still running. QML calls that a
+// binding loop and drops the newer list: after RDP <-> console a bar stayed for a
+// screen that had gone (two bars, one over the other) and one was made for a screen
+// whose display was already gone.
+void Variants::scheduleUpdate() {
+  if (!mComplete || mUpdateQueued) return;
+  mUpdateQueued = true;
+  QMetaObject::invokeMethod(this, [this] {
+    mUpdateQueued = false;
+    update();
+  }, Qt::QueuedConnection);
 }
 
 void Variants::setDelegate(QQmlComponent* delegate) {
@@ -54,7 +69,7 @@ void Variants::setDelegate(QQmlComponent* delegate) {
   clear();
   mDelegate = delegate;
   emit delegateChanged();
-  update();
+  scheduleUpdate();
 }
 
 QList<QObject*> Variants::instances() const {

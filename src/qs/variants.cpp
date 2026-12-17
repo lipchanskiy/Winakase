@@ -99,6 +99,8 @@ void Variants::update() {
   QList<Instance> next;
   QList<Instance> old = mInstances;
   bool changed = old.size() != values.size();
+  const bool first = mInstances.isEmpty();
+  int made = 0;
   for (const QVariant& value : values) {
     // An instance for this value already: kept, in its new place.
     auto found = std::find_if(old.begin(), old.end(), [&](const Instance& i) { return i.object && same(i.value, value); });
@@ -109,11 +111,15 @@ void Variants::update() {
       continue;
     }
     changed = true;
+    made++;
     next << Instance{value, create(value)};
   }
   for (auto& gone : old) {
     if (gone.object) gone.object->deleteLater();
   }
+  if (!first && (made || !old.isEmpty()))
+    qInfo("variants: %lld kept, %d made, %lld destroyed (%s)", static_cast<long long>(next.size() - made), made, static_cast<long long>(old.size()),
+          next.isEmpty() || !next.first().object ? "-" : next.first().object->metaObject()->className());
   mInstances = next;
   if (changed) emit instancesChanged();
 }

@@ -190,6 +190,8 @@ protected:
   virtual bool isBackgroundLayer() const { return false; }
   // Whether the window takes the keyboard when it opens (a layer surface's keyboardFocus).
   virtual bool takesKeyboard() const { return false; }
+  // Whether it keeps the keyboard while shown (Exclusive): no other window may take it.
+  virtual bool holdsKeyboard() const { return false; }
 
   QQuickWindow* mWindow = nullptr;
   bool mComplete = false;
@@ -299,6 +301,7 @@ protected:
   bool belowWindows() const override;
   bool isBackgroundLayer() const override;
   bool takesKeyboard() const override;
+  bool holdsKeyboard() const override;
 
 private:
   WlrLayershell* layershell() const;

@@ -129,6 +129,17 @@ ProxyWindowBase::ProxyWindowBase(QObject* parent)
   connect(mWindow, &QWindow::visibleChanged, this, &ProxyWindowBase::visibleChanged);
   connect(mWindow, &QWindow::screenChanged, this, &ProxyWindowBase::devicePixelRatioChanged);
   connect(mSurfaceFormat, &SurfaceFormat::changed, this, &ProxyWindowBase::scheduleUpdate);
+  // An Exclusive layer surface keeps the keyboard for as long as it is mapped: on Wayland
+  // no other window can take it, so a menu stays modal. Windows lets a click, Alt+Tab or
+  // an app's own activation move it; take it back.
+  connect(mWindow, &QWindow::activeChanged, this, [this] {
+    if (mWindow->isActive() || !mVisible || !mWindow->isVisible() || !holdsKeyboard()) return;
+    QTimer::singleShot(0, this, [this] {
+      if (mWindow->isActive() || !mVisible || !mWindow->isVisible() || !holdsKeyboard()) return;
+      wm::takeForeground(reinterpret_cast<HWND>(mWindow->winId()));
+      mWindow->requestActivate();
+    });
+  });
 }
 
 ProxyWindowBase::~ProxyWindowBase() {
@@ -340,6 +351,11 @@ WlrLayershell* PanelWindow::layershell() const {
 bool PanelWindow::isBackgroundLayer() const {
   const auto* shell = layershell();
   return shell && shell->layer() == WlrLayer::Background;
+}
+
+bool PanelWindow::holdsKeyboard() const {
+  const auto* shell = layershell();
+  return shell && shell->keyboardFocus() == WlrKeyboardFocus::Exclusive;
 }
 
 bool PanelWindow::takesKeyboard() const {

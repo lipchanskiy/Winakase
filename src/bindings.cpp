@@ -2,6 +2,7 @@
 
 #include "qs/commands.h"
 #include "qs/hyprland.h"
+#include "qs/ipc.h"
 #include "wm/hotkeys.h"
 #include "wm/wm.h"
 
@@ -126,7 +127,44 @@ void setupBindings(wm::Hotkeys& hotkeys, wm::WindowManager& wm, const QString& o
       commands += hotkeys.bind(m.captured(1), m.captured(2), [argv] { qs::launchDetached(argv); });
     }
   }
+  // Omarchy's own launchers, o.bind(..., { omarchy = "browser" }) for omarchy-launch-browser,
+  // and o.launch_terminal() for omarchy-launch-terminal: the ones with a Windows script.
+  static const QRegularExpression launcherBind(
+      QStringLiteral(R"re(o\.bind\(\s*"([^"]+)"\s*,\s*"([^"]*)"\s*,\s*(?:\{\s*omarchy\s*=\s*"([^"]+)"\s*\}|o\.launch_terminal\(\))\s*[,)])re"));
+  for (const auto& name : dir.entryList({QStringLiteral("*.lua")}, QDir::Files)) {
+    QFile file(dir.filePath(name));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
+    const QString text = QString::fromUtf8(file.readAll());
+    for (auto it = launcherBind.globalMatch(text); it.hasNext();) {
+      const auto m = it.next();
+      const QString what = m.captured(3).isEmpty() ? QStringLiteral("terminal") : m.captured(3);
+      const QStringList argv = QProcess::splitCommand(QStringLiteral("omarchy-launch-") + what);
+      QString program;
+      QStringList args;
+      if (argv.isEmpty() || !qs::resolveScript(argv, program, args)) continue;
+      commands += hotkeys.bind(m.captured(1), m.captured(2), [argv] { qs::launchDetached(argv); });
+    }
+  }
   qInfo("bindings: %d command hotkeys with a Windows implementation", commands);
+
+  // Shell calls, o.bind(..., { ipc = "<target>.<function>" }): Omarchy runs
+  // `omarchy-shell <target> <function>`; here the hotkey calls the shell's IpcHandler.
+  static const QRegularExpression ipcBind(
+      QStringLiteral(R"re(o\.bind\(\s*"([^"]+)"\s*,\s*"([^"]*)"\s*,\s*\{\s*ipc\s*=\s*"([^"]+)\.([^".]+)"\s*\}\s*[,)])re"));
+  int calls = 0;
+  for (const auto& name : dir.entryList({QStringLiteral("*.lua")}, QDir::Files)) {
+    QFile file(dir.filePath(name));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
+    const QString text = QString::fromUtf8(file.readAll());
+    for (auto it = ipcBind.globalMatch(text); it.hasNext();) {
+      const auto m = it.next();
+      const QString target = m.captured(3), function = m.captured(4);
+      calls += hotkeys.bind(m.captured(1), m.captured(2), [target, function] {
+        if (!qs::IpcHandler::call(target, function)) qInfo("bindings: no shell handler for %s.%s", qPrintable(target), qPrintable(function));
+      });
+    }
+  }
+  qInfo("bindings: %d shell call hotkeys", calls);
 }
 
 } // namespace winakase

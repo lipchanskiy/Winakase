@@ -64,14 +64,8 @@ $exe = Get-Command $cmd[0] -CommandType Application, ExternalScript -ErrorAction
 if (-not $exe) { [Console]::Error.WriteLine("$agent is not installed. Choose an installed agent in the agents panel."); exit 1 }
 if ($checkOnly) { exit 0 }
 
-# The agent is the user's program, not the shell's: give it the user's own environment
-# back (their HOME, if any; no sandbox or Omarchy plumbing), or git and the CLIs would
-# look for their config in the shell's sandbox.
-if ($env:WINAKASE_USER_HOME) { $env:HOME = $env:WINAKASE_USER_HOME } else { Remove-Item Env:HOME -ErrorAction SilentlyContinue }
-foreach ($name in 'WINAKASE_USER_HOME', 'XDG_RUNTIME_DIR', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME',
-  'OMARCHY_PATH', 'OMARCHY_SESSION_ID', 'OMARCHY_STARTUP_NO_INTRO', 'QT_QUICK_CONTROLS_STYLE', 'WINAKASE_WM_FILTER', 'WINAKASE_SELFTEST') {
-  Remove-Item "Env:$name" -ErrorAction SilentlyContinue
-}
+# The agent is the user's program, not the shell's: the user's own environment back.
+. (Join-Path $PSScriptRoot 'winakase-user-env.ps1')
 
 # Agents won't remember trust for the profile folder itself, so start in ~/Work when there is one.
 $dir = if (Test-Path (Join-Path $env:USERPROFILE 'Work')) { Join-Path $env:USERPROFILE 'Work' } else { $env:USERPROFILE }

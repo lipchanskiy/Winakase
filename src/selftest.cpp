@@ -248,11 +248,102 @@ void runGhostTest() {
   timer->start();
 }
 
+// Focus follows the mouse, but not onto the windows beneath an open special workspace.
+// Two test windows: "pad" goes to the scratchpad, "under" stays on the workspace.
+void runSpecialHoverTest() {
+  auto* wm = wm::WindowManager::instance();
+  auto* hypr = qs::Hyprland::instance();
+  HWND pad = nullptr, under = nullptr;
+  for (const auto& w : wm->windows()) {
+    if (w.title.contains(QLatin1String("pad"))) pad = w.hwnd;
+    else if (w.title.contains(QLatin1String("under"))) under = w.hwnd;
+  }
+  qInfo("selftest: special hover, %d managed window(s)", int(wm->windows().size()));
+  if (!pad || !under) {
+    qWarning("selftest: FAIL expected test windows titled pad and under");
+    QGuiApplication::quit();
+    return;
+  }
+  // A point on "under" outside the special workspace's area (that is inset from the edges).
+  auto hoverUnder = [under] {
+    const QRect r = visibleOf(under);
+    const POINT points[2] = {{r.left() + 8, r.center().y()}, {r.left() + 12, r.center().y() + 4}};
+    for (const POINT& p : points) {
+      INPUT in{};
+      in.type = INPUT_MOUSE;
+      in.mi.dx = LONG(p.x * 65535.0 / (GetSystemMetrics(SM_CXSCREEN) - 1));
+      in.mi.dy = LONG(p.y * 65535.0 / (GetSystemMetrics(SM_CYSCREEN) - 1));
+      in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+      SendInput(1, &in, sizeof(in));
+      Sleep(60);
+    }
+  };
+  auto hoverPad = [pad] {
+    const QRect r = visibleOf(pad);
+    for (int dx : {0, 6}) {
+      INPUT in{};
+      in.type = INPUT_MOUSE;
+      in.mi.dx = LONG((r.center().x() + dx) * 65535.0 / (GetSystemMetrics(SM_CXSCREEN) - 1));
+      in.mi.dy = LONG(r.center().y() * 65535.0 / (GetSystemMetrics(SM_CYSCREEN) - 1));
+      in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+      SendInput(1, &in, sizeof(in));
+      Sleep(60);
+    }
+  };
+  struct TStep {
+    std::function<void()> act;
+    std::function<bool()> check;
+    QString expect;
+  };
+  auto steps = std::make_shared<QList<TStep>>(QList<TStep>{
+      {[wm, pad] { wm->activate(pad); }, [wm, pad] { return wm->activeWindow() == pad; }, QStringLiteral("pad is the active window")},
+      {hoverUnder, [under] { return GetForegroundWindow() == under; }, QStringLiteral("no scratchpad: hovering under focuses it")},
+      {[wm, pad] { wm->activate(pad); }, [wm, pad] { return wm->activeWindow() == pad; }, QStringLiteral("pad active again")},
+      {[hypr] { hypr->dispatch(QStringLiteral("hl.dsp.window.move({ workspace = \"special:scratchpad\", follow = false })")); },
+       [] { return true; }, QStringLiteral("pad moved to the scratchpad")},
+      {[hypr] { hypr->dispatch(QStringLiteral("hl.dsp.workspace.toggle_special(\"scratchpad\")")); }, [pad] { return IsWindowVisible(pad); },
+       QStringLiteral("scratchpad shown")},
+      {[wm, pad, hoverPad] { hoverPad(); wm->activate(pad); }, [pad] { return GetForegroundWindow() == pad; }, QStringLiteral("pad has the focus")},
+      {hoverUnder, [pad] { return GetForegroundWindow() == pad; }, QStringLiteral("scratchpad open: hovering the window beneath leaves the focus on pad")},
+      {[hypr] { hypr->dispatch(QStringLiteral("hl.dsp.workspace.toggle_special(\"scratchpad\")")); }, [] { return true; },
+       QStringLiteral("scratchpad hidden")},
+      {{}, {}, QStringLiteral("quit")},
+  });
+
+  auto index = std::make_shared<int>(0);
+  auto failures = std::make_shared<int>(0);
+  auto pending = std::make_shared<bool>(false);
+  auto* timer = new QTimer(qGuiApp);
+  timer->setInterval(900);
+  QObject::connect(timer, &QTimer::timeout, [=] {
+    if (*pending) {
+      const bool ok = steps->at(*index).check();
+      *failures += !ok;
+      qInfo("selftest: %s %s", ok ? "PASS" : "FAIL", qPrintable(steps->at(*index).expect));
+      *pending = false;
+      ++*index;
+    }
+    if (*index >= steps->size() - 1) {
+      timer->stop();
+      qInfo("selftest: done, %d failure(s)", *failures);
+      QGuiApplication::quit();
+      return;
+    }
+    steps->at(*index).act();
+    *pending = true;
+  });
+  timer->start();
+}
+
 } // namespace
 
 void runSelfTest() {
   if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("tile")) {
     runTilingTest();
+    return;
+  }
+  if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("special-hover")) {
+    runSpecialHoverTest();
     return;
   }
   if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("ghost") || qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("ghost-exit")) {

@@ -88,7 +88,7 @@ signals:
   void reloadFailed(const QString& errorString);
 
 private:
-  void rebuildScreens();
+  void rebuildScreens(QScreen* gone = nullptr);
 
   QString mShellDir;
   QString mHome;

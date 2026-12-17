@@ -479,35 +479,8 @@ int main(int argc, char* argv[]) {
       }
     });
   }
-  // Testing aid: open a panel the way its bar widget does, e.g. WINAKASE_DEBUG_TOGGLE=omarchy.audio.
-  if (const QString plugin = qEnvironmentVariable("WINAKASE_DEBUG_TOGGLE"); !plugin.isEmpty()) {
-    QTimer::singleShot(qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_MS") ? qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_MS") : 3000, &app, [&engine, plugin] {
-      if (engine.rootObjects().isEmpty()) return;
-      QMetaObject::invokeMethod(engine.rootObjects().first(), "toggle", Q_ARG(QVariant, plugin), Q_ARG(QVariant, QStringLiteral("{}")));
-      qInfo("debug: toggled %s", qPrintable(plugin));
-      // WINAKASE_DEBUG_TOGGLE_EVERY_MS: keep toggling it, for what opening and closing costs.
-      if (const int every = qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_EVERY_MS"); every > 0) {
-        auto* again = new QTimer(&engine);
-        QObject::connect(again, &QTimer::timeout, &engine, [&engine, plugin] {
-          if (!engine.rootObjects().isEmpty())
-            QMetaObject::invokeMethod(engine.rootObjects().first(), "toggle", Q_ARG(QVariant, plugin), Q_ARG(QVariant, QStringLiteral("{}")));
-        });
-        again->start(every);
-      }
-    });
-  }
-
-  if (cli.isSet(QStringLiteral("exit-after"))) {
-    const int ms = cli.value(QStringLiteral("exit-after")).toInt() * 1000;
-    QTimer::singleShot(ms, &app, [&] {
-      captureWindows(paths.sandbox + QStringLiteral("/captures"));
-      writeCommandReport(paths.sandbox + QStringLiteral("/commands.tsv"));
-      QGuiApplication::quit();
-    });
-  }
   // Health, every 10 minutes: what grows in a long run shows here (a leak's first clue).
-  auto* health = new QTimer(&app);
-  QObject::connect(health, &QTimer::timeout, &app, [&app] {
+  const std::function<void()> logHealth = [&app] {
     PROCESS_MEMORY_COUNTERS_EX mem{};
     GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&mem), sizeof(mem));
     DWORD handles = 0;
@@ -524,8 +497,61 @@ int main(int argc, char* argv[]) {
     qInfo("health: private %d MB, %d threads, %lu handles, %d GDI, %d USER, %d windows (%d visible), %d top-level objects",
           int(mem.PrivateUsage >> 20), threads, handles, int(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS)),
           int(GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS)), int(windows.size()), visible, int(app.children().size()));
-  });
+  };
+  auto* health = new QTimer(&app);
+  QObject::connect(health, &QTimer::timeout, &app, logHealth);
   health->start(10 * 60 * 1000);
+  // Testing aid: open a panel the way its bar widget does, e.g. WINAKASE_DEBUG_TOGGLE=omarchy.audio.
+  // With WINAKASE_DEBUG_TOGGLE_EVERY_MS it keeps toggling, for what opening and closing
+  // costs: a list (omarchy.audio,omarchy.network) takes each in turn for
+  // WINAKASE_DEBUG_TOGGLE_COUNT toggles (20), with a health line after each.
+  if (const QStringList plugins = qEnvironmentVariable("WINAKASE_DEBUG_TOGGLE").split(QLatin1Char(','), Qt::SkipEmptyParts); !plugins.isEmpty()) {
+    const int every = qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_EVERY_MS");
+    const int count = qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_COUNT") > 0 ? qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_COUNT") : 20;
+    auto toggle = [&engine](const QString& plugin) {
+      if (!engine.rootObjects().isEmpty())
+        QMetaObject::invokeMethod(engine.rootObjects().first(), "toggle", Q_ARG(QVariant, plugin), Q_ARG(QVariant, QStringLiteral("{}")));
+    };
+    QTimer::singleShot(qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_MS") ? qEnvironmentVariableIntValue("WINAKASE_DEBUG_TOGGLE_MS") : 3000, &app,
+                       [&engine, plugins, every, count, toggle, logHealth] {
+      logHealth();
+      toggle(plugins.first());
+      qInfo("debug: toggled %s", qPrintable(plugins.first()));
+      if (every <= 0) return;
+      auto step = std::make_shared<int>(1);
+      auto* again = new QTimer(&engine);
+      QObject::connect(again, &QTimer::timeout, &engine, [&engine, plugins, count, toggle, logHealth, step, again] {
+        const int index = *step / count;
+        if (*step % count == 0) {
+          qInfo("debug: after %d toggles of %s", count, qPrintable(plugins.value((index - 1) % plugins.size())));
+          logHealth();
+          if (qEnvironmentVariableIsSet("WINAKASE_DEBUG_TRIM")) {
+            engine.collectGarbage();
+            engine.trimComponentCache();
+            qInfo("debug: garbage collected, component cache trimmed");
+            logHealth();
+          }
+        }
+        if (plugins.size() > 1 && index >= plugins.size()) {
+          again->stop();
+          return;
+        }
+        toggle(plugins.value(index % plugins.size()));
+        ++*step;
+      });
+      again->start(every);
+    });
+  }
+
+  if (cli.isSet(QStringLiteral("exit-after"))) {
+    const int ms = cli.value(QStringLiteral("exit-after")).toInt() * 1000;
+    QTimer::singleShot(ms, &app, [&] {
+      captureWindows(paths.sandbox + QStringLiteral("/captures"));
+      writeCommandReport(paths.sandbox + QStringLiteral("/commands.tsv"));
+      QGuiApplication::quit();
+    });
+  }
+
   QObject::connect(&app, &QGuiApplication::aboutToQuit,
                    [&] { writeCommandReport(paths.sandbox + QStringLiteral("/commands.tsv")); });
   return app.exec();

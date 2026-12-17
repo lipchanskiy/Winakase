@@ -21,6 +21,7 @@
 #include <functional>
 
 #include <windows.h>
+#include <shlwapi.h>
 #include <QStandardPaths>
 #include <QSettings>
 
@@ -278,8 +279,12 @@ QString currentDefault(const QString& kind) {
     return value.isEmpty() ? QStringLiteral("plain") : value;
   }
   if (!value.isEmpty() || kind != QLatin1String("browser")) return value;
-  const QString progId = QSettings(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice"),
-                                   QSettings::NativeFormat).value(QStringLiteral("ProgId")).toString();
+  // Windows' own answer for https (Windows 11 keeps it in UserChoiceLatest, and the old
+  // UserChoice key can be stale).
+  wchar_t buffer[256];
+  DWORD size = 256;
+  const QString progId = SUCCEEDED(AssocQueryStringW(0, ASSOCSTR_PROGID, L"https", L"open", buffer, &size))
+                             ? QString::fromWCharArray(buffer) : QString();
   static const QList<QPair<const char*, const char*>> browsers{{"ChromeHTML", "chrome"}, {"MSEdge", "edge"}, {"Firefox", "firefox"},
                                                                {"Brave", "brave"}, {"Zen", "zen"}, {"Chromium", "chromium"}};
   for (const auto& [prefix, name] : browsers)

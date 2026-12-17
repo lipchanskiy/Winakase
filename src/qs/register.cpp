@@ -8,6 +8,7 @@
 #include "networking.h"
 #include "notifications.h"
 #include "scriptmodel.h"
+#include "variants.h"
 #include "tray.h"
 #include "windows.h"
 
@@ -68,7 +69,8 @@ void registerModules(const QString& stubsDir, const QString& shellDir, const QSt
   qmlRegisterUncreatableType<QsWindowAttached>(core, kMajor, kMinor, "QsWindow", QStringLiteral("attached"));
   qmlRegisterType<TransformWatcher>(core, kMajor, kMinor, "TransformWatcher");
   qmlRegisterType<ScriptModel>(core, kMajor, kMinor, "ScriptModel");
-  for (auto* name : {"Scope", "ShellRoot", "Singleton", "Variants", "LazyLoader", "PersistentProperties",
+  qmlRegisterType<Variants>(core, kMajor, kMinor, "Variants");
+  for (auto* name : {"Scope", "ShellRoot", "Singleton", "LazyLoader", "PersistentProperties",
                      "QsMenuOpener", "Edges", "PopupAdjustment", "QsMenuButtonType"}) {
     qmlType(core, name);
   }

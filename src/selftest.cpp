@@ -248,6 +248,12 @@ void runGhostTest() {
   timer->start();
 }
 
+// Shell-cloaked (DWM_CLOAKED_SHELL): how the WM hides other workspaces' windows.
+bool isCloakedForTest(HWND hwnd) {
+  DWORD cloaked = 0;
+  return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked;
+}
+
 // Focus follows the mouse, but not onto the windows beneath an open special workspace.
 // Two test windows: "pad" goes to the scratchpad, "under" stays on the workspace.
 void runSpecialHoverTest() {
@@ -305,8 +311,28 @@ void runSpecialHoverTest() {
        QStringLiteral("scratchpad shown")},
       {[wm, pad, hoverPad] { hoverPad(); wm->activate(pad); }, [pad] { return GetForegroundWindow() == pad; }, QStringLiteral("pad has the focus")},
       {hoverUnder, [pad] { return GetForegroundWindow() == pad; }, QStringLiteral("scratchpad open: hovering the window beneath leaves the focus on pad")},
-      {[hypr] { hypr->dispatch(QStringLiteral("hl.dsp.workspace.toggle_special(\"scratchpad\")")); }, [] { return true; },
-       QStringLiteral("scratchpad hidden")},
+      {[] {}, [] {
+         HWND dim = FindWindowW(L"WinakaseSpecialDim", nullptr);
+         return dim && IsWindowVisible(dim);
+       },
+       QStringLiteral("the workspace beneath is dimmed")},
+      {[under] {
+         // A click on the dim, over the window beneath: closes the scratchpad.
+         const QRect r = visibleOf(under);
+         INPUT in[3]{};
+         in[0].type = in[1].type = in[2].type = INPUT_MOUSE;
+         in[0].mi.dx = LONG((r.left() + 10) * 65535.0 / (GetSystemMetrics(SM_CXSCREEN) - 1));
+         in[0].mi.dy = LONG(r.center().y() * 65535.0 / (GetSystemMetrics(SM_CYSCREEN) - 1));
+         in[0].mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+         in[1].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+         in[2].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+         SendInput(3, in, sizeof(INPUT));
+       },
+       [pad] {
+         HWND dim = FindWindowW(L"WinakaseSpecialDim", nullptr);
+         return !IsWindowVisible(pad) || isCloakedForTest(pad) ? !(dim && IsWindowVisible(dim)) : false;
+       },
+       QStringLiteral("a click on the dim closes the scratchpad")},
       {{}, {}, QStringLiteral("quit")},
   });
 

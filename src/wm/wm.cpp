@@ -99,6 +99,7 @@ WindowManager::WindowManager(const QString& journalPath, QObject* parent): QObje
 }
 
 WindowManager::~WindowManager() {
+  if (mDim) DestroyWindow(mDim);
   for (auto hook : mHooks) {
     if (hook) UnhookWinEvent(hook);
   }
@@ -801,10 +802,65 @@ int WindowManager::specialId(const QString& name) {
   return id;
 }
 
+namespace {
+
+// Hyprland's dim_special, which Omarchy sets to 0.6: the workspace beneath an open special
+// workspace darkens, so even an empty one shows. A click on the dim closes it.
+LRESULT CALLBACK dimProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+  switch (msg) {
+  case WM_PAINT: {
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(hwnd, &ps);
+    FillRect(dc, &ps.rcPaint, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    EndPaint(hwnd, &ps);
+    return 0;
+  }
+  case WM_ERASEBKGND: return 1;
+  case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+  case WM_LBUTTONDOWN:
+  case WM_RBUTTONDOWN:
+  case WM_MBUTTONDOWN:
+    if (auto* wm = WindowManager::instance()) QMetaObject::invokeMethod(wm, [wm] { wm->dismissSpecial(); }, Qt::QueuedConnection);
+    return 0;
+  default: return DefWindowProcW(hwnd, msg, wParam, lParam);
+  }
+}
+
+} // namespace
+
+void WindowManager::showDim() {
+  QRect work;
+  if (!monitorRects(mSpecialMonitor, nullptr, &work)) return;
+  if (!mDim) {
+    static const bool registered = [] {
+      WNDCLASSEXW wc{};
+      wc.cbSize = sizeof(wc);
+      wc.lpfnWndProc = dimProc;
+      wc.hInstance = GetModuleHandleW(nullptr);
+      wc.lpszClassName = L"WinakaseSpecialDim";
+      wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+      return RegisterClassExW(&wc) != 0;
+    }();
+    if (!registered) return;
+    mDim = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"WinakaseSpecialDim", L"winakase-dim", WS_POPUP, 0, 0, 1, 1,
+                           nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!mDim) return;
+    SetLayeredWindowAttributes(mDim, 0, BYTE(0.6 * 255), LWA_ALPHA);
+  }
+  SetWindowPos(mDim, HWND_TOP, work.x(), work.y(), work.width(), work.height(), SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void WindowManager::dismissSpecial() {
+  if (!mSpecialShown) return;
+  hideSpecial();
+  focusWorkspace(mMonitors[mFocusedMonitor].activeWorkspace);
+}
+
 void WindowManager::hideSpecial() {
   const int id = mSpecialShown;
   if (!id) return;
   mSpecialShown = 0;
+  if (mDim) ShowWindow(mDim, SW_HIDE);
   for (auto& w : mWindows) {
     if (w.workspace == id) setShown(w, false);
   }
@@ -828,6 +884,7 @@ void WindowManager::toggleSpecial(const QString& name) {
   mSpecialMonitor = mFocusedMonitor;
   mSpecialShown = id;
   relayout(id);
+  showDim(); // under the special workspace's windows, raised next
   HWND top = nullptr;
   for (auto& w : mWindows) {
     if (w.workspace != id) continue;

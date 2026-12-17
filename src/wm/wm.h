@@ -78,6 +78,8 @@ public:
   ~WindowManager() override;
 
   static WindowManager* instance();
+  // Closes the open special workspace, back to the workspace beneath.
+  void dismissSpecial();
 
   // Shows every window a previous (crashed) run hid. Safe to call without a running WM.
   static int restoreFromJournal(const QString& journalPath);
@@ -265,8 +267,10 @@ private:
   bool mSwitching = false;
   int specialId(const QString& name);
   void hideSpecial();
+  void showDim();
   int monitorInDirection(int from, QChar dir) const;
   QHash<QString, int> mSpecialIds; // name -> id below zero
+  HWND mDim = nullptr;              // the dim over the workspace beneath an open special one
   int mSpecialShown = 0;           // the special workspace on screen, 0 for none
   int mSpecialMonitor = 0;
 };

@@ -252,6 +252,9 @@ private:
   QHash<HWND, QSize> mMinSize;
   QHash<HWND, int> mEnforced; // put back since its tile last changed
   QSet<HWND> mSettling;
+  // Windows their app hid while we had them cloaked. A hidden window can't be uncloaked,
+  // so they are uncloaked when they show again (or, at exit, while they still hide).
+  QSet<HWND> mCloakedHidden;
   QHash<HWND, qint64> mPlacedAt; // when the layout last asked it to move (ms)
   QTimer* mSettleTimer = nullptr;
   std::map<int, std::unique_ptr<Tiler>> mTrees;

@@ -157,11 +157,106 @@ void runTilingTest() {
   timer->start();
 }
 
+// A window its app hides (to a tray icon) while it sits cloaked on another workspace:
+// it must leave the layout, not stay there as an empty tile, and showing it again
+// brings it back on the workspace in view. Two test windows; the one titled "ghost"
+// plays the app.
+void runGhostTest() {
+  auto* wm = wm::WindowManager::instance();
+  auto* hypr = qs::Hyprland::instance();
+  HWND ghost = nullptr;
+  for (const auto& w : wm->windows()) {
+    if (w.title.contains(QLatin1String("ghost"))) ghost = w.hwnd;
+  }
+  qInfo("selftest: ghost, %d managed window(s)", int(wm->windows().size()));
+  if (wm->windows().size() != 2 || !ghost) {
+    qWarning("selftest: FAIL expected two managed test windows, one titled ghost");
+    QGuiApplication::quit();
+    return;
+  }
+  auto managed = [wm](HWND h) {
+    for (const auto& w : wm->windows()) {
+      if (w.hwnd == h) return true;
+    }
+    return false;
+  };
+  auto workspaceOf = [wm](HWND h) {
+    for (const auto& w : wm->windows()) {
+      if (w.hwnd == h) return w.workspace;
+    }
+    return 0;
+  };
+  auto tiledOnActive = [wm] {
+    int n = 0;
+    for (const auto& w : wm->windows()) n += w.tiled && w.workspace == wm->activeWorkspace();
+    return n;
+  };
+  struct TStep {
+    std::function<void()> act;
+    std::function<bool()> check;
+    QString expect;
+  };
+  auto steps = std::make_shared<QList<TStep>>(QList<TStep>{
+      {[wm] { wm->setLayout(wm->activeWorkspace(), QStringLiteral("dwindle")); }, [] { return tilesFill(2); },
+       QStringLiteral("dwindle tiles the two windows")},
+      {[wm, ghost] { wm->activate(ghost); }, [wm, ghost] { return wm->activeWindow() == ghost; },
+       QStringLiteral("ghost is the active window")},
+      {[hypr] { hypr->dispatch(QStringLiteral("o.workspaces.move_window(3, false)")); },
+       [=] { return workspaceOf(ghost) == 3 && tiledOnActive() == 1; }, QStringLiteral("ghost moved silently to 3: one tile left on 1")},
+      {[ghost] { ShowWindow(ghost, SW_HIDE); }, [=] { return !managed(ghost); },
+       QStringLiteral("its app hides it while cloaked: it leaves the layout")},
+      {[hypr] { hypr->dispatch(QStringLiteral("hl.dsp.focus({ workspace = \"3\" })")); }, [=] { return tiledOnActive() == 0; },
+       QStringLiteral("workspace 3 holds no empty tile")},
+      {[hypr] { hypr->dispatch(QStringLiteral("hl.dsp.focus({ workspace = \"1\" })")); }, [] { return tilesFill(1); },
+       QStringLiteral("back on 1: the other window fills it")},
+      {[ghost] { ShowWindow(ghost, SW_SHOWNA); }, [=] {
+         DWORD cloaked = 0;
+         DwmGetWindowAttribute(ghost, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+         return !cloaked && managed(ghost) && tilesFill(2);
+       },
+       QStringLiteral("shown again: it comes back on the workspace in view")},
+      {{}, {}, QStringLiteral("quit")},
+  });
+
+  // ghost-exit: quit while the app still hides it. Whoever runs the test checks from
+  // outside that our cloak came off.
+  if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("ghost-exit")) {
+    steps->erase(steps->begin() + 4, steps->end() - 1);
+  }
+  auto index = std::make_shared<int>(0);
+  auto failures = std::make_shared<int>(0);
+  auto pending = std::make_shared<bool>(false);
+  auto* timer = new QTimer(qGuiApp);
+  timer->setInterval(900);
+  QObject::connect(timer, &QTimer::timeout, [=] {
+    if (*pending) {
+      const bool ok = steps->at(*index).check();
+      *failures += !ok;
+      qInfo("selftest: %s %s", ok ? "PASS" : "FAIL", qPrintable(steps->at(*index).expect));
+      *pending = false;
+      ++*index;
+    }
+    if (*index >= steps->size() - 1) {
+      timer->stop();
+      qInfo("selftest: done, %d failure(s)", *failures);
+      QGuiApplication::quit();
+      return;
+    }
+    steps->at(*index).act();
+    *pending = true;
+  });
+  timer->start();
+}
+
 } // namespace
 
 void runSelfTest() {
   if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("tile")) {
     runTilingTest();
+    return;
+  }
+  if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("ghost") || qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("ghost-exit")) {
+    runGhostTest();
     return;
   }
   auto* wm = wm::WindowManager::instance();

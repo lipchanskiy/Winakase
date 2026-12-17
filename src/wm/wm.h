@@ -161,7 +161,7 @@ signals:
 
 private:
   void logLeftovers(int id);
-  void rebuildMonitors();
+  void rebuildMonitors(QScreen* gone = nullptr);
   void scanWindows();
   bool isManageable(HWND hwnd) const;
   void manage(HWND hwnd);

@@ -1975,6 +1975,8 @@ void WindowManager::focusUnderPointer(POINT at) {
   auto it = mWindows.constFind(hwnd);
   if (it == mWindows.cend()) return skip("not managed");
   if (it->hiddenByUs || IsIconic(hwnd)) return skip("hidden");
+  // A special workspace lies over the windows beneath it, dimmed: they are not in play.
+  if (mSpecialShown && it->workspace != mSpecialShown) return skip("under the special workspace");
   // Omarchy's no_follow_mouse is for DaVinci Resolve and JetBrains IDEs. On Windows the
   // IDEs' popups are owned windows, kept by the popup check below, so only Resolve.
   if (it->processName.compare(QLatin1String("Resolve.exe"), Qt::CaseInsensitive) == 0) return skip("no_follow_mouse app");

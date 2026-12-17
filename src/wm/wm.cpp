@@ -306,6 +306,10 @@ void WindowManager::rebuildMonitors(QScreen* gone) {
       m.previousWorkspace = was->previousWorkspace;
     }
     next << m;
+    // A display resized in place (an RDP window resized, a scale changed): the tiles
+    // follow its new work area.
+    connect(screens[i], &QScreen::availableGeometryChanged, this, &WindowManager::relayoutShown, Qt::UniqueConnection);
+    connect(screens[i], &QScreen::geometryChanged, this, &WindowManager::relayoutShown, Qt::UniqueConnection);
   }
   QStringList names;
   for (const auto& m : std::as_const(next)) names << QStringLiteral("%1 (workspace %2)").arg(m.name).arg(m.activeWorkspace);

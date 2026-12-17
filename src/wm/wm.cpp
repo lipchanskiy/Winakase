@@ -2028,7 +2028,8 @@ void WindowManager::focusUnderPointer(POINT at) {
   HWND hwnd = GetAncestor(WindowFromPoint(at), GA_ROOT);
   if (hwnd == mHoverWindow) return;
   mHoverWindow = hwnd;
-  auto skip = [&](const char* why) { qInfo("wm: follow mouse: not focusing %s: %s", qPrintable(windowClass(hwnd)), why); };
+  // Why a window under the pointer isn't focused: not logged, it comes with every move.
+  auto skip = [](const char*) {};
   auto it = mWindows.constFind(hwnd);
   if (it == mWindows.cend()) return skip("not managed");
   if (it->hiddenByUs || IsIconic(hwnd)) return skip("hidden");

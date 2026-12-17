@@ -47,6 +47,7 @@ struct Window {
   int group = 0;               // a group of tabs sharing one tile (Super+G)
   bool groupHidden = false;    // in a group, not the window it shows (cloaked)
   bool scrolledOut = false;    // scrolling layout: its column is out of view (cloaked)
+  bool topmostByUs = false;    // floating over the tiles: in Windows' topmost band
   bool placing = false;        // new, kept cloaked until the layout has placed it     // the user is moving or sizing it by its frame   // floated with Super+T: stays free // tiled, then minimized: tiles again when restored
   int fullscreen = 0;          // 1 full screen, 2 full width (the work area)
   RECT beforeFullscreen{};
@@ -179,6 +180,7 @@ private:
   bool shouldTile(HWND hwnd) const;
   bool isDialog(HWND hwnd) const;
   void raiseFloating(int workspace);
+  void updateFloatingLayer();
   // Groups (Hyprland's togglegroup, moveintogroup, moveoutofgroup, changegroupactive).
 public:
   void toggleGroup();
@@ -259,6 +261,7 @@ private:
   QSet<HWND> mCloakedHidden;
   QHash<HWND, qint64> mPlacedAt; // when the layout last asked it to move (ms)
   QTimer* mSettleTimer = nullptr;
+  QTimer* mLayerTimer = nullptr;
   std::map<int, std::unique_ptr<Tiler>> mTrees;
   // The workspace's tiled layout, made on first use (dwindle or scrolling).
   Tiler& tiler(int workspace);

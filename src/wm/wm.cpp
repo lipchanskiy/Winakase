@@ -92,6 +92,14 @@ BOOL CALLBACK enumProc(HWND hwnd, LPARAM param) {
 WindowManager::WindowManager(const QString& journalPath, QObject* parent): QObject(parent), mJournalPath(journalPath) {
   gInstance = this;
   Tiler::minSizeOf = [this](HWND hwnd) { return mMinSize.value(hwnd); };
+  // The floating layer follows whatever changed: workspaces shown, windows tiled or
+  // floated, hidden, minimized. Once per turn of the event loop.
+  mLayerTimer = new QTimer(this);
+  mLayerTimer->setSingleShot(true);
+  mLayerTimer->setInterval(0);
+  connect(mLayerTimer, &QTimer::timeout, this, &WindowManager::updateFloatingLayer);
+  for (auto changed : {&WindowManager::windowsChanged, &WindowManager::workspacesChanged, &WindowManager::activeWindowChanged})
+    connect(this, changed, mLayerTimer, qOverload<>(&QTimer::start));
   mSettleTimer = new QTimer(this);
   mSettleTimer->setSingleShot(true);
   mSettleTimer->setInterval(250);
@@ -163,6 +171,11 @@ int WindowManager::restoreFromJournal(const QString& journalPath) {
         SetWindowPos(hwnd, nullptr, l, t, parts[6].toInt() - l, parts[7].toInt() - t,
                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
       }
+      continue;
+    }
+    if (parts.size() >= 3 && parts[2] == QLatin1String("F")) {
+      // Put in the topmost band by us, floating over the tiles: out of it again.
+      SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
       continue;
     }
     if (parts.size() >= 3 && parts[2] == QLatin1String("C")) {
@@ -379,6 +392,7 @@ void WindowManager::unmanage(HWND hwnd) {
   untile(*found);
   if (IsWindow(hwnd)) {
     resetFrame(hwnd); // hid itself (to its tray icon): leave no border of ours
+    if (found->topmostByUs) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     // Cloaked by us on another workspace: uncloak, or its next show would stay invisible.
     if (found->cloakedByUs && !setCloaked(hwnd, false)) mCloakedHidden.insert(hwnd);
   }
@@ -449,6 +463,7 @@ void WindowManager::writeJournal() const {
       lines << id + QStringLiteral(" P %1 %2 %3 %4 %5").arg(state).arg(r.left).arg(r.top).arg(r.right).arg(r.bottom);
     }
     if (w.hiddenByUs) hidden << (w.cloakedByUs ? id + QStringLiteral(" C") : id);
+    if (w.topmostByUs) lines << id + QStringLiteral(" F");
   }
   lines += hidden;
   if (mTaskbarHidden) lines << QStringLiteral("T %1").arg(mTaskbarState);
@@ -468,6 +483,7 @@ void WindowManager::restoreAll() {
   restoreFromJournal(mJournalPath);
   for (auto& w : mWindows) {
     w.hiddenByUs = false;
+    w.topmostByUs = false;
     if (IsWindow(w.hwnd)) resetFrame(w.hwnd);
   }
   // Windows still hidden by their apps under our cloak: nobody would lift it after us,
@@ -977,6 +993,29 @@ void WindowManager::raiseFloating(int workspace) {
     if (w->workspace != workspace || w->tiled || w->hiddenByUs || w->fullscreen || !IsWindowVisible(w->hwnd) || IsIconic(w->hwnd)) continue;
     SetWindowPos(w->hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
   }
+}
+
+// Hyprland draws floating windows in a layer over the tiles, whatever has the focus.
+// Windows has one such layer, the topmost band, and keeps it itself: a floating window
+// of a tiled workspace on screen is in it, and leaves it when its workspace is hidden,
+// it is tiled, minimized or full screen, a special workspace covers it, or the shell
+// ends (the journal takes it out after a crash). Windows their app made topmost are
+// left alone.
+void WindowManager::updateFloatingLayer() {
+  bool changed = false;
+  for (auto& w : mWindows) {
+    if (!IsWindow(w.hwnd)) continue;
+    const int shown = w.workspace > 0 ? activeOn(monitorOfWorkspace(w.workspace)) : mSpecialShown;
+    const bool want = !w.tiled && !w.unmanageable && !w.hiddenByUs && !w.placing && !w.fullscreen && w.workspace == shown &&
+                      (!mSpecialShown || w.workspace == mSpecialShown) && isTiled(layoutOf(w.workspace)) &&
+                      IsWindowVisible(w.hwnd) && !IsIconic(w.hwnd);
+    if (want == w.topmostByUs) continue;
+    if (want && (GetWindowLongPtrW(w.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)) continue; // its app's own
+    SetWindowPos(w.hwnd, want ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    w.topmostByUs = want;
+    changed = true;
+  }
+  if (changed) writeJournal();
 }
 
 void WindowManager::onWinEvent(DWORD event, HWND hwnd) {

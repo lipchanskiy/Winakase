@@ -1,5 +1,6 @@
 #include "log.h"
 
+#include <QDate>
 #include <QDateTime>
 #include <QFile>
 #include <QMap>
@@ -12,7 +13,52 @@ namespace winakase {
 namespace {
 
 QFile* gLogFile = nullptr;
+QString gLogPath;
+qint64 gLogBytes = 0;
+QDate gLogDate;
 QMutex gMutex;
+
+// A shell can run for weeks: past this a log starts over, the old one kept as .1.
+constexpr qint64 kLogLimit = 10 * 1024 * 1024;
+
+// path -> path.1 -> ... -> path.5: the last runs (or the last 10 MB pieces of a long one).
+void shiftLogs(const QString& path) {
+  for (int i = 5; i >= 1; i--) {
+    const QString from = i == 1 ? path : QStringLiteral("%1.%2").arg(path).arg(i - 1);
+    const QString to = QStringLiteral("%1.%2").arg(path).arg(i);
+    QFile::remove(to);
+    QFile::rename(from, to);
+  }
+}
+
+void openLog() {
+  gLogFile = new QFile(gLogPath);
+  if (!gLogFile->open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+    std::fprintf(stderr, "cannot open log %s\n", qPrintable(gLogPath));
+  gLogBytes = 0;
+  gLogDate = QDate(); // the next line says the date
+}
+
+void writeLogLine(const QByteArray& line) {
+  if (!gLogFile) return;
+  if (gLogBytes > kLogLimit) {
+    gLogFile->write("log continues in a new file\n");
+    delete gLogFile;
+    shiftLogs(gLogPath);
+    openLog();
+  }
+  // Lines carry the time of day only: a date line at the start and when the day changes.
+  const QDate today = QDate::currentDate();
+  if (today != gLogDate) {
+    gLogDate = today;
+    const QByteArray stamp = "--- " + today.toString(Qt::ISODate).toUtf8() + " ---\n";
+    gLogFile->write(stamp);
+    gLogBytes += stamp.size();
+  }
+  gLogFile->write(line);
+  gLogBytes += line.size();
+  gLogFile->flush();
+}
 
 struct CommandStat {
   QString mode;
@@ -39,10 +85,7 @@ void handler(QtMsgType type, const QMessageLogContext& ctx, const QString& msg) 
     line += QStringLiteral("  (%1:%2)").arg(QString::fromUtf8(ctx.file)).arg(ctx.line);
   }
   QMutexLocker lock(&gMutex);
-  if (gLogFile) {
-    gLogFile->write(line.toUtf8() + '\n');
-    gLogFile->flush();
-  }
+  writeLogLine(line.toUtf8() + '\n');
   std::fprintf(stderr, "%s\n", line.toLocal8Bit().constData());
 }
 
@@ -61,16 +104,11 @@ QString commandKey(const QStringList& command) {
 } // namespace
 
 void installLog(const QString& path) {
-  // Keep the last runs: path -> path.1 -> ... -> path.5, so a short test run never
-  // overwrites the log of a session that showed a problem.
-  for (int i = 5; i >= 1; i--) {
-    const QString from = i == 1 ? path : QStringLiteral("%1.%2").arg(path).arg(i - 1);
-    const QString to = QStringLiteral("%1.%2").arg(path).arg(i);
-    QFile::remove(to);
-    QFile::rename(from, to);
-  }
-  gLogFile = new QFile(path);
-  if (!gLogFile->open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) std::fprintf(stderr, "cannot open log %s\n", qPrintable(path));
+  // Keep the last runs, so a short test run never overwrites the log of a session that
+  // showed a problem.
+  gLogPath = path;
+  shiftLogs(path);
+  openLog();
   qInstallMessageHandler(handler);
 }
 

@@ -78,13 +78,29 @@ for id, label, uri, icon in [
     ("audio", "Sound", "ms-settings:sound", "sound"), ("display", "Displays", "ms-settings:display", "display"),
     ("power", "Power & Battery", "ms-settings:powersleep", "power"), ("keyboard", "Language & Keyboard", "ms-settings:regionlanguage", "keyboard"),
     ("mouse", "Mouse & Touchpad", "ms-settings:mousetouchpad", "mouse"), ("printers", "Printers", "ms-settings:printers", "printer"),
-    ("defaults", "Default Apps", "ms-settings:defaultapps", "apps"), ("startup", "Startup Apps", "ms-settings:startupapps", "apps"),
+    ("defaults", "Windows Default Apps", "ms-settings:defaultapps", "apps"), ("startup", "Startup Apps", "ms-settings:startupapps", "apps"),
     ("time", "Date & Time", "ms-settings:dateandtime", "clock"), ("notifications", "Notifications", "ms-settings:notifications", "bell"),
     ("accounts", "Accounts", "ms-settings:yourinfo", "user"), ("security", "Sign-in Options", "ms-settings:signinoptions", "key"),
     ("privacy", "Privacy", "ms-settings:privacy", "lock"), ("defender", "Windows Security", "windowsdefender:", "shield"),
     ("storage", "Storage", "ms-settings:storagesense", "disk"), ("devices", "Device Manager", "devmgmt.msc", "tools"),
     ("control-panel", "Control Panel", "control.exe", "tools")]:
     settings("setup." + id, label, uri, G[icon])
+# Omarchy's Setup > Defaults, for what Winakase launches: the browser of Super+Shift+B and
+# the editor of Super+Shift+N. Windows lets no program change its own default browser.
+row("setup.default", "Defaults", description="Browser and editor for Winakase's hotkeys")
+row("setup.default.browser", "Browser", title="Default Browser")
+for key, label, exe in [("chrome", "Chrome", "chrome"), ("edge", "Edge", "msedge"), ("firefox", "Firefox", "firefox"),
+                        ("brave", "Brave", "brave"), ("zen", "Zen", "zen"), ("chromium", "Chromium", "chromium")]:
+    row("setup.default.browser." + key, label, checked="winakase-default browser " + key,
+        action="omarchy-default-browser " + key, when="winakase-has " + exe)
+row("setup.default.editor", "Editor", title="Default Editor")
+for key, label, value, exe in [("plain", "Notepad", "plain", "notepad"), ("vscode", "VSCode", "code", "code"),
+                               ("cursor", "Cursor", "cursor", "cursor"), ("zed", "Zed", "zeditor", "zed"),
+                               ("sublime", "Sublime Text", "subl", "subl"), ("helix", "Helix", "helix", "hx"),
+                               ("vim", "Vim", "vim", "vim"), ("emacs", "Emacs", "emacs", "emacs"), ("neovim", "Neovim", "nvim", "nvim")]:
+    choice = {"zeditor": "zed", "subl": "sublime_text"}.get(value, value)
+    row("setup.default.editor." + key, label, checked="winakase-default editor " + value,
+        action="omarchy-default-editor " + choice, when="winakase-has " + exe)
 row("setup.config", "Winakase Config", G["folder"], action="winakase-open config", description="Shell settings, themes and plugins")
 
 # ---------------------------------------------------------------- install / remove

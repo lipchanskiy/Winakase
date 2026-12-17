@@ -36,6 +36,7 @@
 #include <QFont>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLocale>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -265,6 +266,32 @@ int main(int argc, char* argv[]) {
   qputenv("HOME", qs::posixPath(paths.home).toUtf8());
   qputenv("OMARCHY_PATH", qs::posixPath(paths.omarchy).toUtf8());
   qputenv("XDG_RUNTIME_DIR", qs::posixPath(paths.sandbox + QStringLiteral("/run")).toUtf8());
+  // LC_MEASUREMENT, as a Linux session sets it: Omarchy picks Celsius or Fahrenheit (and
+  // other units) by its country. Qt's locale name follows Windows' regional format alone,
+  // so "English (United States)" in Poland would read as Fahrenheit. Name a locale for
+  // the user's home country ("Country or region"), unless they changed the measurement
+  // system by hand: a choice of theirs wins.
+  if (!qEnvironmentVariableIsSet("LC_ALL") && !qEnvironmentVariableIsSet("LC_MEASUREMENT")) {
+    wchar_t measure[4] = {}, formatDefault[4] = {};
+    GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_IMEASURE, measure, 4);
+    GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_IMEASURE | LOCALE_NOUSEROVERRIDE, formatDefault, 4);
+    wchar_t geo[16] = {};
+    GetUserDefaultGeoName(geo, 16);
+    const QString home = QString::fromWCharArray(geo).toUpper();
+    const QString language = QLocale::system().name().section(QLatin1Char('_'), 0, 0);
+    // Countries Omarchy reads as imperial.
+    static const QStringList imperial{QStringLiteral("US"), QStringLiteral("LR"), QStringLiteral("MM")};
+    QString region = home.size() == 2 ? home : QLocale::system().name().section(QLatin1Char('_'), 1, 1);
+    const bool chosen = measure[0] && measure[0] != formatDefault[0];
+    if (chosen) {
+      const bool us = measure[0] == L'1';
+      if (us) region = QStringLiteral("US");
+      else if (imperial.contains(region)) region = QStringLiteral("GB");
+    }
+    const QString value = (language.isEmpty() ? QStringLiteral("en") : language) + QLatin1Char('_') + (region.isEmpty() ? QStringLiteral("US") : region);
+    qputenv("LC_MEASUREMENT", value.toUtf8());
+    qInfo("locale: measurement %s (home %s, %s)", qPrintable(value), qPrintable(home), chosen ? "units chosen in Windows" : "units by country");
+  }
   // No startup cover. On Omarchy it carries the boot splash over until the wallpaper is
   // up; Windows has no boot splash to continue, so it would only hide the desktop. Take
   // Omarchy's own "shell restarted within this session" path, which skips it: a session

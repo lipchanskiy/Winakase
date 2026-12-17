@@ -292,6 +292,13 @@ std::function<void()> Hyprland::parseDispatch(const QString& request) const {
     return [wm, name, follow] { wm->moveActiveToSpecial(name, follow); };
   }
   if (matches(R"re(^hl\.dsp\.focus\(\s*\{\s*workspace\s*=\s*"([^"]+)"\s*\}\s*\)$)re")) return focusSpec(m.captured(1));
+  // focuswindow address:0x...: the dock's click on a running app. Its workspace comes up.
+  if (matches(R"re(^hl\.dsp\.focus\(\s*\{\s*window\s*=\s*"address:0x([0-9a-fA-F]+)"\s*\}\s*\)$)re")) {
+    const auto hwnd = reinterpret_cast<HWND>(m.captured(1).toULongLong(nullptr, 16));
+    return [wm, hwnd] {
+      if (IsWindow(hwnd)) wm->focusWindow(hwnd);
+    };
+  }
   if (matches(R"re(^hl\.dsp\.window\.move\(\s*\{\s*workspace\s*=\s*"(\d+)"\s*(?:,\s*follow\s*=\s*(true|false))?\s*\}\s*\)$)re")) {
     const int id = m.captured(1).toInt();
     const bool follow = m.captured(2) != QLatin1String("false");

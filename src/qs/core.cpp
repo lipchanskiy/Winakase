@@ -19,6 +19,9 @@ QuickshellGlobal* gInstance = nullptr;
 
 ShellScreen::ShellScreen(QScreen* screen, QObject* parent): QObject(parent), mScreen(screen) {
   connect(screen, &QScreen::geometryChanged, this, &ShellScreen::geometryChanged);
+  connect(screen, &QScreen::geometryChanged, this, [this](const QRect& r) {
+    qInfo("screens: %s now %dx%d at %.2fx", qPrintable(name()), r.width(), r.height(), mScreen ? mScreen->devicePixelRatio() : 1.0);
+  });
   connect(screen, &QScreen::physicalDotsPerInchChanged, this, &ShellScreen::geometryChanged);
 }
 

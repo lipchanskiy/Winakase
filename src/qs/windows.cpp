@@ -205,6 +205,17 @@ void ProxyWindowBase::applyNow() {
     if (wasVisible) mWindow->setVisible(true);
   }
   if (QScreen* target = targetScreen(); target && mWindow->screen() != target) mWindow->setScreen(target);
+  // The same display can change size and scale in place (RDP connecting to a session
+  // that was on the local screen): the window follows it, not only a change of screen.
+  if (QScreen* target = targetScreen(); target != mWatchedScreen) {
+    if (mWatchedScreen) disconnect(mWatchedScreen, nullptr, this, nullptr);
+    mWatchedScreen = target;
+    if (target) {
+      connect(target, &QScreen::geometryChanged, this, &ProxyWindowBase::scheduleUpdate);
+      connect(target, &QScreen::availableGeometryChanged, this, &ProxyWindowBase::scheduleUpdate);
+      connect(target, &QScreen::logicalDotsPerInchChanged, this, &ProxyWindowBase::scheduleUpdate);
+    }
+  }
   updateGeometry();
   // Which screen each shell window is on, as it changes: screens coming and going
   // (RDP and the console) have left a window behind before.

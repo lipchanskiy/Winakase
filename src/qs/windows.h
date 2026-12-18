@@ -204,6 +204,7 @@ private:
   QColor mColor = Qt::white;
   QPointer<QObject> mScreen;
   QString mLoggedPlace; // what the log last said about where it is
+  QPointer<QScreen> mWatchedScreen; // its screen, whose size and scale it follows
   QPointer<Region> mMask;
   SurfaceFormat* mSurfaceFormat;
   bool mUpdatesEnabled = true;

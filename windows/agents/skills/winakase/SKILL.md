@@ -51,7 +51,7 @@ To add, move or remove a widget, edit that list. Read the file first, keep the u
 
 ## Hotkeys and Windows
 
-The hotkeys are Omarchy's, read from its binding files. Super + Space opens the menu; Learn › Keybindings in it lists every active binding. Super + L stays with Windows (it locks the screen). Winakase has no file of the user's own bindings yet.
+The hotkeys are Omarchy's, read from its binding files. Super + Space opens the menu; Learn › Keybindings in it lists every active binding. Super + L stays with Windows (it locks the screen). The user's own bindings go in `~/.config/hypr/bindings.lua` (`o.bind`, `o.rebind`, `hl.unbind`, as on Omarchy). It is read again on every save; a line that can't be read is named in a notification. The file is read, not run: variables, functions and loops don't work in it.
 
 Windows are tiled per workspace (ten per monitor). Hidden workspaces are cloaked, the way Windows virtual desktops hide windows, so their apps keep running.
 

@@ -51,6 +51,16 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
   before placing it.
 - Focus follows the mouse. The active window gets a themed border. Super + mouse moves and resizes windows.
 - Alt + Tab cycles the windows of the workspace.
+- **Pop out and minimize.** Super + O floats a window and keeps it on every workspace. Super + M puts it in
+  the dock.
+
+**Omarchy's tools, on Windows' own engines**
+- Screenshots of a part of the screen, a window or a monitor. Text from the screen through Windows' text
+  recognition. A color picker.
+- Screen recording to MP4 in Videos, silent or with the desktop's and the microphone's sound.
+- Clipboard history and emoji in Omarchy's panels. The history is a file in your profile; copies that
+  password managers mark as secret stay out of it.
+- Reminders, screen zoom, and dictation through Windows' voice typing.
 
 **Safe by design.** Hidden workspaces use Windows' own cloaking, the mechanism virtual desktops use, so
 apps keep running normally. Everything the shell changes is journaled and undone on any exit, a crash
@@ -90,6 +100,17 @@ Winakase reads Omarchy's own binding files, so the keys are Omarchy's. The every
 | Super + S / Super + Alt + S | Scratchpad / move window to it |
 | Super + Tab | Next workspace |
 | Alt + Tab | Next window |
+| Super + O / Super + M | Pop a window out / minimize it to the dock |
+| Super + C / X / V | Copy / cut / paste, in terminals too |
+| Super + Ctrl + V / Super + Ctrl + E | Clipboard history / emoji |
+| Print / Alt + Print | Screenshot / screen recording |
+| Super + Print / Super + Ctrl + Print | Color picker / text from the screen |
+| Super + Ctrl + R | Set a reminder |
+| Super + Ctrl + Z / Super + Ctrl + Alt + Z | Zoom in / reset |
+| Alt + Space | Dictation |
+
+**Your own keys** go in `~/.config/hypr/bindings.lua`, in Omarchy's format: `o.bind`, `o.rebind`,
+`hl.unbind`. Saving the file applies them. The menu's **Setup › Keybindings** opens it.
 
 The menu's **Learn › Keybindings** lists every active binding, and picking one runs it. Super + L stays with
 Windows: it locks the screen before any app can see it.

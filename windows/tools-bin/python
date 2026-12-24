@@ -1,0 +1,17 @@
+#!/bin/bash
+# Windows' Python under Linux's name. Windows' own python3.exe only opens the Store.
+python=
+while IFS= read -r found; do
+  [[ $found == */WindowsApps/* || $found == */stage/bin/* ]] || { python=$found; break; }
+done < <(type -Pa python3.exe python.exe 2>/dev/null)
+if [[ -z $python ]]; then
+  python=$(py.exe -3 -c 'import sys; print(sys.executable)' 2>/dev/null | tr -d '\r')
+  [[ -z $python ]] || python=$(cygpath -u "$python")
+fi
+if [[ -z $python ]]; then
+  echo "Python isn't installed. To install it: winget install --id Python.Python.3.13" >&2
+  exit 127
+fi
+export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
+# Python ends its lines with CR LF here; those who read them expect LF.
+exec "$python" "$@"

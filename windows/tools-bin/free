@@ -1,0 +1,12 @@
+#!/bin/bash
+# free [-b|-k|-m|-g] from Git's /proc/meminfo.
+div=1
+case " $* " in *" -b "*) div=0 ;; *" -m "*) div=1024 ;; *" -g "*) div=1048576 ;; esac
+awk -v d="$div" '
+  { v[$1] = d ? int($2 / d) : $2 * 1024 }
+  END {
+    a = ("MemAvailable:" in v) ? v["MemAvailable:"] : v["MemFree:"]
+    printf "%15s %11s %11s %11s %11s %11s\n", "total", "used", "free", "shared", "buff/cache", "available"
+    printf "Mem: %15d %11d %11d %11d %11d %11d\n", v["MemTotal:"], v["MemTotal:"] - a, v["MemFree:"], 0, a - v["MemFree:"], a
+    printf "Swap: %14d %11d %11d\n", v["SwapTotal:"], v["SwapTotal:"] - v["SwapFree:"], v["SwapFree:"]
+  }' /proc/meminfo

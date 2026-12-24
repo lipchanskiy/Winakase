@@ -1,0 +1,103 @@
+#!/bin/bash
+# What a plugin runs and what of it Windows lacks.
+#   winakase-plugin-check <id or folder> [--json]   0: everything is here; 3: something is missing
+#   winakase-plugin-check --enable <id>             before it is enabled: also asks
+export LC_ALL=C.UTF-8
+enable=0 json=0 what=
+for a; do
+  case $a in
+  --enable) enable=1 ;;
+  --json) json=1 ;;
+  -*) echo "Usage: winakase plugin check <id or folder> [--json]" >&2; exit 2 ;;
+  *) what=$a ;;
+  esac
+done
+[[ -n $what ]] || { echo "Usage: winakase plugin check <id or folder> [--json]" >&2; exit 2; }
+dir=$what
+[[ $what == */* || $what == *\\* ]] || dir=$HOME/.config/omarchy/plugins/$what
+if [[ ! -f $dir/manifest.json ]]; then
+  ((enable)) && exit 0 # one of Omarchy's own, or enable says it itself
+  echo "winakase plugin check: no plugin in $dir" >&2; exit 2
+fi
+bin=$(dirname "$(type -P winakase-plugin-check)")
+
+# Programs plugins are known to call. What Windows has instead is a word for whoever adapts it.
+declare -A linux=(
+  [systemctl]="Windows' services and Task Scheduler" [systemd-run]="Start-Process" [journalctl]="Get-WinEvent" [loginctl]="" [busctl]="" [gdbus]="" [dbus-send]="" [dbus-monitor]=""
+  [nmcli]="omarchy-network-status, omarchy-network-wifi" [iw]="omarchy-network-status" [ip]="omarchy-network-status" [ss]="Get-NetTCPConnection" [bluetoothctl]="omarchy-bluetooth"
+  [playerctl]="Quickshell.Services.Mpris" [pw-dump]="Quickshell.Services.Pipewire" [pw-cli]="" [pw-record]="" [amixer]="" [pamixer]="" [arecord]="" [cava]=""
+  [brightnessctl]="omarchy-brightness-display" [ddcutil]="omarchy-brightness-display" [upower]="Quickshell.Services.UPower"
+  [pacman]="winget" [yay]="winget" [paru]="winget" [checkupdates]="winget upgrade" [makepkg]="" [flatpak]="winget" [pkexec]="" [sensors]="" [lsblk]="Get-Volume" [lscpu]="Win32_Processor" [lspci]="" [lsusb]="" [udevadm]="" [rfkill]=""
+  [grim]="omarchy-capture-screenshot" [slurp]="omarchy-capture-screenshot" [satty]="" [wtype]="winakase-type" [ydotool]="" [xdotool]="" [hyprpicker]="omarchy-capture-color" [wf-recorder]="omarchy-capture-screenrecording" [gpu-screen-recorder]="omarchy-capture-screenrecording"
+  [zenity]="omarchy-menu-select" [walker]="omarchy-menu-select" [fuzzel]="omarchy-menu-select" [rofi]="omarchy-menu-select" [mpvpaper]="" [swww]="" [cliphist]="" [fwupdmgr]="" [localectl]="" [setpriv]="" [xkbcli]="hyprctl devices" [vmstat]="" [iostat]="" [findmnt]="Get-Volume"
+)
+installable="python3 python node npm bun deno git gh docker podman ffmpeg ffprobe mpv yt-dlp tailscale ollama claude codex sqlite3 magick rsync tmux nvidia-smi perl ruby go cargo wget socat inotifywait"
+plain="curl jq bash sh xdg-open notify-send wl-copy wl-paste hyprctl gio uwsm-app setsid pgrep pkill ping secret-tool pw-play paplay aplay free uptime ssh pactl wpctl powerprofilesctl qs quickshell flock"
+
+files() { find -L "$dir" \( -name .git -o -name node_modules -o -name test -o -name tests -o -name docs -o -name packaging -o -name .github \) -prune -o -type f ! -name 'install*' ! -name 'uninstall*' ! -name 'setup*' ! -name 'release*' ! -name PKGBUILD ! -name Makefile \( "$@" \) -size -600k -print0 2>/dev/null; }
+# In QML and JavaScript a program stands in a string; in a script, where a command does.
+strings=$(files -name '*.qml' -o -name '*.js' -o -name '*.mjs' | xargs -0 -r sed -E 's#^[[:space:]]*//.*##' | grep -oP '"(?:[^"\\\n]|\\.)*"|'"'"'(?:[^'"'"'\\\n]|\\.)*'"'"'|`[^`]*`')
+scripts=$(files -name '*.sh' -o -name '*.bash' -o -name '*.py' -o ! -name '*.*' | xargs -0 -r grep -lIP '^#!|^import |^from ' 2>/dev/null | tr '\n' '\0' | xargs -0 -r sed -E 's/^[[:space:]]*#.*//')
+names=$(printf '%s|' "${!linux[@]}" $installable $plain); names=${names%|}
+found=$({
+  grep -oP "(?:^[\"'\`]|[|;&(]\s*|\bexec\s+|-- ?)(?:/usr/bin/)?\K(?:$names)(?=[\s\"'\`;)|]|\$)" <<<"$strings"
+  grep -oP "(?:^\s*|[|;&(\`]\s*|\b(?:then|do|else|exec|if|!)\s+|[\[(]\s*[\"'])(?:/usr/bin/)?\K(?:$names)(?=[\s\"',;)|]|\$)" <<<"$scripts"
+  [[ -z $(files -name '*.py' | tr -d '\0') ]] || echo python3
+} | sort -u)
+ours=$(grep -ohP '\bomarchy-[a-z][a-z-]*[a-z]\b(?![/.])' <<<"$strings"$'\n'"$scripts" | sort -u)
+paths=$(grep -ohP '/(?:sys/class|sys/bus|sys/devices|run/user|etc)/[\w/-]+|/proc/(?!stat|meminfo|uptime|net/dev|cpuinfo|self)[\w/]+' <<<"$strings"$'\n'"$scripts" | grep -v '^/sys/class/power_supply' | sort -u | head -5)
+imports=$(files -name '*.qml' | xargs -0 -r grep -hoP '^\s*import\s+\K[A-Z][\w.]+' | sort -u)
+
+missing=() install=()
+for p in $found; do
+  if [[ -n ${linux[$p]+x} ]]; then
+    type -P "$p" >/dev/null && [[ $p != systemctl ]] && continue
+    missing+=("$p${linux[$p]:+ (here: ${linux[$p]})}")
+  elif [[ " $installable " == *" $p "* ]]; then
+    if [[ $p == python || $p == python3 ]]; then python3 -c '' 2>/dev/null || install+=("$p"); else type -P "$p" >/dev/null || install+=("$p"); fi
+  fi
+done
+for c in $ours; do
+  [[ -f $OMARCHY_PATH/bin/$c || -f $bin/$c ]] || continue # a name of its own, not a command
+  tail -n 1 "$bin/$c" 2>/dev/null | grep -qx 'exit 127' && missing+=("$c")
+done
+for i in $imports; do
+  case $i in
+  Quickshell | Quickshell.Io | Quickshell.Wayland | Quickshell.Hyprland | Quickshell.Widgets | Quickshell.Bluetooth | Quickshell.Networking | Quickshell.Services.*) ;;
+  QtQuick* | QtQml* | QtCore | QtNetwork | Qt.labs.folderlistmodel | Qt.labs.platform) ;;
+  *) missing+=("the QML module $i") ;;
+  esac
+done
+for p in $paths; do missing+=("the file $p"); done
+runs=$(printf '%s ' $found $ours)
+
+if ((json)); then
+  arr() { (($#)) && printf '%s\n' "$@" | jq -Rn '[inputs]' || echo '[]'; }
+  jq -n --argjson runs "$(arr $runs)" --argjson missing "$(arr "${missing[@]}")" --argjson install "$(arr "${install[@]}")" '{runs: $runs, missing: $missing, install: $install}'
+else
+  [[ -n ${runs// /} ]] && echo "Runs: ${runs% }" || echo "Runs no programs."
+  ((${#install[@]})) && echo "To install first: ${install[*]}"
+  if ((${#missing[@]})); then
+    echo "Not on Windows:"
+    printf '  %s\n' "${missing[@]}"
+  else echo "Nothing it uses is missing on Windows."; fi
+fi
+if ((!enable)); then
+  ((${#missing[@]} + ${#install[@]})) && exit 3
+  exit 0
+fi
+
+# Before it is enabled. Without a terminal to ask in, the shell asks when it first wants to run something.
+[[ -t 0 && -t 1 ]] || exit 0
+if ((${#missing[@]})); then
+  echo
+  case $(gum choose --header "Some of $what may not work here." "Have the default agent adapt it" "Enable it as it is" "Don't enable it") in
+  Have*) omarchy-plugin-adapt "$what" || exit 1 ;;
+  Enable*) ;;
+  *) exit 1 ;;
+  esac
+fi
+if [[ -n ${runs// /} ]] && ! grep -qxF "$what" "$HOME/.config/winakase/plugins-allowed" 2>/dev/null; then
+  gum confirm "Let $what run programs? It then can do whatever you can." && "$WINAKASE_CLI" --in-shell winakase-plugin-allow "$what" --quiet
+fi
+exit 0

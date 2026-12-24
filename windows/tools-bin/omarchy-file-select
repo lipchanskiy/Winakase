@@ -1,0 +1,5 @@
+#!/bin/bash
+# omarchy-file-select [--title <title>] [--multiple] [--directory] [--extensions <png,jpg>]
+# Prints what was picked, a path a line; 1 when nothing was.
+picked=$("$WINAKASE_PWSH" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "$WINAKASE_SCRIPTS/winakase-file-select.ps1" "$@") || exit
+while IFS= read -r file; do cygpath -u "${file%$'\r'}"; done <<<"$picked"

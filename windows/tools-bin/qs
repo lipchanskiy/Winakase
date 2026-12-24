@@ -1,0 +1,13 @@
+#!/bin/bash
+# Quickshell's own command line: Winakase is the only configuration, so `ipc call` goes to it.
+while (($#)); do
+  case $1 in
+  ipc) shift; break ;;
+  -c | -p | --config | --path | -i | --pid) shift 2 ;;
+  *) echo "${0##*/}: only 'ipc call' works on Windows" >&2; exit 1 ;;
+  esac
+done
+while [[ ${1-} == -* ]]; do case $1 in -c | -p | -i | --pid) shift 2 ;; *) shift ;; esac; done
+[[ ${1-} == call ]] || { echo "${0##*/}: only 'ipc call' works on Windows" >&2; exit 1; }
+shift
+exec omarchy-shell "$@"

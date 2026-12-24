@@ -1,0 +1,22 @@
+#!/bin/bash
+# pactl, as far as scripts use it, on Windows' sound devices.
+audio() { "$WINAKASE_CLI" --in-shell winakase-audio "$@"; }
+case ${1-} in
+get-default-sink) audio name sink ;;
+get-default-source) audio name source ;;
+set-default-sink | set-default-source) audio set-default "$2" ;;
+set-sink-volume | set-source-volume) audio set-volume "$2" "$3" ;;
+set-sink-mute | set-source-mute) audio set-mute "$2" "$3" ;;
+get-sink-volume | get-source-volume)
+  read -r percent _ < <(audio volume "$2") && [[ -n $percent ]] || exit 1
+  echo "Volume: front-left: $((percent * 65536 / 100)) / $percent% / 0.00 dB,   front-right: $((percent * 65536 / 100)) / $percent% / 0.00 dB" ;;
+get-sink-mute | get-source-mute)
+  read -r _ muted < <(audio volume "$2") && [[ -n $muted ]] || exit 1
+  ((muted)) && echo "Mute: yes" || echo "Mute: no" ;;
+list)
+  shift; args=()
+  for a; do [[ $a == short ]] || args+=("$a"); done
+  [[ " $* " == *" short "* && ${args[0]-} == @(sinks|sources) ]] || { echo "pactl: only 'list short sinks' and 'list short sources' work on Windows" >&2; exit 1; }
+  audio list "${args[0]}" | awk -F'\t' '{ print $1 "\t" $2 "\tWindows\ts16le 2ch 48000Hz\tIDLE" }' ;;
+*) echo "pactl: ${1-} is not supported on Windows" >&2; exit 1 ;;
+esac

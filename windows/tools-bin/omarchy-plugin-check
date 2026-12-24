@@ -1,0 +1,5 @@
+#!/bin/bash
+# omarchy:summary=Say what a shell plugin needs that Windows doesn't have
+# omarchy:group=plugin
+# omarchy:args=<id or folder> [--json]
+exec winakase-plugin-check "$@"

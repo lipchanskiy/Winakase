@@ -1,57 +1,52 @@
 #!/bin/bash
-# flock for Windows, with the locks of Git's own runtime: they hold between everything that
-# runs in it (these scripts, its perl), not against Windows programs or Windows' Python.
-#   flock [-x|-s] [-n | -w <seconds>] <descriptor>
-#   flock [-x|-s] [-n | -w <seconds>] <file|folder> <program> [arguments...]
-#   flock -u <descriptor>
-# Ends with 1 when -n or -w didn't get the lock.
+# flock [-n] [-x|-s] [-w seconds] [-u] <descriptor> | <file> <command...> | <file> -c <command>
 mode=x wait=-1
-die() { echo "flock: $1" >&2; exit 64; }
 while [[ ${1-} == -* ]]; do
   case $1 in
+  -n | --nb | --nonblock) wait=0 ;;
   -x | -e | --exclusive) mode=x ;;
   -s | --shared) mode=s ;;
   -u | --unlock) mode=u ;;
-  -n | --nb | --nonblock) wait=0 ;;
-  -w | --wait | --timeout)
-    [[ ${2-} =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "$1 needs a number of seconds"
-    wait=$2
-    shift
-    ;;
-  -h | --help) sed -n '2,/^mode/{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
-  *) die "$1 is not supported on Windows" ;;
+  -w | --timeout) wait=$2; shift ;;
+  -w*) wait=${1#-w} ;;
+  -xn | -nx | -en | -ne) mode=x wait=0 ;;
+  -sn | -ns) mode=s wait=0 ;;
+  *) echo "flock: $1 is not supported on Windows" >&2; exit 64 ;;
   esac
   shift
 done
-(($#)) || die "usage: flock [-x|-s|-u] [-n | -w <seconds>] <descriptor> | <file> <program> [arguments...]"
-(($# > 1)) || [[ $1 =~ ^[0-9]+$ ]] || die "a file needs a program to run: $1"
-[[ ${2-} != -* ]] || die "$2 is not supported on Windows"
-exec perl -MFcntl=:DEFAULT,:flock -MTime::HiRes=time,sleep -e '
-  my ($mode, $wait, $what, @command) = @ARGV;
-  $^F = 255; # the program holds the lock too, as on Linux
-  my $file;
-  if (@command) {
-    sysopen($file, $what, O_RDONLY | O_CREAT, 0666) or sysopen($file, $what, O_RDONLY) or do { print STDERR "flock: $what: $!\n"; exit 66 };
-  } else {
-    open($file, "<&=", $what) or do { print STDERR "flock: $what: $!\n"; exit 65 };
-  }
-  my $kind = $mode eq "u" ? LOCK_UN : $mode eq "s" ? LOCK_SH : LOCK_EX;
-  my $end = time + $wait;
-  until (flock $file, $wait < 0 ? $kind : $kind | LOCK_NB) {
-    next if $!{EINTR};
-    if (!$!{EWOULDBLOCK} && !$!{EAGAIN}) { print STDERR "flock: $what: $!\n"; exit 65 }
-    exit 1 if time >= $end;
-    sleep 0.05;
-  }
-  exit 0 unless @command;
-  my $child = fork // die "flock: fork: $!\n";
-  if (!$child) {
-    { no warnings; exec { $command[0] } @command; }
-    print STDERR "flock: $command[0]: $!\n";
-    require POSIX;
-    POSIX::_exit(69);
-  }
-  $SIG{$_} = sub { kill $_[0], $child } for qw(TERM HUP INT);
-  1 while waitpid($child, 0) == -1 && $!{EINTR};
-  exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
-' "$mode" "$wait" "$@"
+[[ -n ${1-} ]] || { echo "usage: flock [-n] <descriptor> | <file> <command...>" >&2; exit 64; }
+# A lock taken in a child ends with it under Git's bash, so who holds one is written down: the
+# process and its descriptor, which count while the descriptor is still open on the file.
+locks=${TMPDIR:-/tmp}/winakase-flock
+lock() { # <pid> <descriptor>
+  local file key held pid fd end=$((${EPOCHREALTIME/./} + $(awk -v w="$wait" 'BEGIN { printf "%d", w * 1000000 }')))
+  file=$(readlink "/proc/$1/fd/$2") && [[ -n $file ]] || { echo "flock: $2: Bad file descriptor" >&2; exit 65; }
+  key=$locks/$(cksum <<<"$file" | tr ' ' -)
+  mkdir -p "$locks"
+  if [[ $mode == u ]]; then
+    [[ $(cat "$key" 2>/dev/null) != "$1 $2" ]] || rm -f "$key"
+    return 0
+  fi
+  while :; do
+    # Written whole under a name of its own, then linked: only one can.
+    echo "$1 $2" >"$key.$$"
+    if ln "$key.$$" "$key" 2>/dev/null; then rm -f "$key.$$"; return 0; fi
+    held=$(cat "$key" 2>/dev/null); read -r pid fd <<<"$held"
+    [[ $held == "$1 $2" ]] && { rm -f "$key.$$"; return 0; }
+    if [[ -n $pid && $(readlink "/proc/$pid/fd/$fd" 2>/dev/null) != "$file" ]]; then
+      mv "$key" "$key.old.$$" 2>/dev/null && rm -f "$key.old.$$"
+      continue
+    fi
+    if [[ $wait != -* ]] && ((${EPOCHREALTIME/./} >= end)); then rm -f "$key.$$"; return 1; fi
+    sleep 0.05
+  done
+}
+if [[ $1 =~ ^[0-9]+$ && $# == 1 ]]; then lock "$PPID" "$1"; exit; fi
+file=$1; shift
+exec {fd}>>"$file" || exit 66
+lock $$ "$fd" || exit 1
+if [[ ${1-} == -c ]]; then bash -c "$2"; else "$@"; fi
+rc=$?
+mode=u; lock $$ "$fd"
+exit $rc

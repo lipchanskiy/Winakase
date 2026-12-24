@@ -1,0 +1,3 @@
+#!/bin/bash
+# Windows lists only the devices that are there.
+"$WINAKASE_CLI" --in-shell winakase-audio list "${1:-sinks}" | awk -F'\t' '{ print $2 "\t1" }'

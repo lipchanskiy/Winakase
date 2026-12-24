@@ -1,0 +1,3 @@
+#!/bin/bash
+[[ ${1-} == open ]] || { echo "gio: only open works on Windows" >&2; exit 1; }
+exec xdg-open "$2"

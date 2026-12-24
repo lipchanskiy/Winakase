@@ -2,7 +2,9 @@
 
 #include <windows.h>
 
+#include "apps.h"
 #include "commands.h"
+#include "plugins.h"
 #include "log.h"
 
 #include <QClipboard>
@@ -99,16 +101,21 @@ void QuickshellGlobal::execDetached(const QVariant& context) {
   } else {
     command = context.toMap().value(QStringLiteral("command")).toStringList();
   }
-  if (needsConsent(command) && calledByUserPlugin(this)) {
+  const auto verdict = plugins::judge(this, command);
+  if (verdict == plugins::Verdict::Stopped) {
     qInfo("a plugin's command was not run: %s", qPrintable(command.join(QLatin1Char(' ')).left(200)));
     return;
   }
-  launchDetached(command);
+  launchDetached(command, verdict == plugins::Verdict::Any);
 }
 
 QString QuickshellGlobal::iconPath(const QString& icon, const QVariant& fallbackOrCheck) const {
-  Q_UNUSED(icon);
-  // No freedesktop icon theme on Windows yet. Quickshell returns "" when `check` is true.
+  // Windows has no icon theme: a picture is itself, and an app's name its own icon.
+  // Quickshell returns "" when `check` is true.
+  if (icon.startsWith(QLatin1String("image://")) || icon.startsWith(QLatin1String("file:"))) return icon;
+  if (icon.startsWith(QLatin1Char('/'))) return QStringLiteral("file://") + icon;
+  if (auto* apps = DesktopEntries::instance())
+    if (auto* entry = qobject_cast<DesktopEntry*>(apps->heuristicLookup(icon))) return entry->icon;
   if (fallbackOrCheck.typeId() == QMetaType::QString) return fallbackOrCheck.toString();
   return {};
 }

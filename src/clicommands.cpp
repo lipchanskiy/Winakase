@@ -73,7 +73,7 @@ QByteArray quoted(const QString& text) {
 
 QByteArray stampOf(const QStringList& sources) {
   QCryptographicHash hash(QCryptographicHash::Sha1);
-  hash.addData(QByteArray("8 ") + paths().version.toUtf8()); // the format of what is written below
+  hash.addData(QByteArray("9 ") + paths().version.toUtf8()); // the format of what is written below
   for (const QString& source : sources) {
     const QFileInfo info(source);
     const QFileInfoList files = info.isDir() ? QDir(source).entryInfoList(QDir::Files, QDir::Name) : QFileInfoList{info};
@@ -143,6 +143,8 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
   // What the shell may run: these of the tools, and the scripts of Omarchy's below.
   QByteArray runs = "wl-copy\nwl-paste\nxdg-open\ntimedatectl\n";
   QSet<QByteArray> groups; // with something to show in the help
+  for (const QString& tool : QDir(tools).entryList({QStringLiteral("omarchy-*"), QStringLiteral("winakase-*")}, QDir::Files))
+    if (!names.contains(tool)) runs += tool.toUtf8() + '\n'; // Winakase's own additions
   for (const QString& name : names) {
     const QByteArray original = readText(bin + QLatin1Char('/') + name);
     const QString script = scripts + QLatin1Char('/') + name + QStringLiteral(".ps1");
@@ -185,6 +187,18 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
       // Git for Windows ends the lines of what it fetches with CR LF, which bash takes for a
       // part of them. The clone keeps the setting.
       text.replace("git clone --", "git clone -c core.autocrlf=false --");
+      // Git's /proc/meminfo has only this one, and means by it what is available.
+      if (name == QLatin1String("omarchy-system-stats")) text.replace("MemAvailable:", "MemFree:");
+      // The menu has no terminal to ask in, which a plugin that lacks something needs.
+      if (name == QLatin1String("omarchy-menu-plugin"))
+        text.replace("\"omarchy-plugin-$1\" \"$id\"", "[[ $1 != enable ]] || winakase-plugin-check \"$id\" >/dev/null 2>&1\n"
+                                                     "  if (($? == 3)); then omarchy-launch-floating-terminal-with-presentation \"omarchy-plugin-enable $(printf '%q' \"$id\")\"\n"
+                                                     "  else \"omarchy-plugin-$1\" \"$id\"; fi");
+      // What the plugin needs, and whether it may run programs, before it runs.
+      if (name == QLatin1String("omarchy-plugin-enable"))
+        text.replace("result=$(omarchy-shell shell enablePlugin", "winakase-plugin-check --enable \"$id\" || exit 1\nresult=$(omarchy-shell shell enablePlugin");
+      if (name == QLatin1String("omarchy-plugin-remove"))
+        text.replace("omarchy-shell shell rescanPlugins", "\"$WINAKASE_CLI\" --in-shell winakase-plugin-allow \"$id\" --revoke --quiet >/dev/null || true\nomarchy-shell shell rescanPlugins");
       runs += name.toUtf8() + '\n';
     } else if (own) {
       text += header(original, false) + "exec \"$WINAKASE_CLI\" --own " + name.toUtf8() + " \"$@\"\n";

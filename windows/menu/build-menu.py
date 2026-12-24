@@ -145,6 +145,13 @@ for key, label, value, exe in [("plain", "Notepad", "plain", "notepad"), ("vscod
         action="omarchy-default-editor " + choice, when="winakase-has " + exe)
 row("setup.keybindings", "Keybindings", G["keyboard"], action=omarchy["setup.keyboard.keybindings"]["action"], description="Your own hotkeys")
 row("setup.config", "Winakase Config", G["folder"], action="winakase-open config", description="Shell settings, themes and plugins")
+plugins = {k: v for k, v in omarchy.items() if k.startswith("setup.plugin")}
+row("setup.plugin", "Plugins", plugins["setup.plugin"]["icon"], aliases=["plugin", "plugins"])
+row("setup.plugin.browse", "Browse Plugins", G["globe"], action="omarchy-launch-browser https://omarchyplugins.com", description="Omarchy's plugins, made by its users")
+for name in ("add", "enable", "disable", "clone", "remove"):
+    p = plugins["setup.plugin." + name]
+    row("setup.plugin." + name, p["label"], p["icon"], action=p["action"], **({"when": p["when"]} if "when" in p else {}))
+row("setup.plugin.update", "Update Plugins", plugins["setup.plugin.add"]["icon"], action="omarchy-launch-floating-terminal-with-presentation 'omarchy-plugin-update'", when=plugins["setup.plugin.remove"]["when"])
 
 # ---------------------------------------------------------------- install / remove
 # (label, winget id, Apps & features name pattern, scoop, choco)

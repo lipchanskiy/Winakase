@@ -1015,7 +1015,7 @@ int run(const Strings& command, const std::wstring& data) {
   if (name == "omarchy-network-speedtest") return speedTest(args);
   if (name == "omarchy-disk-speedtest") return diskTest(args);
   if (name == "omarchy-dns") return dns(args);
-  return 2;
+  return linuxTool(name, args);
 }
 
 } // namespace winakase::own

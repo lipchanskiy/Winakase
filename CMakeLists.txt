@@ -37,6 +37,7 @@ add_executable(winakase-shell
   src/wm/zoom.cpp src/wm/zoom.h
   src/qs/apps.cpp src/qs/apps.h
   src/qs/audio.cpp src/qs/audio.h src/qs/media.cpp src/qs/media.h src/qs/power.cpp src/qs/power.h src/qs/display.cpp src/qs/display.h src/qs/bluetooth.cpp src/qs/bluetooth.h
+  src/qs/plugins.cpp src/qs/plugins.h
   src/qs/networking.cpp src/qs/networking.h
   src/qs/notifications.cpp src/qs/notifications.h
   src/qs/wintoasts.cpp src/qs/wintoasts.h
@@ -61,10 +62,10 @@ endif()
 
 # The command line, `winakase`: a console program beside the shell, without Qt and with
 # the runtime in it, as it starts for every command.
-add_executable(winakase src/cli/main.cpp src/cli/own.h src/cli/network.cpp src/cli/qr.cpp src/cli/speedtest.cpp src/own_commands.h src/bridge_protocol.h src/git_bash.h)
+add_executable(winakase src/cli/main.cpp src/cli/own.h src/cli/network.cpp src/cli/qr.cpp src/cli/speedtest.cpp src/cli/tools.cpp src/own_commands.h src/bridge_protocol.h src/git_bash.h)
 target_compile_definitions(winakase PRIVATE WINAKASE_VERSION="${WINAKASE_VERSION}" WINAKASE_SOURCE_DIR="${CMAKE_SOURCE_DIR}" NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 set_target_properties(winakase PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-target_link_libraries(winakase PRIVATE advapi32 shell32 ws2_32 iphlpapi wlanapi winhttp bcrypt)
+target_link_libraries(winakase PRIVATE advapi32 shell32 ws2_32 iphlpapi wlanapi winhttp bcrypt winmm)
 
 target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 shlwapi d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp advapi32 magnification
   mfplat mfreadwrite mf mfuuid strmiids dxgi winmm windowscodecs setupapi powrprof dxva2 wbemuuid oleaut32 bthprops cfgmgr32 ksuser)

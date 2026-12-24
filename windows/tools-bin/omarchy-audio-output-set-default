@@ -1,0 +1,3 @@
+#!/bin/bash
+[[ -n ${2-} ]] || { echo "Usage: omarchy-audio-output-set-default <node-id> <sink-name>" >&2; exit 1; }
+exec "$WINAKASE_CLI" --in-shell winakase-audio set-default "$2"

@@ -74,6 +74,11 @@ omarchy-plugin-enable                  as-is
 omarchy-plugin-disable                 as-is
 omarchy-plugin-update                  as-is
 omarchy-plugin-remove                  as-is
+omarchy-plugin-clone                   as-is
+omarchy-menu-plugin                    as-is
+omarchy-hyprland-session-locked        no
+omarchy-system-stats                   as-is
+omarchy-default-dictation              as-is
 omarchy-shell-config                   as-is
 omarchy-menu-emoji                     as-is
 omarchy-agent-prompt                   as-is

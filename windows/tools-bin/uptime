@@ -1,0 +1,9 @@
+#!/bin/bash
+read -r up _ </proc/uptime; up=${up%.*}
+case ${1-} in
+-s | --since) date -d "@$(($(date +%s) - up))" '+%Y-%m-%d %H:%M:%S' ;;
+*) d=$((up / 86400)) h=$((up % 86400 / 3600)) m=$((up % 3600 / 60)) out=
+   ((d)) && out+="$d day$( ((d == 1)) || echo s), "
+   ((h)) && out+="$h hour$( ((h == 1)) || echo s), "
+   echo "up $out$m minute$( ((m == 1)) || echo s)" ;;
+esac

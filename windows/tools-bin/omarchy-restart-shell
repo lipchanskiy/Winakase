@@ -1,0 +1,4 @@
+#!/bin/bash
+# A plugin or a setting changed: the shell reads its plugins again. The program itself keeps
+# running, and with it the windows on hidden workspaces.
+exec omarchy-shell shell reloadPlugins

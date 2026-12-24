@@ -5,8 +5,15 @@
 #include <windows.h>
 
 #include "commands.h"
+#include "plugins.h"
 #include "log.h"
 
+#include <QJSValue>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMetaMethod>
+#include <QQmlProperty>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -167,6 +174,23 @@ void Process::exec(const QVariant& context) {
   setRunning(true);
 }
 
+// Files as the shell names them, /C:/Users/me, whatever the program called them.
+QByteArray Process::mapped(const QByteArray& bytes) const {
+  static const QRegularExpression drivePath(QStringLiteral("(^|[\\s:=\"'])([A-Za-z]:/)"), QRegularExpression::MultilineOption);
+  QString out = QString::fromUtf8(bytes).replace(drivePath, QStringLiteral("\\1/\\2"));
+  if (mBashPaths) {
+    // Git's bash says /c/Users where the shell says /C:/Users.
+    static const QRegularExpression bashPath(QStringLiteral("(^|[\\s:=\"'])/([a-z])/"), QRegularExpression::MultilineOption);
+    for (qsizetype at = 0;;) {
+      const auto m = bashPath.match(out, at);
+      if (!m.hasMatch()) break;
+      out.replace(m.capturedStart(2), 1, m.captured(2).toUpper() + QLatin1Char(':'));
+      at = m.capturedEnd(2) + 1;
+    }
+  }
+  return out.toUtf8();
+}
+
 void Process::start() {
   if (mStdout) mStdout->reset();
   if (mStderr) mStderr->reset();
@@ -184,8 +208,9 @@ void Process::start() {
     return;
   }
 
+  const auto verdict = plugins::judge(this, mCommand);
   BuiltinResult builtin;
-  if (runBuiltin(mCommand, builtin)) {
+  if (verdict != plugins::Verdict::Stopped && runBuiltin(mCommand, builtin)) {
     recordCommand(QStringLiteral("builtin"), mCommand);
     QTimer::singleShot(0, this, [this, builtin] {
       if (!mRunning) return;
@@ -199,7 +224,8 @@ void Process::start() {
 
   QString program;
   QStringList args;
-  const bool allowed = resolveAllowed(mCommand, program, args) && !(needsConsent(mCommand) && calledByUserPlugin(this));
+  const bool allowed = verdict != plugins::Verdict::Stopped &&
+                       (resolveAllowed(mCommand, program, args) || (verdict == plugins::Verdict::Any && resolveAny(mCommand, program, args)));
   if (isEventWatcher(mCommand) || !allowed) {
     recordCommand(QStringLiteral("dry-run"), mCommand);
     if (isEventWatcher(mCommand)) {
@@ -210,7 +236,7 @@ void Process::start() {
       });
       // The clipboard's is real. A plugin of the user's has no business there unasked.
       const qsizetype type = mCommand.indexOf(QStringLiteral("--type"));
-      if (mCommand.contains(QStringLiteral("wl-paste")) && type >= 0 && !mClipboard && !calledByUserPlugin(this)) {
+      if (mCommand.contains(QStringLiteral("wl-paste")) && type >= 0 && !mClipboard && (verdict == plugins::Verdict::Any || plugins::caller(this).isEmpty())) {
         mClipboard = true;
         clipboard::watch(this, mCommand.value(type + 1), [this](const QByteArray& line) {
           if (mIdleWatcher && mStdout) mStdout->parseBytes(line + '\n', false);
@@ -251,6 +277,12 @@ void Process::start() {
   });
   connect(mProcess, &QProcess::readyReadStandardOutput, this, [this] {
     mStdoutBuffer += mProcess->readAllStandardOutput();
+    // A program that keeps talking is heard line by line.
+    const qsizetype end = std::max(mStdoutBuffer.lastIndexOf('\n'), mStdoutBuffer.lastIndexOf('\0')) + 1;
+    if (!end) return;
+    const QByteArray lines = mapped(mStdoutBuffer.left(end));
+    mStdoutBuffer.remove(0, end);
+    if (mStdout) mStdout->parseBytes(lines, false);
   });
   connect(mProcess, &QProcess::readyReadStandardError, this, [this] {
     const QByteArray bytes = mProcess->readAllStandardError();
@@ -258,22 +290,11 @@ void Process::start() {
   });
   connect(mProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
     mStdoutBuffer += mProcess->readAllStandardOutput();
-    static const QRegularExpression drivePath(QStringLiteral("(^|[\\s:=\"'])([A-Za-z]:/)"), QRegularExpression::MultilineOption);
-    QString out = QString::fromUtf8(mStdoutBuffer).replace(drivePath, QStringLiteral("\\1/\\2"));
-    if (mBashPaths) {
-      // Git's bash says /c/Users where the shell says /C:/Users.
-      static const QRegularExpression bashPath(QStringLiteral("(^|[\\s:=\"'])/([a-z])/"), QRegularExpression::MultilineOption);
-      for (qsizetype at = 0;;) {
-        const auto m = bashPath.match(out, at);
-        if (!m.hasMatch()) break;
-        out.replace(m.capturedStart(2), 1, m.captured(2).toUpper() + QLatin1Char(':'));
-        at = m.capturedEnd(2) + 1;
-      }
-    }
+    const QByteArray out = mapped(mStdoutBuffer);
     mStdoutBuffer.clear();
     if (qEnvironmentVariableIsSet("WINAKASE_DEBUG_PROCESS"))
       qInfo("debug process: %s exit %d, %d bytes out", qPrintable(mCommand.value(0)), code, int(out.size()));
-    if (mStdout) mStdout->parseBytes(out.toUtf8(), true);
+    if (mStdout) mStdout->parseBytes(out, true);
     if (mStderr) mStderr->parseBytes(mProcess->readAllStandardError(), true);
     mProcess->deleteLater();
     mProcess = nullptr;
@@ -298,11 +319,12 @@ void Process::finish(int exitCode, int exitStatus) {
 }
 
 void Process::startDetached() {
-  if (needsConsent(mCommand) && calledByUserPlugin(this)) {
+  const auto verdict = plugins::judge(this, mCommand);
+  if (verdict == plugins::Verdict::Stopped) {
     recordCommand(QStringLiteral("dry-run"), mCommand);
     return;
   }
-  launchDetached(mCommand);
+  launchDetached(mCommand, verdict == plugins::Verdict::Any);
 }
 
 void Process::signal(qint32 signal) {
@@ -347,8 +369,13 @@ void FileView::setWatchChanges(bool watch) {
 
 void FileView::load(bool notify) {
   QFile file(nativePath(mPath));
-  // Linux-only paths (/proc, /run, /sys, ...) resolve to nothing on Windows and simply fail.
-  const bool ok = !mPath.isEmpty() && file.open(QIODevice::ReadOnly);
+  // Other Linux paths (/run, /etc, ...) resolve to nothing on Windows and simply fail.
+  QByteArray linux;
+  if (mPath.startsWith(QLatin1String("/proc/")) || mPath.startsWith(QLatin1String("/sys/"))) {
+    linux = plugins::linuxFile(mPath);
+    mLoadRetries = 5; // nothing to wait for
+  }
+  const bool ok = !linux.isNull() || (!mPath.isEmpty() && file.open(QIODevice::ReadOnly));
   if (!ok && notify && !mPath.isEmpty() && mLoadRetries < 5) {
     // Windows replaces a file in steps another reader can land between: briefly absent,
     // or open in the writer with no sharing. Quickshell on Linux never sees either (rename
@@ -360,7 +387,7 @@ void FileView::load(bool notify) {
   }
   mLoadRetries = 0;
   if (ok) {
-    mData = file.readAll();
+    mData = linux.isNull() ? file.readAll() : linux;
     mLoaded = true;
   } else {
     mData.clear();
@@ -371,6 +398,7 @@ void FileView::load(bool notify) {
   auto emitResult = [this, ok] {
     emit loadedChanged();
     if (ok) {
+      readAdapter();
       emit textChanged();
       emit dataChanged();
       emit loaded();
@@ -401,7 +429,7 @@ void FileView::setText(const QString& text) { setData(text.toUtf8()); }
 
 void FileView::setData(const QByteArray& data) {
   if (mBlockWrites) return;
-  if (!writeAllowed()) {
+  if (!writeAllowed() || !plugins::mayWrite(this, mPath)) {
     recordCommand(QStringLiteral("write-denied"), {QStringLiteral("FileView.setText"), mPath});
     QTimer::singleShot(0, this, [this] { emit saveFailed(2); });
     return;
@@ -418,8 +446,75 @@ void FileView::setData(const QByteArray& data) {
   QTimer::singleShot(0, this, [this, ok] { ok ? emit saved() : emit saveFailed(1); });
 }
 
+// JsonAdapter: its properties are the file's keys, a JsonObject's in it an object's.
+static QList<QMetaProperty> adapterProperties(const QObject* object) {
+  QList<QMetaProperty> found;
+  for (int i = QObject::staticMetaObject.propertyCount(); i < object->metaObject()->propertyCount(); i++) found << object->metaObject()->property(i);
+  return found;
+}
+
+static QObject* inner(const QObject* object, const QMetaProperty& property) {
+  return property.metaType().flags() & QMetaType::PointerToQObject ? property.read(object).value<QObject*>() : nullptr;
+}
+
+static void fill(QObject* object, const QJsonObject& json) {
+  for (const QMetaProperty& property : adapterProperties(object)) {
+    const auto value = json.constFind(QString::fromLatin1(property.name()));
+    if (value == json.constEnd()) continue;
+    if (QObject* nested = inner(object, property)) fill(nested, value->toObject());
+    else QQmlProperty::write(object, QString::fromLatin1(property.name()), value->toVariant());
+  }
+}
+
+static QJsonObject collect(const QObject* object) {
+  QJsonObject json;
+  for (const QMetaProperty& property : adapterProperties(object)) {
+    if (const QObject* nested = inner(object, property)) {
+      json[QLatin1String(property.name())] = collect(nested);
+      continue;
+    }
+    QVariant value = property.read(object);
+    if (value.metaType() == QMetaType::fromType<QJSValue>()) value = value.value<QJSValue>().toVariant();
+    if (value.metaType() != QMetaType::fromType<QVariantList>() && value.canConvert<QVariantList>() && value.typeId() != QMetaType::QString && value.typeId() != QMetaType::QByteArray)
+      value = value.toList();
+    json[QLatin1String(property.name())] = QJsonValue::fromVariant(value);
+  }
+  return json;
+}
+
+void FileView::setAdapter(QObject* adapter) {
+  if (adapter == mAdapter) return;
+  if (mAdapter) mAdapter->disconnect(this);
+  mAdapter = adapter;
+  watchAdapter(adapter);
+  if (mLoaded) readAdapter();
+  emit adapterChanged();
+}
+
+void FileView::watchAdapter(QObject* object) {
+  if (!object) return;
+  static const QMetaMethod changed = staticMetaObject.method(staticMetaObject.indexOfSlot("adapterTouched()"));
+  for (const QMetaProperty& property : adapterProperties(object)) {
+    if (property.hasNotifySignal()) connect(object, property.notifySignal(), this, changed);
+    if (QObject* nested = inner(object, property)) watchAdapter(nested);
+  }
+}
+
+void FileView::adapterTouched() {
+  if (!mReadingAdapter) emit adapterUpdated();
+}
+
+void FileView::readAdapter() {
+  if (!mAdapter) return;
+  const QJsonDocument json = QJsonDocument::fromJson(mData);
+  if (!json.isObject()) return;
+  mReadingAdapter = true;
+  fill(mAdapter, json.object());
+  mReadingAdapter = false;
+}
+
 void FileView::writeAdapter() {
-  recordCommand(QStringLiteral("unsupported"), {QStringLiteral("FileView.writeAdapter"), mPath});
+  if (mAdapter) setData(QJsonDocument(collect(mAdapter)).toJson());
 }
 
 void FileView::updateWatch() {

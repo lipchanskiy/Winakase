@@ -76,6 +76,18 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - **Install › Style** adds themes from their Git repositories, wallpapers and fonts. The font is the shell's and
   Windows Terminal's.
 
+**Omarchy's plugins**
+- `winakase plugin add <git address>`, or **Setup › Plugins** in the menu, adds a plugin; **Browse Plugins** opens
+  [the list its users keep](https://omarchyplugins.com). `winakase plugin update` and `remove` do the rest.
+- Before one is enabled Winakase says which programs it runs and what of it Windows doesn't have
+  (`winakase plugin check <id>`). If something is missing, your default agent can adapt it
+  (`winakase plugin adapt <id>`): it works on a copy and asks before each step, and nothing is changed until you have
+  seen the differences and agreed. The original is kept.
+- A plugin runs programs only after you allow it, once for each plugin (`winakase plugin allow <id>`, `--revoke` to take
+  it back). That is a question, not a sandbox: a plugin is code inside the shell, so add those you trust.
+- `python3`, `notify-send`, `pactl`, `wpctl`, `pgrep`, `secret-tool` and other Linux programs that plugins call have
+  answers here. systemd, NetworkManager, D-Bus and pacman don't; neither does QtMultimedia.
+
 **Omarchy's tools, on Windows' own engines**
 - Screenshots of a part of the screen, a window or a monitor. Text from the screen through Windows' text
   recognition. A color picker.

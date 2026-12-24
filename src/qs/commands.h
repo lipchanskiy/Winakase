@@ -41,17 +41,15 @@ bool runBuiltin(const QStringList& command, BuiltinResult& result);
 using IpcCall = std::function<bool(const QString& target, const QString& method, const QStringList& args, QString* output)>;
 void setIpcCall(IpcCall call);
 // Quickshell.execDetached / Process.startDetached: builtin, Windows script, or recorded.
-void launchDetached(const QStringList& command);
+void launchDetached(const QStringList& command, bool any = false);
+// `any`: a program Winakase knows nothing of runs too, in Git's bash (plugins.h).
+bool resolveAny(const QStringList& command, QString& program, QStringList& args);
+// Without the login shells, uwsm-app and the like around it.
+QStringList unwrapCommand(const QStringList& command);
 
 bool resolveScript(const QStringList& command, QString& program, QStringList& args);
 
 // Whether the command has an answer here: in-process, a Windows script or Omarchy's own.
 bool canRun(const QStringList& command);
-
-// Whether a plugin that isn't Omarchy's or Winakase's own is running the JavaScript that
-// called: its scripts don't run until the user can agree to them.
-bool calledByUserPlugin(QObject* object);
-// Commands that wait for it: scripts, and what runs any program or installs and removes.
-bool needsConsent(const QStringList& command);
 
 } // namespace winakase::qs

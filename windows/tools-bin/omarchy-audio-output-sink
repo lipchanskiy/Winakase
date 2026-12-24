@@ -1,0 +1,3 @@
+#!/bin/bash
+[[ -z ${1-} ]] || { echo "$1"; exit; }
+exec "$WINAKASE_CLI" --in-shell winakase-audio name sink

@@ -22,36 +22,34 @@ What is different on Windows replaces the matching parts of that guide:
 
 ## Running Commands
 
-A plugin's commands (`root.bar.run(...)`, `Process`) do not reach a Linux shell or a Windows one. Winakase runs only:
+A plugin runs programs (`root.bar.run(...)`, `Process`, `Quickshell.execDetached`) once the user has allowed it: `winakase plugin allow <id>`, or the notification Winakase shows at the first try. Until then it can only read the desktop's state (`hyprctl`, `omarchy-*-status` and the like), show notifications, open a web page and make plain `curl` requests; anything else ends with exit code 127. Ask the user before you allow a plugin for them.
 
-- `curl`, the one Windows ships;
-- `winakase-open <target>`, which opens it the way Windows does: an `https:` URL, an `ms-settings:` page or any other URI, a file, folder or program, a `.msc` or `.cpl` applet, `app <AppUserModelID>` for a Store app. Its output isn't returned;
-- the Omarchy commands Winakase implements, such as `omarchy-dock`, `omarchy-network-status`, `omarchy-agent`.
+An allowed plugin's commands run in Git's bash:
 
-Any other command is written to `%LOCALAPPDATA%\Winakase\commands.tsv` and not run: the `Process` ends with exit code 127. For data, prefer what QML and Quickshell give directly (`FileView` to read a file, `XMLHttpRequest` for HTTPS, `Timer`), and `curl` where a request needs it. `omarchy-notification-send` and `notify-send` don't exist.
+- `bash -c "..."`, its own scripts by path, `python3` when Python is installed, and any Windows program on `PATH`;
+- the Omarchy commands that work here (`winakase --help` lists them);
+- of Linux's own programs: `curl`, `jq`, `awk`, `sed`, `grep`, `notify-send`, `xdg-open`, `wl-copy`, `wl-paste`, `pgrep`, `pkill`, `ping`, `free`, `uptime`, `pactl` and `wpctl` for volume and default devices, `powerprofilesctl`, `secret-tool` (Windows' Credential Manager), `pw-play`, `flock`, `setsid`;
+- `winakase-open <target>`, which opens it the way Windows does: an `https:` URL, an `ms-settings:` page or any other URI, a file, folder or program, a `.msc` or `.cpl` applet, `app <AppUserModelID>` for a Store app;
+- `pwsh -NoProfile -Command ...` for what only Windows knows. It takes about half a second to start, so not in a fast timer.
+
+There is no D-Bus, systemd, NetworkManager or pacman. Prefer what QML and Quickshell give directly: `Quickshell.Services.Pipewire`, `Mpris`, `UPower`, `Bluetooth` and `Networking` are Windows' own here, `Hyprland` is Winakase's window manager, `FileView` reads files (also `/proc/stat`, `/proc/meminfo`, `/proc/net/dev`, `/proc/uptime`, `/proc/cpuinfo` and `/sys/class/power_supply/BAT0`), and `XMLHttpRequest` makes HTTPS requests. `QtMultimedia` isn't here.
 
 ## Checking It
 
-`omarchy plugin validate`, `omarchy agent look plugin` and `omarchy bar put` don't exist, and Winakase doesn't reload a plugin when its files change. Instead:
-
-1. Check the manifest parses: `Get-Content manifest.json | ConvertFrom-Json`.
-2. Put it on the bar: add `{ "id": "<username>.<name>" }` to a section of `bar.layout` in `~/.config/winakase/shell.json` (read the file and keep everything else).
-3. Restart Winakase, which loads plugins at start:
-
-   ```powershell
-   winakase --quit
-   winakase start
-   ```
-
+1. `winakase plugin validate <folder>` checks the manifest.
+2. `winakase plugin check <id>` lists the programs it runs and what of it Windows doesn't have.
+3. `winakase plugin enable <id> --section right` puts it on the bar. After a change to its files, `winakase-shell`'s plugins load again with `omarchy-shell shell reloadPlugins`, run as `winakase --run omarchy-shell shell reloadPlugins`.
 4. Read the log for the plugin's QML errors, then look at the bar in a screenshot:
 
    ```powershell
    Select-String -Path "$env:LOCALAPPDATA\Winakase\winakase.log" -Pattern "<username>.<name>|qml" | Select-Object -Last 30
    ```
 
-   The log is rewritten each start, so what is in it is from this run. Fix every error and restart again until it is clean.
+   Fix every error and reload until it is clean. `omarchy agent look plugin` doesn't exist here.
 
-Ask the user before each restart: it takes a few seconds, and their windows come back from hidden workspaces while it runs.
+## Adapting an Omarchy Plugin
+
+Change as little as possible and keep the id, looks and behaviour. Replace what `winakase plugin check` lists: `playerctl` with `Mpris`, `wpctl` or `pactl` queries in a timer with `Pipewire`, `nmcli` with `omarchy-network-status` or `Networking`, `brightnessctl` with `omarchy-brightness-display`, D-Bus watchers with the service's own signals. Keep the Linux branch only if it costs nothing. A part that can't work on Windows hides itself rather than showing an error.
 
 ## Everything Else
 

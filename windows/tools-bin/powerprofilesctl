@@ -1,0 +1,7 @@
+#!/bin/bash
+case ${1-list} in
+get) omarchy-powerprofiles-list --status | awk -F'\t' '$2 == 1 { print $1; found = 1 } END { exit !found }' ;;
+set) exec omarchy-powerprofiles-set autodetect "$2" ;;
+list) exec omarchy-powerprofiles-list ;;
+*) echo "powerprofilesctl: $1 is not supported on Windows" >&2; exit 1 ;;
+esac

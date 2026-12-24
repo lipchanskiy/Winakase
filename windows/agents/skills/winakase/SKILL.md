@@ -30,7 +30,8 @@ This machine runs Windows. Use PowerShell, Windows paths and Windows tools. Omar
 - `shell.json` and `omarchy-menu.jsonc` apply when saved.
 - Apps added to or removed from the Start menu appear in the launcher and dock within seconds.
 - `winakase theme set <name>`, `winakase theme bg set <picture>` and `winakase font set <name>` apply at once.
-- Everything else (a new or changed plugin) needs a restart of Winakase:
+- Plugins load again with `winakase --run omarchy-shell shell reloadPlugins`; adding, enabling and removing one with `winakase plugin ...` applies at once.
+- Everything else needs a restart of Winakase:
 
 ```powershell
 winakase --quit          # waits until it has quit and put every window back

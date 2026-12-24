@@ -2,6 +2,9 @@
 
 #include "commands.h"
 
+#include "plugins.h"
+#include "../paths.h"
+
 #include "battery.h"
 #include "bluetooth.h"
 #include "display.h"
@@ -46,6 +49,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlwapi.h>
+#include <QHash>
 #include <QStandardPaths>
 #include <QSettings>
 
@@ -167,7 +171,6 @@ bool hyprctl(QStringList args, BuiltinResult& result) {
     else rest << a;
   }
   if (rest.value(0) == QLatin1String("--instance") || rest.value(0) == QLatin1String("-i")) rest.remove(0, qMin(2, int(rest.size())));
-  Q_UNUSED(json); // our answers are always JSON
   if (rest.isEmpty()) return false;
 
   if (batch) {
@@ -187,7 +190,43 @@ bool hyprctl(QStringList args, BuiltinResult& result) {
     return true;
   }
   const QString verb = rest.takeFirst();
-  if (verb == QLatin1String("dispatch")) {
+  if (verb == QLatin1String("version")) {
+    const QString version = paths().version;
+    result.out = json ? QStringLiteral("{\"tag\":\"v0.55.0\",\"version\":\"0.55.0\",\"branch\":\"winakase %1\"}\n").arg(version).toUtf8()
+                      : QStringLiteral("Hyprland 0.55.0, as Winakase %1 answers for it on Windows\n").arg(version).toUtf8();
+    return true;
+  }
+  if (verb == QLatin1String("cursorpos")) {
+    POINT at{};
+    GetCursorPos(&at);
+    result.out = (json ? QStringLiteral("{\"x\":%1,\"y\":%2}\n") : QStringLiteral("%1, %2\n")).arg(at.x).arg(at.y).toUtf8();
+    return true;
+  }
+  if (verb == QLatin1String("configerrors")) {
+    result.out = json ? "[]\n" : "\n";
+    return true;
+  }
+  if (verb == QLatin1String("layers")) {
+    result.out = "{}\n";
+    return true;
+  }
+  if (verb == QLatin1String("binds")) {
+    static const QHash<QString, int> bits{{QStringLiteral("SHIFT"), 1}, {QStringLiteral("CTRL"), 4}, {QStringLiteral("ALT"), 8}, {QStringLiteral("SUPER"), 64}};
+    QJsonArray binds;
+    const QStringList records = wm::Hotkeys::instance() ? wm::Hotkeys::instance()->records() : QStringList();
+    for (const QString& record : records) {
+      const QStringList fields = record.section(QLatin1Char('\t'), 0, 0).split(QChar(0x2192)); // "SUPER + 1   -> Switch to workspace 1"
+      QStringList keys = fields.value(0).trimmed().split(QStringLiteral(" + "));
+      const QString key = keys.isEmpty() ? QString() : keys.takeLast().trimmed();
+      int mask = 0;
+      for (const QString& mod : keys) mask |= bits.value(mod.trimmed().toUpper());
+      binds << QJsonObject{{QStringLiteral("modmask"), mask}, {QStringLiteral("key"), key}, {QStringLiteral("description"), fields.value(1).trimmed()}, {QStringLiteral("has_description"), true},
+                           {QStringLiteral("dispatcher"), QStringLiteral("winakase")}, {QStringLiteral("arg"), QString()}, {QStringLiteral("submap"), QString()}};
+    }
+    result.out = QJsonDocument(binds).toJson(QJsonDocument::Compact) + '\n';
+    return true;
+  }
+  if (verb == QLatin1String("dispatch") || verb == QLatin1String("eval")) {
     const bool ok = hypr->dispatch(rest.join(QLatin1Char(' ')));
     result.out = ok ? "ok\n" : "";
     result.exitCode = ok ? 0 : 1;
@@ -599,6 +638,57 @@ bool audioLevel(const QStringList& args, BuiltinResult& result) {
   return true;
 }
 
+// Behind pactl, wpctl and Omarchy's audio commands (windows/tools-bin): the devices by the
+// names Quickshell.Services.Pipewire gives them.
+bool audioDevices(const QStringList& args, BuiltinResult& result) {
+  auto* pipewire = Pipewire::instance();
+  const QString verb = args.value(0), which = args.value(1);
+  QList<PwNode*> nodes;
+  if (auto* list = pipewire ? qobject_cast<ObjectList*>(pipewire->nodes()) : nullptr)
+    for (QObject* o : list->values())
+      if (auto* node = qobject_cast<PwNode*>(o); node && !node->isStream) nodes << node;
+  PwNode* node = nullptr;
+  if (pipewire && (which == QLatin1String("sink") || which.endsWith(QLatin1String("SINK@")))) node = qobject_cast<PwNode*>(pipewire->defaultSink());
+  else if (pipewire && (which == QLatin1String("source") || which.endsWith(QLatin1String("SOURCE@")))) node = qobject_cast<PwNode*>(pipewire->defaultSource());
+  else
+    for (PwNode* n : nodes)
+      if (n->name == which || QString::number(n->id) == which) node = n;
+  if (verb == QLatin1String("list")) { // sinks|sources: id, name, description
+    for (PwNode* n : nodes)
+      if (n->isSink == (which != QLatin1String("sources"))) result.out += (QString::number(n->id) + QLatin1Char('\t') + n->name + QLatin1Char('\t') + n->description + QLatin1Char('\n')).toUtf8();
+    return true;
+  }
+  auto* audio = node ? qobject_cast<PwNodeAudio*>(node->audio) : nullptr;
+  if (!node) {
+    result.err = "No such sound device.\n";
+    result.exitCode = 1;
+  } else if (verb == QLatin1String("name")) {
+    result.out = node->name.toUtf8() + '\n';
+  } else if (verb == QLatin1String("set-default")) {
+    node->isSink ? pipewire->setDefaultSink(node) : pipewire->setDefaultSource(node);
+  } else if (!audio) {
+    result.err = "The device has no volume.\n";
+    result.exitCode = 1;
+  } else if (verb == QLatin1String("volume")) { // percent, muted
+    result.out = QByteArray::number(qRound(audio->volume() * 100)) + (audio->muted() ? " 1\n" : " 0\n");
+  } else if (verb == QLatin1String("set-volume")) { // 40% 0.4 +5% 5%- 
+    static const QRegularExpression amount(QStringLiteral("^([+-]?)(\\d+(?:\\.\\d+)?)(%?)([+-]?)$"));
+    const auto m = amount.match(args.value(2));
+    if (!m.hasMatch()) {
+      result.exitCode = 2;
+      return true;
+    }
+    const double value = m.captured(2).toDouble() / (m.captured(3).isEmpty() ? 1 : 100);
+    const QString sign = m.captured(1) + m.captured(4);
+    audio->setVolume(qBound(0.0, sign.isEmpty() ? value : audio->volume() + (sign == QLatin1String("-") ? -value : value), 1.0));
+  } else if (verb == QLatin1String("set-mute")) {
+    audio->setMuted(args.value(2) == QLatin1String("toggle") ? !audio->muted() : args.value(2) == QLatin1String("1") || args.value(2) == QLatin1String("yes"));
+  } else {
+    result.exitCode = 2;
+  }
+  return true;
+}
+
 bool launchBrowser(const QStringList& args, BuiltinResult& result, bool webApp = false) {
   QStringList rest = args;
   if (webApp && rest.isEmpty()) {
@@ -776,6 +866,7 @@ QStringList unwrapCommand(const QStringList& command) {
   }
 }
 
+
 void setCommandRoot(const QString& windowsBinDir, const QString& commandDir) {
   gBinDir = windowsBinDir;
   gRuns.clear();
@@ -857,6 +948,17 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   const QStringList command = unwrapCommand(wrapped);
   const QString name = programName(command);
   if (name == QLatin1String("hyprctl")) return hyprctl(command.mid(1), result);
+  if (name == QLatin1String("winakase-audio")) return audioDevices(command.mid(1), result);
+  if (name == QLatin1String("winakase-plugin-allow")) { // <id> [--revoke]
+    const bool may = command.value(2) != QLatin1String("--revoke");
+    if (!plugins::allow(command.value(1), may)) {
+      result.err = "winakase-plugin-allow: not a plugin's id\n";
+      result.exitCode = 1;
+    } else if (gIpcCall && !command.contains(QLatin1String("--quiet"))) {
+      gIpcCall(QStringLiteral("shell"), QStringLiteral("reloadPlugins"), {}, nullptr); // it starts over, with what it was refused
+    }
+    return true;
+  }
   // The night light's own line of bash (Service.qml): what it does, without the bash.
   static const QRegularExpression night(QStringLiteral(R"(^omarchy-runs-hyprsunset \|\| .*hyprctl hyprsunset temperature (\d+))"));
   if (name == QLatin1String("bash"))
@@ -1117,27 +1219,6 @@ static QString bashPaths(QString text) {
   }
 }
 
-bool calledByUserPlugin(QObject* object) {
-  const QString plugins = posixPath(nativePath(qEnvironmentVariable("HOME"))) + QStringLiteral("/.config/");
-  const auto theirs = [&](const QString& where) {
-    const qsizetype at = where.indexOf(plugins, 0, Qt::CaseInsensitive);
-    return at >= 0 && where.indexOf(QLatin1String("/plugins/"), at) >= 0;
-  };
-  if (const QQmlContext* context = qmlContext(object); context && theirs(context->baseUrl().toString())) return true;
-  QJSEngine* engine = qjsEngine(object);
-  return engine && theirs(engine->evaluate(QStringLiteral("new Error().stack")).toString());
-}
-
-bool needsConsent(const QStringList& wrapped) {
-  const QStringList command = unwrapCommand(wrapped);
-  const QString name = programName(command);
-  static const QRegularExpression names(QStringLiteral(
-      "^(bash|sh|omarchy-launch-(app|or-focus.*|tui|floating-.*)|omarchy-pkg-(add|drop|install|remove|aur-).*|winakase-(pkg|system|run-in-terminal)|"
-      "omarchy-plugin-(add|enable|update|remove)|omarchy-hook.*|winakase-(browser-theme|theme-app|wallpapers)|omarchy-(default-)?agent.*|omarchy-install-.*|omarchy-system.*|omarchy-remove-.*|omarchy-dns|omarchy-restart-wifi|omarchy-network-(wifi|band|password|qr))$"));
-  if (name == QLatin1String("omarchy-launch-terminal")) return command.size() > 1;
-  return names.match(name).hasMatch();
-}
-
 bool resolveScript(const QStringList& wrapped, QString& program, QStringList& args) {
   const QStringList command = unwrapCommand(wrapped);
   const QString name = programName(command);
@@ -1150,7 +1231,7 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
     return true;
   }
   for (const char* own : kOwnCommands) {
-    if (name != QLatin1String(own)) continue;
+    if (name != QLatin1String(own) || !name.startsWith(QLatin1String("omarchy-"))) continue;
     program = QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe");
     args = QStringList{QStringLiteral("--own")} + QStringList{name} + command.mid(1);
     return true;
@@ -1198,7 +1279,18 @@ bool canRun(const QStringList& command) {
 
 namespace winakase::qs {
 
-void launchDetached(const QStringList& command) {
+bool resolveAny(const QStringList& command, QString& program, QStringList& args) {
+  if (resolveScript(command, program, args)) return true;
+  if (command.isEmpty() || command.first().isEmpty()) return false;
+  // A script that names Linux's own Python runs with the one that is here.
+  program = QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe");
+  args = QStringList{QStringLiteral("--bash"),
+                     QStringLiteral("[[ -f $1 ]] && IFS= read -r first <\"$1\" && [[ $first == '#!/usr/bin/python'* ]] && set -- python3 \"$@\"; exec \"$@\""), QStringLiteral("bash")};
+  for (const QString& arg : command) args << bashPaths(arg);
+  return true;
+}
+
+void launchDetached(const QStringList& command, bool any) {
   BuiltinResult builtin;
   if (runBuiltin(command, builtin)) {
     recordCommand(QStringLiteral("builtin"), unwrapCommand(command));
@@ -1206,7 +1298,7 @@ void launchDetached(const QStringList& command) {
   }
   QString program;
   QStringList args;
-  if (!resolveScript(command, program, args)) {
+  if (!(any ? resolveAny(command, program, args) : resolveScript(command, program, args))) {
     recordCommand(QStringLiteral("dry-run"), unwrapCommand(command));
     return;
   }

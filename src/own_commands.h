@@ -20,6 +20,8 @@ inline constexpr const char* kOwnCommands[] = {
     "omarchy-network-status", "omarchy-network-wifi",    "omarchy-network-wifi-connected", "omarchy-network-band",      "omarchy-network-password",
     "omarchy-network-qr",     "omarchy-network-ethernet", "omarchy-restart-wifi",           "omarchy-network-speedtest", "omarchy-disk-speedtest",
     "omarchy-dns",
+    // Linux's own (src/cli/tools.cpp)
+    "pgrep", "pkill", "ping", "secret-tool", "pw-play",
 };
 
 // The machine's own Wi-Fi and wired adapters: not a VPN's, a virtual machine's or a phone's.

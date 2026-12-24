@@ -135,6 +135,7 @@ private:
   QProcess* mProcess = nullptr;
   bool mMapOutputPaths = false;
   bool mBashPaths = false; // the command ran in Git's bash
+  QByteArray mapped(const QByteArray& bytes) const;
   QByteArray mStdoutBuffer;
 };
 
@@ -150,7 +151,8 @@ class FileView : public QObject, public QQmlParserStatus {
   Q_PROPERTY(bool printErrors MEMBER mPrintErrors NOTIFY optionsChanged)
   Q_PROPERTY(bool watchChanges READ watchChanges WRITE setWatchChanges NOTIFY optionsChanged)
   Q_PROPERTY(bool loaded READ isLoaded NOTIFY loadedChanged)
-  Q_PROPERTY(QObject* adapter MEMBER mAdapter NOTIFY adapterChanged)
+  Q_PROPERTY(QObject* adapter READ adapter WRITE setAdapter NOTIFY adapterChanged)
+  Q_CLASSINFO("DefaultProperty", "adapter")
   // What text()/data() read in QML (stubs/Quickshell.Io/FileView.qml), as in Quickshell:
   // a property, so bindings that call text() re-evaluate when the file changes.
   Q_PROPERTY(QString __text READ text NOTIFY textChanged)
@@ -167,6 +169,8 @@ public:
   bool watchChanges() const { return mWatchChanges; }
   void setWatchChanges(bool watch);
   bool isLoaded() const { return mLoaded; }
+  QObject* adapter() const { return mAdapter; }
+  void setAdapter(QObject* adapter);
 
   QString text();
   QByteArray data();
@@ -190,8 +194,14 @@ signals:
   void fileChanged();
   void adapterUpdated();
 
+private slots:
+  void adapterTouched();
+
 private:
+  bool mReadingAdapter = false;
   void load(bool notify);
+  void readAdapter();
+  void watchAdapter(QObject* object);
   void updateWatch();
   bool writeAllowed() const;
 

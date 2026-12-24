@@ -1,0 +1,20 @@
+#!/bin/bash
+# notify-send on Omarchy's own notifications.
+args=() words=()
+while (($#)); do
+  case $1 in
+  -a | --app-name | -i | --icon | -u | --urgency | -t | --expire-time | -r | --replace-id)
+    case $1 in -a) args+=(--app-name "$2") ;; *) args+=("$1" "$2") ;; esac
+    shift ;;
+  --app-name=* | --icon=* | --urgency=* | --expire-time=* | --replace-id=*) args+=("${1%%=*}" "${1#*=}") ;;
+  -p | --print-id) args+=(-p) ;;
+  -e | --transient) args+=(--transient) ;;
+  -h | --hint | -c | --category | -A | --action) shift ;;
+  --) shift; words+=("$@"); break ;;
+  -*) ;;
+  *) words+=("$1") ;;
+  esac
+  shift
+done
+((${#words[@]})) || { echo "No summary specified." >&2; exit 1; }
+exec omarchy-notification-send "${args[@]}" "${words[@]:0:2}"

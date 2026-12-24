@@ -1,0 +1,8 @@
+#!/bin/bash
+# omarchy:summary=Let a shell plugin run programs, or stop it from doing so
+# omarchy:group=plugin
+# omarchy:args=<id> [--revoke]
+# omarchy:examples=omarchy plugin allow acme.weather | omarchy plugin allow acme.weather --revoke
+[[ -n ${1:-} && $1 != -* ]] || { echo "Usage: winakase plugin allow <id> [--revoke]" >&2; exit 2; }
+[[ -d $HOME/.config/omarchy/plugins/$1 ]] || { echo "winakase plugin allow: '$1' is not installed" >&2; exit 1; }
+exec "$WINAKASE_CLI" --in-shell winakase-plugin-allow "$@"

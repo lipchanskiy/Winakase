@@ -1,0 +1,13 @@
+#!/bin/bash
+# Starts a program apart from the caller; Linux gives it a unit of its own.
+while (($#)); do
+  case $1 in
+  --) shift; break ;;
+  -a | -s | -t | -p) shift 2 ;;
+  -*) shift ;;
+  app) shift ;;
+  *) break ;;
+  esac
+done
+(($#)) || exit 2
+exec setsid "$@"

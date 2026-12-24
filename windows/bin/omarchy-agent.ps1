@@ -60,7 +60,7 @@ $cmd = @($cmd | Where-Object { $null -ne $_ })
 if (($session -or $continueLast) -and -not $resume) { [Console]::Error.WriteLine("$agent does not support --session or --continue."); exit 2 }
 
 # "Ask first": the agent as it is, without the words that let it work alone.
-if ((Get-AgentDefault agent-permissions) -eq 'ask') {
+if ($env:WINAKASE_AGENT_ASK -or (Get-AgentDefault agent-permissions) -eq 'ask') {
   $alone = '--approve-for-me', '--allow-all', '--dangerously-skip-permissions', '--auto', '--yolo', '--trust', '--dangerously-allow-all', '--auto-approve'
   $words = foreach ($i in 0..($cmd.Count - 1)) {
     if ($cmd[$i] -eq '--') { $cmd[$i..($cmd.Count - 1)]; break } # the prompt's own words
@@ -91,6 +91,7 @@ if ($checkOnly) { exit 0 }
 
 # Agents won't remember trust for the profile folder itself, so start in ~/Work when there is one.
 $dir = if (Test-Path (Join-Path $env:USERPROFILE 'Work')) { Join-Path $env:USERPROFILE 'Work' } else { $env:USERPROFILE }
+if ($env:WINAKASE_AGENT_DIR) { $dir = $env:WINAKASE_AGENT_DIR }
 
 if ($inline) {
   Set-Location $dir

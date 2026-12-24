@@ -7,6 +7,7 @@
 // shown are hidden with SW_HIDE; every window hidden by us is persisted so a
 // crash can never leave a user's windows invisible (see restoreFromJournal()).
 
+#include <QDeadlineTimer>
 #include <QHash>
 #include <QList>
 #include <QObject>
@@ -147,6 +148,7 @@ public:
   void withTarget(HWND hwnd, const std::function<void()>& command);
   void togglePin();
   void toggleTransparency();
+  bool seedConsole(); // asks for its agent when the console is open and empty
   void tagWindow(const QString& tag); // "+name", "-name" or "name" to toggle
   void centerWindow();
   COLORREF borderColor() const { return mBorderColor; }
@@ -177,6 +179,7 @@ signals:
   void activeWindowChanged();
   // Hyprland socket2-style events, e.g. ("workspace", "3").
   void rawEvent(const QString& name, const QString& data);
+  void consoleEmpty(); // the Quake console opened with nothing in it
 
 private:
   void logLeftovers(int id);
@@ -297,6 +300,8 @@ private:
   int monitorInDirection(int from, QChar dir) const;
   QHash<QString, int> mSpecialIds; // name -> id below zero
   HWND mDim = nullptr;              // the dim over the workspace beneath an open special one
+  QDeadlineTimer mConsoleSeed{0};   // the agent's terminal is on its way to the console
+  bool isConsole(int workspace) const { return workspace < 0 && workspace == mSpecialIds.value(QStringLiteral("qconsole")); }
   int mSpecialShown = 0;           // the special workspace on screen, 0 for none
   int mSpecialMonitor = 0;
 };

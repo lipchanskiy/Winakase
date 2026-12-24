@@ -510,6 +510,14 @@ int guardTerm(QString term, const QStringList& installed) {
     value = hasProgram(arg) ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-default") && words.size() == 3) {
     value = currentDefault(arg) == words[2] ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-agent") && !arg.isEmpty()) { // the default one, or how it works
+    const auto line = [](const char* name) {
+      QFile file(nativePath(qEnvironmentVariable("HOME")) + QStringLiteral("/.config/omarchy/defaults/") + QLatin1String(name));
+      return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readLine()).trimmed() : QString();
+    };
+    if (arg == QLatin1String("asks") || arg == QLatin1String("works-alone"))
+      value = (line("agent-permissions") == QLatin1String("ask")) == (arg == QLatin1String("asks")) ? 1 : 0;
+    else value = line("agent") == arg ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-can") && arg == QLatin1String("hibernate")) {
     QSettings power(QStringLiteral("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Power"), QSettings::NativeFormat);
     value = power.value(QStringLiteral("HibernateEnabled")).toInt() == 1 ? 1 : 0;
@@ -744,6 +752,11 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     wm->toggleTransparency();
     return true;
   }
+  if (name == QLatin1String("winakase-console-agent")) {
+    auto* wm = wm::WindowManager::instance();
+    result.exitCode = wm && wm->seedConsole() ? 0 : 1;
+    return true;
+  }
   // Windows has voice typing of its own; the same key ends it.
   if (name == QLatin1String("omarchy-dictation")) {
     auto* hotkeys = wm::Hotkeys::instance();
@@ -872,7 +885,7 @@ bool needsConsent(const QStringList& wrapped) {
   const QString name = programName(command);
   static const QRegularExpression names(QStringLiteral(
       "^(bash|sh|omarchy-launch-(app|or-focus.*|tui|floating-.*)|omarchy-pkg-(add|drop|install|remove|aur-).*|winakase-(pkg|system|run-in-terminal)|"
-      "omarchy-plugin-(add|enable|update|remove)|omarchy-hook.*|omarchy-system.*|omarchy-remove-.*)$"));
+      "omarchy-plugin-(add|enable|update|remove)|omarchy-hook.*|omarchy-(default-)?agent.*|omarchy-install-.*|omarchy-system.*|omarchy-remove-.*)$"));
   if (name == QLatin1String("omarchy-launch-terminal")) return command.size() > 1;
   return names.match(name).hasMatch();
 }

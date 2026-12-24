@@ -25,20 +25,19 @@ for ($i = 0; $i -lt $args.Count; $i++) {
 }
 if ($session -and $continueLast) { [Console]::Error.WriteLine('Use either --session or --continue, not both.'); exit 2 }
 
-function ConvertTo-NativePath([string]$p) { if ($p -match '^/[A-Za-z]:') { $p.Substring(1) } else { $p } }
-$shellHome = if ($env:HOME) { ConvertTo-NativePath $env:HOME } else { $env:USERPROFILE }
-
-# The default agent, as omarchy-default-agent reads it.
-if (-not $agent) {
-  $file = Join-Path $shellHome '.config/winakase/defaults/agent'
-  if (Test-Path $file) { $agent = (Get-Content $file -TotalCount 1).Trim() }
-}
+. (Join-Path $PSScriptRoot 'winakase-agents.ps1')
+if (-not $agent) { $agent = Get-AgentDefault agent }
 if ($provider) { $agent = 'opencode' }
 if (-not $agent) {
-  # Omarchy opens the agents panel here to pick one; its star sets the default.
-  [Console]::Error.WriteLine('Choose a default agent: star one in the agents panel.')
-  exit 1
+  if (-not $pick) { [Console]::Error.WriteLine('Choose default agent with: omarchy default agent <name>'); exit 1 }
+  # Omarchy's agents panel: its star sets the default. It lists agents that are there; the
+  # menu installs one too.
+  if ($null -ne $prompt) { Set-Clipboard $prompt }
+  if ($script:agentPackages.Keys | Where-Object { Find-Agent $_ } | Select-Object -First 1) { & $script:winakase --in-shell omarchy-shell omarchy.agents open | Out-Null }
+  else { & $script:winakase --in-shell omarchy-shell shell summon omarchy.menu '{"menu":"setup.default.agent"}' | Out-Null }
+  exit 0
 }
+$agent = Resolve-Agent $agent
 
 $resume = $false
 $cmd = switch ($agent) {
@@ -60,8 +59,31 @@ $cmd = switch ($agent) {
 $cmd = @($cmd | Where-Object { $null -ne $_ })
 if (($session -or $continueLast) -and -not $resume) { [Console]::Error.WriteLine("$agent does not support --session or --continue."); exit 2 }
 
-$exe = Get-Command $cmd[0] -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
-if (-not $exe) { [Console]::Error.WriteLine("$agent is not installed. Choose an installed agent in the agents panel."); exit 1 }
+# "Ask first": the agent as it is, without the words that let it work alone.
+if ((Get-AgentDefault agent-permissions) -eq 'ask') {
+  $alone = '--approve-for-me', '--allow-all', '--dangerously-skip-permissions', '--auto', '--yolo', '--trust', '--dangerously-allow-all', '--auto-approve'
+  $words = foreach ($i in 0..($cmd.Count - 1)) {
+    if ($cmd[$i] -eq '--') { $cmd[$i..($cmd.Count - 1)]; break } # the prompt's own words
+    if ($cmd[$i] -in $alone -or $cmd[$i] -eq '--permission-mode' -or ($i -and $cmd[$i - 1] -eq '--permission-mode')) { continue }
+    $cmd[$i]
+  }
+  $cmd = @($words)
+}
+
+$exe = Find-Agent $cmd[0]
+if (-not $exe) {
+  if ($checkOnly -or -not $script:agentPackages[$agent]) { [Console]::Error.WriteLine("$agent is not installed. Choose an installed agent with: omarchy default agent <name>"); exit 1 }
+  if ($inline) {
+    & (Join-Path $PSScriptRoot 'omarchy-install-ai-cli.ps1') $agent
+    $exe = Find-Agent $cmd[0]
+    if (-not $exe) { exit 1 }
+  } else {
+    # Installed in a terminal, where it then starts, with the same words.
+    $again = ($args | ForEach-Object { "'" + ([string]$_ -replace "'", "'\''") + "'" }) -join ' '
+    & $script:winakase --run omarchy-launch-floating-terminal-with-presentation "exec omarchy-agent --inline $again"
+    exit $LASTEXITCODE
+  }
+}
 if ($checkOnly) { exit 0 }
 
 # The agent is the user's program, not the shell's: the user's own environment back.
@@ -76,8 +98,7 @@ if ($inline) {
   exit $LASTEXITCODE
 }
 
-$titles = @{ claude = 'Claude Code'; codex = 'Codex'; copilot = 'GitHub Copilot'; agy = '◆ Antigravity'; opencode = 'OpenCode' }
-$title = if ($titles[$agent]) { $titles[$agent] } else { $agent }
+$title = if ($script:agentTitles[$agent]) { $script:agentTitles[$agent] } else { $agent }
 
 $wt = Get-Command wt.exe -ErrorAction SilentlyContinue
 if ($env:WINAKASE_AGENT_DRYRUN) {

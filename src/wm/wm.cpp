@@ -463,6 +463,12 @@ void WindowManager::unmanage(HWND hwnd) {
   mSettling.remove(hwnd);
   mPlacedAt.remove(hwnd);
   if (tiled) relayout(workspace);
+  // Hyprland's close_special_on_empty: its last window gone, nothing holds it open.
+  if (workspace < 0 && workspace == mSpecialShown) {
+    bool empty = true;
+    for (const auto& w : std::as_const(mWindows)) empty &= w.workspace != workspace;
+    if (empty) QMetaObject::invokeMethod(this, [this, workspace] { if (mSpecialShown == workspace) dismissSpecial(); }, Qt::QueuedConnection);
+  }
   updateFullscreenBar();
   mFocusOrder.removeAll(hwnd);
   if (mDrag.hwnd == hwnd) mDrag = {};
@@ -991,8 +997,21 @@ void WindowManager::toggleSpecial(const QString& name) {
       break;
     }
   }
+  // One that came while it was closed never had the focus.
+  for (auto w = mWindows.cbegin(); !top && w != mWindows.cend(); ++w)
+    if (w->workspace == id) top = w->hwnd;
   if (top) activate(top);
+  if (mConsoleSeed.hasExpired()) seedConsole();
   emit rawEvent(QStringLiteral("activespecial"), QStringLiteral("special:%1,%2").arg(name, mMonitors[mSpecialMonitor].name));
+}
+
+bool WindowManager::seedConsole() {
+  if (!mSpecialShown || !isConsole(mSpecialShown)) return false;
+  for (const auto& w : std::as_const(mWindows))
+    if (w.workspace == mSpecialShown) return false;
+  mConsoleSeed = QDeadlineTimer(15000);
+  emit consoleEmpty();
+  return true;
 }
 
 void WindowManager::moveActiveToSpecial(const QString& name, bool follow) {
@@ -1308,8 +1327,16 @@ QRect WindowManager::tilingArea(int workspace, int* gap) const {
   const int out = mNoGaps ? 0 : qRound(kGapsOut * scale);
   // Hyprland's gaps_in pads every window, so two neighbours sit 2 * gaps_in apart.
   if (gap) *gap = mNoGaps ? 0 : 2 * qRound(kGapsIn * scale);
-  // A special workspace lies over the monitor's own, a margin in from it.
-  if (workspace < 0) return work.adjusted(work.width() / 12, work.height() / 12, -work.width() / 12, -work.height() / 12);
+  if (isConsole(workspace)) {
+    // Omarchy's qconsole.lua: the upper half of the work area, flush with its top; one
+    // window alone is a panel in the middle, twice as wide as it is tall.
+    if (gap) *gap = 0;
+    const auto tree = mTrees.find(workspace);
+    const bool alone = tree == mTrees.end() || tree->second->windows().size() <= 1;
+    const int tall = work.height() / 2;
+    const int wide = alone ? qMin(work.width(), tall * 2) : work.width();
+    return QRect(work.x() + (work.width() - wide) / 2, work.y(), wide, tall);
+  }
   return work.adjusted(out, out, -out, -out);
 }
 
@@ -2117,7 +2144,7 @@ void WindowManager::tileNewWindow(HWND hwnd) {
   // How small it goes, asked before it is placed: the layout makes room for it once,
   // rather than learning it from the window refusing its tile.
   measureMinSize(*it);
-  if (tooCrowded(it->workspace, hwnd)) {
+  if (it->workspace > 0 && tooCrowded(it->workspace, hwnd)) {
     // No room for another tile here: the window opens on the next free workspace.
     const int mon = monitorOfWorkspace(it->workspace);
     if (const int free = freeWorkspace(mon, it->workspace)) {
@@ -2140,6 +2167,18 @@ void WindowManager::tileNewWindow(HWND hwnd) {
 // (or fitted) once it has settled.
 void WindowManager::newWindow(HWND hwnd) {
   manage(hwnd);
+  // As in Hyprland, on the special workspace open over the monitor in use: beneath, it
+  // would open in the dark. The console's agent takes a while to start: it goes there
+  // even when the console was closed meanwhile.
+  if (auto n = mWindows.find(hwnd); n != mWindows.end() && !IsIconic(hwnd)) {
+    const bool terminal = n->className == QLatin1String("CASCADIA_HOSTING_WINDOW_CLASS") || n->className == QLatin1String("ConsoleWindowClass");
+    if (terminal && !mConsoleSeed.hasExpired()) {
+      n->workspace = specialId(QStringLiteral("qconsole"));
+      mConsoleSeed = QDeadlineTimer(0);
+    } else if (mSpecialShown && mSpecialMonitor == mFocusedMonitor) {
+      n->workspace = mSpecialShown;
+    }
+  }
   // One to be tiled stays out of sight until it is in its tile: no jump from where it
   // opened, and its size can be measured unseen.
   if (auto n = mWindows.find(hwnd); n != mWindows.end() && isTiled(layoutOf(n->workspace)) &&
@@ -2151,7 +2190,15 @@ void WindowManager::newWindow(HWND hwnd) {
   }
   // New windows often place themselves right after showing: tile (or fit) them once
   // they settle.
-  QTimer::singleShot(250, this, [this, hwnd] { tileNewWindow(hwnd); });
+  QTimer::singleShot(250, this, [this, hwnd] {
+    tileNewWindow(hwnd);
+    // For a special workspace closed meanwhile, and too new to be cloaked before: now.
+    auto it = mWindows.find(hwnd);
+    if (it == mWindows.end() || it->workspace > 0 || it->workspace == mSpecialShown || it->hiddenByUs) return;
+    setShown(*it, false);
+    writeJournal();
+    if (GetForegroundWindow() == hwnd) focusWorkspace(activeWorkspace());
+  });
   // Hyprland focuses a new window. Windows doesn't when the app was started through
   // Explorer (the launcher, the dock): it opened behind the window that had the focus.
   // After it is placed and shown, so on the workspace it ended up on.
@@ -2171,7 +2218,10 @@ void WindowManager::showPlaced(HWND hwnd) {
     auto it = mWindows.find(hwnd);
     if (it == mWindows.end() || !it->placing) return;
     it->placing = false;
-    if (it->workspace == activeOn(monitorOfWorkspace(it->workspace))) setShown(*it, true);
+    if (it->workspace == activeOn(monitorOfWorkspace(it->workspace)) || it->workspace == mSpecialShown) {
+      setShown(*it, true);
+      if (it->workspace < 0) SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); // over the dim
+    }
     writeJournal();
   });
 }
@@ -2290,7 +2340,7 @@ void WindowManager::refreshBorder() {
   // Omarchy's border_size = 2 (logical pixels). None on a full-screen window, a hidden
   // or minimized one, or one being dragged by its own title bar (it follows anyway).
   auto it = mWindows.constFind(mActive);
-  if (it == mWindows.cend() || mNoGaps || it->hiddenByUs || it->fullscreen == 1 || !IsWindowVisible(mActive) || IsIconic(mActive) ||
+  if (it == mWindows.cend() || mNoGaps || it->hiddenByUs || it->fullscreen == 1 || isConsole(it->workspace) || !IsWindowVisible(mActive) || IsIconic(mActive) ||
       isCloaked(mActive)) {
     mBorder.hide();
     return;

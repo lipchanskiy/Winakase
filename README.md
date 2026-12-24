@@ -45,7 +45,10 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
   - **floating**;
   - **scrolling**: columns on a strip wider than the screen; the view follows focus.
 - **Groups.** Super + G stacks windows as tabs in one tile, with a tab bar.
-- **Scratchpad and Quake console.** Super + S and Super + \`.
+- **Scratchpad.** Super + S brings up a workspace of its own over the one you are on.
+- **The agent in the Quake console.** Super + \` drops down the coding agent you chose, over any workspace.
+  The first time it asks which one, and installs it if it isn't there. **Setup › Defaults** in the menu
+  changes the agent, and whether it works on its own or asks first.
 - Dialogs and settings windows float instead of reshuffling your tiles.
 - New windows open straight into their tile with no jumping. The layout measures how small each app can go
   before placing it.
@@ -98,6 +101,7 @@ Winakase reads Omarchy's own binding files, so the keys are Omarchy's. The every
 | Super + Alt + arrows | Move window into a group |
 | Super + Alt + Tab | Next window in group |
 | Super + S / Super + Alt + S | Scratchpad / move window to it |
+| Super + \` / Super + Shift + \` | Quake console with the agent / move window to it |
 | Super + Tab | Next workspace |
 | Alt + Tab | Next window |
 | Super + O / Super + M | Pop a window out / minimize it to the dock |

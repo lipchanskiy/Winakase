@@ -297,6 +297,7 @@ int main(int argc, char* argv[]) {
   // user's programs: those must not inherit the shell's sandbox HOME.
   qputenv("WINAKASE_USER_HOME", qgetenv("HOME"));
   qputenv("HOME", qs::posixPath(paths.home).toUtf8());
+  qputenv("WINAKASE_EXE", QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe")).toUtf8());
   qputenv("OMARCHY_PATH", qs::posixPath(paths.omarchy).toUtf8());
   qputenv("XDG_RUNTIME_DIR", qs::posixPath(paths.sandbox + QStringLiteral("/run")).toUtf8());
   // LC_MEASUREMENT, as a Linux session sets it: Omarchy picks Celsius or Fahrenheit (and
@@ -464,6 +465,10 @@ int main(int argc, char* argv[]) {
                             problems.mid(0, 5).join(QLatin1Char('\n'))});
     });
     if (manageWindows) hotkeys.start();
+    // Omarchy's qconsole.lua: a console with nothing in it gets the default agent, or the
+    // agents panel to choose one.
+    QObject::connect(&windowManager, &wm::WindowManager::consoleEmpty, &app,
+                     [] { qs::launchDetached({QStringLiteral("omarchy-agent"), QStringLiteral("--pick")}); });
     if (qEnvironmentVariableIsSet("WINAKASE_SELFTEST")) QTimer::singleShot(3000, &app, runSelfTest);
   }
   // Testing aid: run one command (a JSON argv) through Quickshell.execDetached's path.

@@ -101,7 +101,17 @@ for id, label, uri, icon in [
     settings("setup." + id, label, uri, G[icon])
 # Omarchy's Setup > Defaults, for what Winakase launches: the browser of Super+Shift+B and
 # the editor of Super+Shift+N. Windows lets no program change its own default browser.
-row("setup.default", "Defaults", description="Browser and editor for Winakase's hotkeys")
+row("setup.default", "Defaults", description="Agent, browser and editor for Winakase's hotkeys")
+# Super + ` opens the agent in the Quake console. One that isn't there is installed first.
+row("setup.default.agent", "Agent", G["ai"], title="Default Agent")
+for key, label in [("claude", "Claude Code"), ("codex", "Codex"), ("copilot", "GitHub Copilot"), ("opencode", "OpenCode"),
+                   ("grok", "Grok"), ("devin", "Devin"), ("kimi", "Kimi")]:
+    row("setup.default.agent." + key, label, G["ai"], checked="winakase-agent " + key, action="omarchy-default-agent --select " + key)
+row("setup.default.agent-permissions", "Agent Permissions", G["shield"], title="Agent Permissions")
+row("setup.default.agent-permissions.auto", "Works on its own", G["ai"], checked="winakase-agent works-alone", action="winakase-agent-permissions auto",
+    description="As Omarchy starts it: it rarely stops to ask")
+row("setup.default.agent-permissions.ask", "Asks first", G["shield"], checked="winakase-agent asks", action="winakase-agent-permissions ask",
+    description="It asks before it changes files or runs commands")
 row("setup.default.browser", "Browser", title="Default Browser")
 for key, label, exe in [("chrome", "Chrome", "chrome"), ("edge", "Edge", "msedge"), ("firefox", "Firefox", "firefox"),
                         ("brave", "Brave", "brave"), ("zen", "Zen", "zen"), ("chromium", "Chromium", "chromium")]:

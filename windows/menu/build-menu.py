@@ -219,6 +219,10 @@ for id in [i for i in omarchy if i.startswith("install.style.") and (i in ("inst
     if entry.get("action", "").startswith("omarchy-install-font"): entry["action"] = "omarchy-launch-floating-terminal-with-presentation " + shlex.quote(entry["action"])
     items[id] = entry
 for id in ("remove.theme", "update.themes"): items[id] = dict(omarchy[id])
+wallpapers = "omarchy-launch-floating-terminal-with-presentation 'winakase-wallpapers %s'"
+row("install.style.wallpapers", "Omarchy's Wallpapers", omarchy["install.style.background"].get("icon"), action=wallpapers % "install",
+    when="! winakase-has-wallpapers", description="About 80 MB, from Omarchy's repository on GitHub")
+row("remove.wallpapers", "Omarchy's Wallpapers", omarchy["install.style.background"].get("icon"), action=wallpapers % "remove", when="winakase-has-wallpapers")
 
 # ---------------------------------------------------------------- update
 row("update.everything", "Everything", G["package"], action="omarchy-launch-floating-terminal-with-presentation omarchy-update", description="Apps, the Store, themes, Windows and Winakase")

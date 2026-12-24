@@ -67,6 +67,9 @@ if ($env:WINAKASE_EXE) {
   if (-not $LASTEXITCODE) { Invoke-Step 'Extra themes' { & $env:WINAKASE_EXE --run omarchy-theme-update } }
 }
 
+$wallpapers = Join-Path $PSScriptRoot 'winakase-wallpapers.ps1'
+if ($env:WINAKASE_WALLPAPERS -and (Test-Path "$env:WINAKASE_WALLPAPERS\version")) { Invoke-Step "Omarchy's wallpapers" { & $wallpapers update } }
+
 Write-Step 'Windows'
 $restart = $false
 try {

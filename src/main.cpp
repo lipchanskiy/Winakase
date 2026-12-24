@@ -52,6 +52,7 @@
 #include <QLocale>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QtPlugin>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -70,6 +71,8 @@
 #include <tlhelp32.h>
 
 using namespace winakase;
+
+Q_IMPORT_PLUGIN(WebpPlugin) // src/webp.cpp
 
 namespace {
 
@@ -318,6 +321,7 @@ int main(int argc, char* argv[]) {
   qputenv("HOME", qs::posixPath(paths.home).toUtf8());
   qputenv("WINAKASE_VERSION", winakase::paths().version.toUtf8());
   qputenv("WINAKASE_EXE", QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe")).toUtf8());
+  qputenv("WINAKASE_WALLPAPERS", QDir::toNativeSeparators(paths.sandbox + QStringLiteral("/wallpapers")).toUtf8());
   qputenv("OMARCHY_PATH", qs::posixPath(paths.omarchy).toUtf8());
   qputenv("XDG_RUNTIME_DIR", qs::posixPath(paths.sandbox + QStringLiteral("/run")).toUtf8());
   // LC_MEASUREMENT, as a Linux session sets it: Omarchy picks Celsius or Fahrenheit (and
@@ -374,6 +378,7 @@ int main(int argc, char* argv[]) {
   qs::followStayAwake(paths.home + QStringLiteral("/.local/state/omarchy/indicators"));
   startBridge();
   offerGit();
+  offerWallpapers();
   // The notification area: with the taskbar gone the bar's tray shows it.
   qs::Pipewire audio;
   qs::registerAudio(&audio);

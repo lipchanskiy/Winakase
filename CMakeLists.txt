@@ -20,7 +20,7 @@ add_executable(winakase-shell
   src/clicommands.cpp src/clicommands.h src/userkeys.cpp src/userkeys.h src/record.cpp src/record.h
   src/gitoffer.cpp src/gitoffer.h src/git_bash.h
   src/selftest.cpp src/selftest.h
-  src/stage.cpp src/stage.h
+  src/stage.cpp src/stage.h src/webp.cpp
   src/log.cpp src/log.h
   src/qs/register.cpp src/qs/register.h
   src/qs/core.cpp src/qs/core.h
@@ -51,6 +51,7 @@ target_compile_definitions(winakase-shell PRIVATE
   NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE
 )
 target_include_directories(winakase-shell PRIVATE src)
+set_source_files_properties(src/webp.cpp PROPERTIES COMPILE_DEFINITIONS QT_STATICPLUGIN)
 # Release builds are GUI programs: started at sign-in or from Start, no console window.
 # Development keeps the console (Ctrl+C stops the shell and restores the windows).
 option(WINAKASE_GUI "Build without a console window" OFF)

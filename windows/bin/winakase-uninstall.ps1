@@ -35,6 +35,8 @@ if ($failed) {
   exit 1
 }
 if ($restore) { 'Windows and your apps look as they did before.' }
+$data = if ($env:WINAKASE_DATA) { $env:WINAKASE_DATA } else { "$env:LOCALAPPDATA\Winakase" }
+if (Test-Path "$data\wallpapers\version") { if ($dry) { "would delete $data\wallpapers" } else { Remove-Item "$data\wallpapers" -Recurse -Force } }
 
 $package = Get-AppxPackage -Name Winakase | Where-Object { $folder.StartsWith($_.InstallLocation, 'OrdinalIgnoreCase') } | Select-Object -First 1
 if (-not $package) { "This copy of Winakase isn't installed. Delete its folder: $folder"; exit 0 }

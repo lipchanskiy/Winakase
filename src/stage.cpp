@@ -361,7 +361,7 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
     QString image = ours ? copyWindowsWallpaper(out.home + QStringLiteral("/.config/omarchy/backgrounds/") + themeName) : current;
     if (image.isEmpty()) {
       const QStringList images = QDir(themeDir + QStringLiteral("/backgrounds"))
-                                     .entryList({QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.png")}, QDir::Files, QDir::Name);
+                                     .entryList({QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.png"), QStringLiteral("*.webp")}, QDir::Files, QDir::Name);
       for (const QString& name : images) {
         if (name != QLatin1String("winakase.png")) {
           image = themeDir + QStringLiteral("/backgrounds/") + name;

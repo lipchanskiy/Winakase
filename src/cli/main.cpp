@@ -288,6 +288,9 @@ int wmain(int argc, wchar_t** argv) {
   std::wstring omarchy = data + L"\\stage\\omarchy";
   if (!exists(omarchy + L"\\themes")) omarchy = installed ? resources + L"\\omarchy" : resources + L"\\vendor\\omarchy";
   SetEnvironmentVariableW(L"OMARCHY_PATH", unixPath(omarchy).c_str());
+  // Omarchy's wallpapers, when the user has them (winakase-wallpapers.ps1).
+  SetEnvironmentVariableW(L"WINAKASE_WALLPAPERS", (data + L"\\wallpapers").c_str());
+  SetEnvironmentVariableW(L"OMARCHY_PACKAGED_THEMES_PATH", unixPath(data + L"\\wallpapers\\themes").c_str());
   // Only the prepared folder: /usr/bin is Git's here, not Omarchy's packages.
   SetEnvironmentVariableW(L"OMARCHY_SYSTEM_BIN_DIR", L"/nonexistent");
   SetEnvironmentVariableW(L"WINAKASE_CLI", unixPath(dir + L"\\winakase.exe").c_str());

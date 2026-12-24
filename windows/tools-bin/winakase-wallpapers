@@ -1,0 +1,3 @@
+#!/bin/bash
+# Omarchy's wallpapers: windows/bin/winakase-wallpapers.ps1.
+exec "$WINAKASE_PWSH" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$WINAKASE_SCRIPTS/winakase-wallpapers.ps1" "$@"

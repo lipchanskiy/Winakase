@@ -69,6 +69,10 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
   the other apps keep the last theme.
 - Claude Code, Herdr and Pi get a theme named after Omarchy, to choose in their own settings.
 - **Appearance › Apps That Follow** leaves an app out. It gets the look back that it had before its first theme.
+- Every theme can have Omarchy's own wallpapers. Winakase asks once whether to download them, about 80 MB from
+  [Omarchy's repository](https://github.com/omacom/omarchy-themes-backgrounds) (MIT licence), and checks them against
+  the sum in Omarchy's package. Without them themes have a plain one drawn in their colours. Later:
+  **Install › Style › Omarchy's Wallpapers**, and **Remove** to drop them.
 - **Install › Style** adds themes from their Git repositories, wallpapers and fonts. The font is the shell's and
   Windows Terminal's.
 
@@ -79,8 +83,9 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - Panels that run the real thing: what plays, sound, Wi-Fi, Bluetooth, the battery and Windows' power mode, the
   screen's brightness and a night light. A remote session has no brightness to set. Scale and resolution still
   open Windows Settings.
-- One update for winget and the Store, scoop, Chocolatey, mise, extra themes and Windows: `winakase update`, or
-  **Update › Everything**. `winakase update --check` only lists what there is; a new Winakase is only announced.
+- One update for winget and the Store, scoop, Chocolatey, mise, extra themes, Omarchy's wallpapers and Windows:
+  `winakase update`, or **Update › Everything**. `winakase update --check` only lists what there is; a new Winakase
+  is only announced.
 - Clipboard history and emoji in Omarchy's panels. The history is a file in your profile; copies that
   password managers mark as secret stay out of it.
 - Reminders, screen zoom, and dictation through Windows' voice typing.

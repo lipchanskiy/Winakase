@@ -2,7 +2,9 @@
 
 #include "git_bash.h"
 #include "paths.h"
+#include "qs/commands.h"
 
+#include <QCoreApplication>
 #include <QFile>
 
 #include <shellapi.h>
@@ -30,6 +32,25 @@ void offerGit() {
     if (git::install(true) && !git::findBash().empty()) return;
     if (MessageBoxW(nullptr, L"Git couldn't be installed. Open its download page?", L"Winakase", MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES)
       ShellExecuteW(nullptr, L"open", git::kDownloadPage, nullptr, nullptr, SW_SHOWNORMAL);
+  }).detach();
+}
+
+void offerWallpapers() {
+  if (git::findBash().empty() || !qEnvironmentVariableIsEmpty("WINAKASE_INSTANCE")) return;
+  const QString asked = paths().data + QStringLiteral("/run/wallpapers-asked");
+  if (QFile::exists(asked) || QFile::exists(paths().data + QStringLiteral("/wallpapers/version"))) return;
+  if (QFile f(asked); f.open(QIODevice::WriteOnly)) f.write("Winakase asked to download Omarchy's wallpapers. Delete this file to be asked again.\n");
+  std::thread([] {
+    const int answer = MessageBoxW(nullptr,
+                                   L"Download Omarchy's wallpapers? Every theme gets its own.\n\n"
+                                   L"About 80 MB, from Omarchy's repository on GitHub (omacom/omarchy-themes-backgrounds, MIT licence).\n\n"
+                                   L"Without them themes have a plain one drawn in their colours. "
+                                   L"You can get them later: Install > Style > Omarchy's Wallpapers.",
+                                   L"Winakase", MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND);
+    if (answer != IDYES) return;
+    QMetaObject::invokeMethod(QCoreApplication::instance(), [] {
+      qs::launchDetached({QStringLiteral("winakase-wallpapers"), QStringLiteral("install"), QStringLiteral("--quiet")});
+    }, Qt::QueuedConnection);
   }).detach();
 }
 

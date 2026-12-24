@@ -173,6 +173,8 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
       // names, not those of Omarchy's that lead to them.
       if (name == QLatin1String("omarchy-theme-set") || name == QLatin1String("omarchy-theme-bg-next") || name == QLatin1String("omarchy-theme-bg-switcher"))
         text.replace("/.local/state/omarchy/", "/.local/state/winakase/").replace("/.config/omarchy/", "/.config/winakase/");
+      // Git's cp is older than --update=none, which is what -n means.
+      text.replace("cp -r --update=none ", "cp -rn ");
       // The shell knows it as /C:/... or C:/...
       if (name == QLatin1String("omarchy-theme-bg-next"))
         text.replace("  INDEX=-1\n", "  [[ $CURRENT_BACKGROUND != /[A-Za-z]:* ]] || CURRENT_BACKGROUND=${CURRENT_BACKGROUND#/}\n"

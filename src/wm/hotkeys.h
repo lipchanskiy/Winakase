@@ -4,6 +4,7 @@
 // Explorer owns (Win+1..0, Win+Tab, ...) can be taken over the way Omarchy binds them.
 
 #include <QHash>
+#include <QSet>
 #include <QObject>
 #include <QString>
 
@@ -37,6 +38,9 @@ public:
   bool bindOnce(const QString& chord, const QString& description, std::function<void()> action);
   // Presses Ctrl (+ Shift) + key in the focused window, also with Super held down.
   void sendCtrl(DWORD vk, bool shift);
+  // While set, every key but the modifiers goes to it instead of to the windows: the one
+  // that chooses a part of the screen, which leaves the focus where it is.
+  void setGrab(std::function<void(DWORD vk, quint8 mods)> grab) { mGrab = std::move(grab); }
   bool start();
   // What is bound, in binding order, as Omarchy's keybindings list shows it:
   // "<chord> → <description>\twinakase\t<chord>" (selecting one runs it).
@@ -74,6 +78,8 @@ private:
   QHash<quint32, Binding> mBindings;
   QList<quint32> mOrder;
   void superUsed();
+  std::function<void(DWORD, quint8)> mGrab;
+  QSet<DWORD> mGrabbed; // pressed under a grab: their release is ours too
   DWORD mSuperHeld = 0; // the Win key held down on the keyboard, else 0
   DWORD mOnceHeld = 0;  // the key of a bindOnce chord, until it is let go
   bool mSuperUsed = false; // a Super chord fired while Super was held

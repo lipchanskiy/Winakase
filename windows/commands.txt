@@ -88,6 +88,10 @@ omarchy-bar                            as-is
 omarchy-restart-hyprctl                as-is
 omarchy-audio-input-mute               as-is
 omarchy-hyprland-toggle                as-is
+omarchy-reminder                       as-is
+omarchy-notification-time              as-is
+omarchy-language                       as-is
+omarchy-locale-session                 as-is
 omarchy-hyprland-window-pop            as-is
 omarchy-hyprland-window-minimize       as-is
 omarchy-hyprland-window-width          as-is
@@ -96,6 +100,9 @@ omarchy-hyprland-window-single-square-aspect-toggle as-is
 
 # The running shell
 hyprctl                                shell
+omarchy-capture-screenshot             shell
+omarchy-capture-text                   shell
+omarchy-capture-color                  shell
 omarchy-shell                          shell
 omarchy-launch-browser                 shell
 omarchy-launch-webapp                  shell

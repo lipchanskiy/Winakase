@@ -4,6 +4,7 @@
 #include "qs/hyprland.h"
 #include "qs/ipc.h"
 #include "wm/hotkeys.h"
+#include "wm/zoom.h"
 #include "wm/wm.h"
 
 #include <QDir>
@@ -156,6 +157,10 @@ void setupBindings(wm::Hotkeys& hotkeys, wm::WindowManager& wm, const QString& o
   hotkeys.bindOnce(QStringLiteral("SUPER + C"), QStringLiteral("Universal copy"), edit('C', true));
   hotkeys.bindOnce(QStringLiteral("SUPER + V"), QStringLiteral("Universal paste"), edit('V', true));
   hotkeys.bindOnce(QStringLiteral("SUPER + X"), QStringLiteral("Universal cut"), edit('X', false));
+
+  // utilities.lua binds these to functions of its own (cursor.zoom_factor).
+  hotkeys.bind(QStringLiteral("SUPER + CTRL + Z"), QStringLiteral("Zoom in"), [] { wm::zoomBy(1); });
+  hotkeys.bind(QStringLiteral("SUPER + CTRL + ALT + Z"), QStringLiteral("Reset zoom"), [] { wm::zoomReset(); });
 
   // utilities.lua binds these in a loop: SUPER + CTRL + 1..9 open the bar's panels in order.
   for (int panel = 1; panel <= 9; panel++) {

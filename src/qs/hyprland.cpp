@@ -62,7 +62,8 @@ QVariantMap HyprToplevel::lastIpcObject() const {
   // By the monitor: an old app's own DPI is 96 whatever it is shown at.
   auto* on = mWorkspace && mWorkspace->mMonitor ? mWorkspace->mMonitor.data() : qobject_cast<HyprMonitor*>(gInstance->focusedMonitor());
   const qreal scale = on && on->scale > 0 ? on->scale : 1;
-  return {{QStringLiteral("at"), QVariantList{qRound(r.left / scale), qRound(r.top / scale)}},
+  const int left = on ? on->x : 0, top = on ? on->y : 0; // where the monitor starts isn't scaled
+  return {{QStringLiteral("at"), QVariantList{left + qRound((r.left - left) / scale), top + qRound((r.top - top) / scale)}},
           {QStringLiteral("size"), QVariantList{qRound((r.right - r.left) / scale), qRound((r.bottom - r.top) / scale)}},
           {QStringLiteral("floating"), floating}, {QStringLiteral("pinned"), pinned}, {QStringLiteral("fullscreen"), fullscreen},
           {QStringLiteral("tags"), tags},

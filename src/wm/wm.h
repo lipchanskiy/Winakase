@@ -34,6 +34,8 @@ namespace winakase::wm {
 // Returns whether it got there.
 bool takeForeground(HWND hwnd);
 
+QString screenName(const QString& deviceName); // as ShellScreen::name() has it
+
 struct Window {
   HWND hwnd = nullptr;
   int workspace = 0;
@@ -145,7 +147,8 @@ public:
   void togglePin();
   void tagWindow(const QString& tag); // "+name", "-name" or "name" to toggle
   void centerWindow();
-  void moveWindowTo(int x, int y);        // logical pixels, on its monitor
+  COLORREF borderColor() const { return mBorderColor; }
+  void moveWindowTo(int x, int y);        // logical pixels, as hyprctl gives them
   void resizeWindowTo(int width, int height);
   QString specialName(int id) const { return mSpecialIds.key(id); }
   // Omarchy's window toggles (~/.local/state/omarchy/toggles/hypr): what `hyprctl reload` re-reads.

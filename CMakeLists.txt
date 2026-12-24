@@ -32,6 +32,8 @@ add_executable(winakase-shell
   src/qs/commands.cpp src/qs/commands.h
   src/qs/hyprland.cpp src/qs/hyprland.h
   src/qs/tray.cpp src/qs/tray.h
+  src/qs/capture.cpp src/qs/capture.h src/qs/timers.cpp src/qs/timers.h
+  src/wm/zoom.cpp src/wm/zoom.h
   src/qs/apps.cpp src/qs/apps.h
   src/qs/audio.cpp src/qs/audio.h
   src/qs/networking.cpp src/qs/networking.h
@@ -62,4 +64,4 @@ target_compile_definitions(winakase PRIVATE WINAKASE_SOURCE_DIR="${CMAKE_SOURCE_
 set_target_properties(winakase PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 target_link_libraries(winakase PRIVATE advapi32)
 
-target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 shlwapi d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp advapi32)
+target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 shlwapi d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp advapi32 magnification)

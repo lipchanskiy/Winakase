@@ -23,15 +23,15 @@
 #include <utility>
 
 namespace winakase::wm {
-namespace {
-
-WindowManager* gInstance = nullptr;
-
 QString screenName(const QString& deviceName) {
   QString n = deviceName;
   if (n.startsWith(QLatin1String("\\\\.\\"))) n = n.mid(4);
   return n;
 }
+
+namespace {
+
+WindowManager* gInstance = nullptr;
 
 QString windowText(HWND hwnd) {
   wchar_t buf[512];
@@ -1916,7 +1916,8 @@ void WindowManager::moveWindowTo(int x, int y) {
   if (!monitorRects(mon, &full, nullptr)) return;
   QRect r = visibleRect(it->hwnd);
   if (QDateTime::currentMSecsSinceEpoch() - it->askedAt < 1000) r.setSize(it->askedSize);
-  r.moveTo(full.left() + qRound(x * scaleOf(mon)), full.top() + qRound(y * scaleOf(mon)));
+  // Hyprland's coordinates: from the first monitor's corner, scaled within each one.
+  r.moveTo(full.left() + qRound((x - full.left()) * scaleOf(mon)), full.top() + qRound((y - full.top()) * scaleOf(mon)));
   placeVisible(it->hwnd, r);
 }
 

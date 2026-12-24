@@ -63,9 +63,12 @@ row("appearance.workspace-layout.floating", "Floating", G["float"], action="omar
 
 # ---------------------------------------------------------------- trigger
 row("trigger.capture", "Capture", G["camera"])
-settings("trigger.capture.screenshot", "Screenshot", "ms-screenclip:", G["camera"], "Snipping Tool")
+for id in ["screenshot", "text", "color"]:
+    row("trigger.capture." + id, omarchy["trigger.capture." + id]["label"], action=omarchy["trigger.capture." + id]["action"])
 row("trigger.capture.screenrecord", "Screenrecord", G["video"], description="Snipping Tool",
     action="winakase-open app Microsoft.ScreenSketch_8wekyb3d8bbwe!App")
+for id in ["", ".set", ".show", ".clear"]:
+    items["trigger.reminder" + id] = dict(omarchy["trigger.reminder" + id])
 row("trigger.emoji", "Emoji", G["smile"], action="winakase-system emoji")
 row("trigger.clipboard-history", "Clipboard History", G["clipboard"], action="winakase-system clipboard")
 row("trigger.task-manager", "Task Manager", G["tasks"], action="winakase-open taskmgr.exe")

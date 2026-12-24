@@ -60,6 +60,9 @@ DWORD parseKey(const QString& name) {
     if (code == 49) return VK_OEM_3;
     if (code == 20) return VK_OEM_MINUS;
     if (code == 21) return VK_OEM_PLUS; // the = key
+    if (code == 34) return VK_OEM_4;    // [
+    if (code == 35) return VK_OEM_6;    // ]
+    if (code == 201) return VK_F23;     // the Copilot key, with Super + Shift
     return 0;
   }
   if (k.size() == 1 && (k.at(0).isLetterOrNumber())) return DWORD(k.at(0).unicode());
@@ -73,6 +76,7 @@ DWORD parseKey(const QString& name) {
       {QStringLiteral("BACKSPACE"), VK_BACK}, {QStringLiteral("DELETE"), VK_DELETE}, {QStringLiteral("SLASH"), VK_OEM_2},
       {QStringLiteral("XF86AUDIORAISEVOLUME"), VK_VOLUME_UP}, {QStringLiteral("XF86AUDIOLOWERVOLUME"), VK_VOLUME_DOWN},
       {QStringLiteral("XF86AUDIOMUTE"), VK_VOLUME_MUTE},
+      {QStringLiteral("PRINT"), VK_SNAPSHOT},
       {QStringLiteral("HOME"), VK_HOME},       {QStringLiteral("END"), VK_END},
   };
   if (auto it = named.constFind(k); it != named.cend()) return *it;
@@ -124,10 +128,11 @@ bool Hotkeys::bind(const QString& chord, const QString& description, std::functi
   // Omarchy's X11 key codes read as the keys they are.
   QString shown = chord;
   static const QRegularExpression code(QStringLiteral(R"(code:(\d+))"));
-  for (auto m = code.match(shown); m.hasMatch(); m = code.match(shown)) {
+  if (const auto m = code.match(shown); m.hasMatch()) {
+    static const QHash<int, QString> names{{19, QStringLiteral("0")}, {20, QStringLiteral("-")}, {21, QStringLiteral("=")}, {34, QStringLiteral("[")},
+                                           {35, QStringLiteral("]")}, {49, QStringLiteral("`")}, {201, QStringLiteral("Copilot")}};
     const int c = m.captured(1).toInt();
-    const QString name = c >= 10 && c <= 18 ? QString::number(c - 9) : c == 19 ? QStringLiteral("0") : c == 49 ? QStringLiteral("`")
-                       : c == 20 ? QStringLiteral("-") : c == 21 ? QStringLiteral("=") : m.captured(0);
+    const QString name = c >= 10 && c <= 18 ? QString::number(c - 9) : names.value(c, m.captured(0));
     shown.replace(m.capturedStart(), m.capturedLength(), name);
   }
   mBindings.insert(k, Binding{shown, description, std::move(action)});
@@ -253,9 +258,17 @@ bool Hotkeys::onKey(DWORD vk, bool down, bool injected) {
   }
   if (!down) {
     if (vk == mOnceHeld) mOnceHeld = 0;
-    return false;
+    return mGrabbed.remove(vk);
   }
   const quint8 mods = currentMods();
+  if (static const QSet<DWORD> modifiers{VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT}; mGrab && !modifiers.contains(vk)) {
+    mGrabbed.insert(vk);
+    if (mods & Super) superUsed();
+    QMetaObject::invokeMethod(this, [this, vk, mods] {
+      if (const auto grab = mGrab) grab(vk, mods);
+    }, Qt::QueuedConnection);
+    return true;
+  }
   auto it = mBindings.constFind(key(mods, vk));
   if (it == mBindings.cend()) return false;
   if (mods & Super) superUsed();

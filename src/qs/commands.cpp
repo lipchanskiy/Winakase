@@ -1,7 +1,9 @@
 #include "commands.h"
 #include "notifications.h"
 #include "audio.h"
+#include "capture.h"
 #include "keyboard.h"
+#include "timers.h"
 #include <QDateTime>
 #include <QImageReader>
 
@@ -651,6 +653,21 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   const QString name = programName(command);
   if (name == QLatin1String("hyprctl")) return hyprctl(command.mid(1), result);
   if (menuGuards(command, result)) return true;
+  if (name.startsWith(QLatin1String("omarchy-capture-"))) {
+    QString error;
+    if (capture::run(QStringList{name} + command.mid(1), error)) {
+      if (!error.isEmpty()) {
+        qWarning("capture: %s", qPrintable(error));
+        result.err = "winakase: " + error.toUtf8() + '\n';
+        result.exitCode = 1;
+      }
+      return true;
+    }
+  }
+  if (name == QLatin1String("winakase-timer")) {
+    result.exitCode = timers::run(command.mid(1), result.out) ? 0 : 1;
+    return true;
+  }
   if (name == QLatin1String("winakase-notify")) {
     QString error;
     const int id = NotificationServer::notify(command.mid(1), error);
@@ -843,7 +860,9 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
 bool canRun(const QStringList& command) {
   static const QSet<QString> inProcess{QStringLiteral("hyprctl"), QStringLiteral("omarchy-shell"), QStringLiteral("omarchy-launch-browser"),
                                        QStringLiteral("omarchy-launch-webapp"), QStringLiteral("omarchy-audio-output-volume"), QStringLiteral("omarchy-input-method"),
-                                       QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle")};
+                                       QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle"),
+                                       QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),
+                                       QStringLiteral("omarchy-capture-color")};
   QString program;
   QStringList args;
   return !command.isEmpty() && (inProcess.contains(command.first()) || resolveScript(command, program, args));

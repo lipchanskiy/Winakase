@@ -1,0 +1,23 @@
+#!/bin/bash
+# systemctl for Windows: only the user's timers made by systemd-run.
+#   systemctl --user list-timers [--all] [--output=json] [--no-legend] [--no-pager] [pattern]
+#   systemctl --user stop <unit...>
+user=0 json= words=()
+for arg; do
+  case $arg in
+  --user) user=1 ;;
+  --output=json) json=json ;;
+  --all | --no-legend | --no-pager | --quiet | -q) ;;
+  -*) echo "systemctl: $arg is not supported on Windows" >&2; exit 1 ;;
+  *) words+=("$arg") ;;
+  esac
+done
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+if ((user)); then
+  case ${words[0]-} in
+  list-timers) exec "$WINAKASE_CLI" --in-shell winakase-timer list "${words[1]:-*}" $json ;;
+  stop) exec "$WINAKASE_CLI" --in-shell winakase-timer stop "${words[@]:1}" ;;
+  esac
+fi
+echo "systemctl: Windows has no systemd; only the user's timers are here" >&2
+exit 1

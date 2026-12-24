@@ -16,6 +16,7 @@
 #include "qs/register.h"
 #include "qs/audio.h"
 #include "qs/networking.h"
+#include "qs/timers.h"
 #include "qs/tray.h"
 #include "qs/wintoasts.h"
 #include "paths.h"
@@ -233,7 +234,8 @@ int main(int argc, char* argv[]) {
   // One shell per user session: a second one would fight the first for the windows, the
   // hotkeys and the taskbar. The mutex is held until the process ends, a crash included.
   // Except a test one without a screen (tools/test/headless.sh), which takes neither.
-  const std::wstring instance = QGuiApplication::platformName() == QLatin1String("offscreen") ? qEnvironmentVariable("WINAKASE_INSTANCE").toStdWString() : std::wstring();
+  // Asked to quit, a test shell by its name alone: never the user's in its place.
+  const std::wstring instance = cli.isSet(QStringLiteral("quit")) || QGuiApplication::platformName() == QLatin1String("offscreen") ? qEnvironmentVariable("WINAKASE_INSTANCE").toStdWString() : std::wstring();
   const std::wstring instanceMutex = L"Local\\Winakase.Shell" + instance, quitEvent = L"Local\\Winakase.Quit" + instance;
   const wchar_t* kInstanceMutex = instanceMutex.c_str();
   const wchar_t* kQuitEvent = quitEvent.c_str();
@@ -336,6 +338,7 @@ int main(int argc, char* argv[]) {
   if (manageWindows) windowManager.start();
   qs::Hyprland hyprland(&windowManager);
   qs::registerHyprland(&hyprland);
+  qs::timers::start(paths.sandbox + QStringLiteral("/run/timers.json"));
   startBridge();
   offerGit();
   // The notification area: with the taskbar gone the bar's tray shows it.

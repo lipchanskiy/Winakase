@@ -284,6 +284,8 @@ int wmain(int argc, wchar_t** argv) {
   SetEnvironmentVariableW(L"WINAKASE_CLI", unixPath(dir + L"\\winakase.exe").c_str());
   SetEnvironmentVariableW(L"WINAKASE_PWSH", unixPath(pwsh).c_str());
   SetEnvironmentVariableW(L"WINAKASE_SCRIPTS", unixPath(resources + L"\\windows\\bin").c_str());
+  // Where the shell keeps what lasts a session, by a name bash knows it under.
+  SetEnvironmentVariableW(L"XDG_RUNTIME_DIR", unixPath(data + L"\\run").c_str());
   // jq and gum, which Windows lacks: the shell's copies (src/clicommands.cpp).
   const std::wstring tools = data + L"\\stage\\tools";
   SetEnvironmentVariableW(L"WINAKASE_TOOLS", unixPath(tools).c_str());

@@ -36,12 +36,12 @@ add_executable(winakase-shell
   src/qs/capture.cpp src/qs/capture.h src/qs/timers.cpp src/qs/timers.h
   src/wm/zoom.cpp src/wm/zoom.h
   src/qs/apps.cpp src/qs/apps.h
-  src/qs/audio.cpp src/qs/audio.h src/qs/media.cpp src/qs/media.h src/qs/power.cpp src/qs/power.h src/qs/display.cpp src/qs/display.h src/qs/bluetooth.cpp src/qs/bluetooth.h
+  src/qs/audio.cpp src/qs/audio.h src/qs/media.cpp src/qs/media.h src/qs/power.cpp src/qs/power.h src/qs/display.cpp src/qs/display.h src/qs/arrange.cpp src/qs/arrange.h src/qs/bluetooth.cpp src/qs/bluetooth.h
   src/qs/plugins.cpp src/qs/plugins.h
   src/qs/networking.cpp src/qs/networking.h
   src/qs/notifications.cpp src/qs/notifications.h
   src/qs/wintoasts.cpp src/qs/wintoasts.h
-  src/wm/wm.cpp src/wm/wm.h
+  src/wm/wm.cpp src/wm/wm.h src/wm/monitors.cpp src/wm/monitors.h src/wm/motion.cpp src/wm/rules.cpp src/wm/rules.h src/lua.cpp src/lua.h
   src/wm/dwindle.cpp src/wm/dwindle.h src/wm/scrolling.cpp src/wm/scrolling.h src/wm/tiler.h src/wm/groupbar.cpp src/wm/groupbar.h src/wm/border.cpp src/wm/border.h src/wm/cloak.cpp src/wm/cloak.h
   src/wm/hotkeys.cpp src/wm/hotkeys.h
 )
@@ -68,4 +68,4 @@ set_target_properties(winakase PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "Mult
 target_link_libraries(winakase PRIVATE advapi32 shell32 ws2_32 iphlpapi wlanapi winhttp bcrypt winmm)
 
 target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 shlwapi d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp advapi32 magnification
-  mfplat mfreadwrite mf mfuuid strmiids dxgi winmm windowscodecs setupapi powrprof dxva2 wbemuuid oleaut32 bthprops cfgmgr32 ksuser)
+  mfplat mfreadwrite mf mfuuid strmiids dxgi winmm windowscodecs setupapi powrprof dxva2 wbemuuid oleaut32 bthprops cfgmgr32 ksuser msimg32)

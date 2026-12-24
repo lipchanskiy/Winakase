@@ -1,5 +1,8 @@
 #include "selftest.h"
 
+#include "qs/arrange.h"
+#include "wm/monitors.h"
+
 #include "qs/hyprland.h"
 #include "wm/wm.h"
 
@@ -363,7 +366,45 @@ void runSpecialHoverTest() {
 
 } // namespace
 
+// The arithmetic of several monitors: no window and no second screen needed.
+static void runMonitorsTest() {
+  int failures = 0;
+  const auto check = [&](const char* what, bool ok) {
+    failures += !ok;
+    qInfo("selftest: %s %s", ok ? "PASS" : "FAIL", what);
+  };
+  QHash<QString, int> seen;
+  const QString a = QStringLiteral("A"), b = QStringLiteral("B"), n = QStringLiteral("N"), r = QStringLiteral("remote");
+  auto plan = wm::planBlocks({a, b}, {}, seen);
+  check("two at the start: blocks 0 and 1", plan.blocks == QHash<QString, int>{{a, 0}, {b, 1}});
+  auto one = wm::planBlocks({b}, plan.blocks, seen);
+  check("the first unplugged: the other keeps its block", one.blocks == QHash<QString, int>{{b, 1}});
+  check("it is back: its own block", wm::planBlocks({a, b}, one.blocks, seen).blocks == QHash<QString, int>{{a, 0}, {b, 1}});
+  auto remote = wm::planBlocks({r}, plan.blocks, seen);
+  check("a remote session takes the first one's place", remote.blocks == QHash<QString, int>{{r, 0}} && remote.replaces.value(r) == a);
+  check("and gives it back", wm::planBlocks({b, a}, remote.blocks, seen).blocks == QHash<QString, int>{{a, 0}, {b, 1}});
+  check("a new one for one that went", wm::planBlocks({a, n}, plan.blocks, seen).blocks == QHash<QString, int>{{a, 0}, {n, 1}});
+  check("a third gets a block of its own", wm::planBlocks({n, a, b}, plan.blocks, seen).blocks.value(n) == 2);
+
+  using qs::arrange::carry;
+  // A notebook at 200% left of a 4K monitor at 150%, level at the bottom.
+  const QList<QRect> physical{{0, 760, 2800, 1400}, {2800, 0, 3840, 2160}};
+  const auto logical = carry(physical, {{1400, 700}, {2560, 1440}});
+  check("to logical pixels: touching, level at the bottom", logical[1] == QRect(1400, 760 + 700 - 1440, 2560, 1440) && logical[0].topLeft() == QPoint(0, 760));
+  const auto again = carry(logical, {{2800, 1400}, {3840, 2160}});
+  check("and back again", again[1].topLeft() - again[0].topLeft() == QPoint(2800, -760));
+  const auto above = carry({{0, 0, 1920, 1080}, {0, -1440, 2560, 1440}, {1920, 0, 1080, 1920}}, {{1920, 1080}, {1280, 720}, {1080, 1920}});
+  check("three: above and to the right stay so", above[1] == QRect(0, -720, 1280, 720) && above[2] == QRect(1920, 0, 1080, 1920));
+  check("a gap is closed", carry({{0, 0, 100, 100}, {150, 0, 100, 100}}, {{100, 100}, {100, 100}})[1].topLeft() == QPoint(100, 0));
+  using qs::arrange::panelScale;
+  check("150% is the panel's 1.6", qFuzzyCompare(panelScale(1.5, 3840, 2160), 1.6));
+  check("200% stays 2, 175% itself", panelScale(2, 2880, 1800) == 2 && panelScale(1.75, 3840, 2160) == 1.75);
+  qInfo("selftest: done, %d failure(s)", failures);
+  QGuiApplication::quit();
+}
+
 void runSelfTest() {
+  if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("monitors")) return runMonitorsTest();
   if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("tile")) {
     runTilingTest();
     return;

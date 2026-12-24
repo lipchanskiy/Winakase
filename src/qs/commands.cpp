@@ -7,6 +7,7 @@
 
 #include "battery.h"
 #include "bluetooth.h"
+#include "arrange.h"
 #include "display.h"
 #include "power.h"
 #include "themeapps.h"
@@ -973,14 +974,7 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     result.out = display::state();
     return true;
   }
-  // Until Winakase arranges screens itself, Windows' page for it.
-  static const QSet<QString> arrange{QStringLiteral("omarchy-hyprland-monitor-layout"), QStringLiteral("omarchy-hyprland-monitor-resolution"),
-                                     QStringLiteral("omarchy-hyprland-monitor-rotate"), QStringLiteral("omarchy-hyprland-monitor-scaling"),
-                                     QStringLiteral("omarchy-hyprland-monitor-internal-mirror")};
-  if (arrange.contains(name)) {
-    ShellExecuteW(nullptr, L"open", L"ms-settings:display", nullptr, nullptr, SW_SHOWNORMAL);
-    return true;
-  }
+  if (arrange::run(name, command.mid(1), result.exitCode, result.out, result.err)) return true;
   if (menuGuards(command, result)) return true;
   if (name.startsWith(QLatin1String("omarchy-capture-"))) {
     QString error;
@@ -1269,7 +1263,9 @@ bool canRun(const QStringList& command) {
                                        QStringLiteral("omarchy-hyprland-window-transparency-toggle"), QStringLiteral("omarchy-font-current"),
                                        QStringLiteral("omarchy-font-list"), QStringLiteral("omarchy-font-set"), QStringLiteral("winakase-theme-app"),
                                        QStringLiteral("omarchy-theme-set-gnome"), QStringLiteral("omarchy-theme-set-vscode"), QStringLiteral("omarchy-restart-terminal"),
-                                       QStringLiteral("omarchy-theme-set-obsidian"), QStringLiteral("omarchy-theme-set-browser")};
+                                       QStringLiteral("omarchy-theme-set-obsidian"), QStringLiteral("omarchy-theme-set-browser"),
+                                       QStringLiteral("omarchy-hyprland-monitor-scaling"), QStringLiteral("omarchy-hyprland-monitor-internal"),
+                                       QStringLiteral("omarchy-hyprland-monitor-internal-mirror")};
   QString program;
   QStringList args;
   return !command.isEmpty() && (inProcess.contains(command.first()) || resolveScript(command, program, args));

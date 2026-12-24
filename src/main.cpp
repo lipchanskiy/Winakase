@@ -194,6 +194,7 @@ int main(int argc, char* argv[]) {
   // Every window renders on the GUI thread, so all can share one Direct3D device
   // (sharedGraphicsDevice in qs/windows.cpp): a device per window cost each 17 driver
   // threads and 100 MB and more.
+  if (qEnvironmentVariableIsSet("WINAKASE_TEST_MONITORS")) SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); // Qt does it but offscreen
   if (!qEnvironmentVariableIsSet("QSG_RENDER_LOOP") && qEnvironmentVariable("WINAKASE_SHARED_DEVICE") != QLatin1String("0"))
     qputenv("QSG_RENDER_LOOP", "basic");
   QQuickWindow::setGraphicsApi(qEnvironmentVariable("QT_QPA_PLATFORM") == QLatin1String("offscreen") ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);
@@ -371,7 +372,14 @@ int main(int argc, char* argv[]) {
   wm::WindowManager windowManager(gJournal);
   wm::Hotkeys hotkeys;
   const bool manageWindows = !cli.isSet(QStringLiteral("no-wm")) && QGuiApplication::platformName() != QLatin1String("offscreen");
-  if (manageWindows) windowManager.start();
+  // Window rules: Omarchy's for the apps of Windows, then the user's, read again when saved.
+  const QString hyprDir = paths.home + QStringLiteral("/.config/hypr");
+  const QStringList ruleFiles{winakase::paths().resources + QStringLiteral("/windows/hypr/windows.lua"), hyprDir + QStringLiteral("/looknfeel.lua"),
+                              hyprDir + QStringLiteral("/hyprland.lua")};
+  if (!QFileInfo::exists(ruleFiles.last()) && QDir().mkpath(hyprDir))
+    QFile::copy(winakase::paths().resources + QStringLiteral("/windows/hypr/hyprland.lua"), ruleFiles.last());
+  windowManager.loadRules(ruleFiles);
+  if (manageWindows || (!cli.isSet(QStringLiteral("no-wm")) && qEnvironmentVariableIsSet("WINAKASE_TEST_MONITORS"))) windowManager.start(); // the latter: wm/monitors.cpp
   qs::Hyprland hyprland(&windowManager);
   qs::registerHyprland(&hyprland);
   qs::timers::start(paths.sandbox + QStringLiteral("/run/timers.json"));
@@ -485,6 +493,28 @@ int main(int argc, char* argv[]) {
     applyUserKeys(hotkeys, keysFile, shellRoot);
     auto* keysWatcher = new QFileSystemWatcher({QFileInfo(keysFile).path()}, &app);
     if (QFileInfo::exists(keysFile)) keysWatcher->addPath(keysFile);
+    const auto rulesState = [ruleFiles] {
+      QList<QDateTime> at;
+      for (const QString& f : ruleFiles) at << QFileInfo(f).lastModified();
+      return at;
+    };
+    auto* rulesTimer = new QTimer(&app);
+    rulesTimer->setSingleShot(true);
+    rulesTimer->setInterval(300);
+    for (const QString& f : ruleFiles)
+      if (QFileInfo::exists(f)) keysWatcher->addPath(f);
+    QObject::connect(keysWatcher, &QFileSystemWatcher::fileChanged, rulesTimer, qOverload<>(&QTimer::start));
+    QObject::connect(keysWatcher, &QFileSystemWatcher::directoryChanged, rulesTimer, qOverload<>(&QTimer::start));
+    QObject::connect(rulesTimer, &QTimer::timeout, &app, [&windowManager, keysWatcher, ruleFiles, rulesState, seen = rulesState()]() mutable {
+      for (const QString& f : ruleFiles)
+        if (QFileInfo::exists(f)) keysWatcher->addPath(f);
+      if (const auto now = rulesState(); now != seen) seen = now;
+      else return;
+      const QStringList problems = windowManager.loadRules(ruleFiles);
+      if (!problems.isEmpty())
+        qs::launchDetached({QStringLiteral("omarchy-notification-send"), QStringLiteral("-u"), QStringLiteral("critical"), QStringLiteral("Window rules"),
+                            problems.mid(0, 5).join(QLatin1Char('\n'))});
+    });
     auto* keysTimer = new QTimer(&app); // editors save in several steps
     keysTimer->setSingleShot(true);
     keysTimer->setInterval(300);

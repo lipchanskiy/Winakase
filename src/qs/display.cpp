@@ -12,6 +12,7 @@
 
 #include "display.h"
 
+#include "arrange.h"
 #include "hyprland.h"
 #include "wm/zoom.h"
 
@@ -248,41 +249,55 @@ QByteArray state() {
   qreal scale = 1;
   QJsonArray list;
   const QJsonArray monitors = QJsonDocument::fromJson(hyprland->json(QStringLiteral("monitors"))).array();
-  for (const QJsonValue& value : monitors) {
-    const QJsonObject from = value.toObject();
+  // Hyprland's places are in logical pixels.
+  QList<QRect> places;
+  QList<QSize> sizes;
+  for (const QJsonValue& m : monitors) {
+    const QRect r(m[QStringLiteral("x")].toInt(), m[QStringLiteral("y")].toInt(), m[QStringLiteral("width")].toInt(), m[QStringLiteral("height")].toInt());
+    const double by = arrange::panelScale(m[QStringLiteral("scale")].toDouble(1), r.width(), r.height());
+    places << r;
+    sizes << QSize(qRound(r.width() / by), qRound(r.height() / by));
+  }
+  places = arrange::carry(places, sizes);
+  QRect all;
+  for (const QRect& r : std::as_const(places)) all |= r;
+  const auto entry = [&](QJsonObject about, const QJsonObject& from, const QPoint& at) {
+    const QString name = about.value(QStringLiteral("name")).toString();
+    const int width = from.value(QStringLiteral("width")).toInt(), height = from.value(QStringLiteral("height")).toInt();
+    const bool turned = about.value(QStringLiteral("transform")).toInt() % 2;
+    about.insert(QStringLiteral("enabled"), true);
+    about.insert(QStringLiteral("width"), turned ? height : width);
+    about.insert(QStringLiteral("height"), turned ? width : height);
+    about.insert(QStringLiteral("scale"), arrange::panelScale(from.value(QStringLiteral("scale")).toDouble(1), width, height));
+    about.insert(QStringLiteral("x"), at.x());
+    about.insert(QStringLiteral("y"), at.y());
+    about.insert(QStringLiteral("brightness"), level(name) < 0 ? QJsonValue() : QJsonValue(level(name)));
+    list << about;
+  };
+  for (int i = 0; i < monitors.size(); i++) {
+    const QJsonObject from = monitors[i].toObject();
     const QString name = from.value(QStringLiteral("name")).toString();
     if (from.value(QStringLiteral("focused")).toBool()) {
       focused = name;
-      scale = from.value(QStringLiteral("scale")).toDouble(1);
+      scale = arrange::panelScale(from.value(QStringLiteral("scale")).toDouble(1), from.value(QStringLiteral("width")).toInt(), from.value(QStringLiteral("height")).toInt());
     }
     QString& first = screens.value(name).internal ? internal : external;
     if (first.isEmpty()) first = name;
-    DEVMODEW mode{};
-    mode.dmSize = sizeof(mode);
-    EnumDisplaySettingsW(reinterpret_cast<LPCWSTR>((QStringLiteral("\\\\.\\") + name).utf16()), ENUM_CURRENT_SETTINGS, &mode);
-    const double by = from.value(QStringLiteral("scale")).toDouble(1);
-    const bool turned = mode.dmDisplayOrientation % 2;
-    const int width = from.value(QStringLiteral("width")).toInt(), height = from.value(QStringLiteral("height")).toInt();
-    list << QJsonObject{{QStringLiteral("name"), name},
-                        {QStringLiteral("make"), QString()},
-                        {QStringLiteral("model"), from.value(QStringLiteral("description")).toString().trimmed()},
-                        {QStringLiteral("enabled"), true},
-                        {QStringLiteral("focused"), from.value(QStringLiteral("focused"))},
-                        {QStringLiteral("width"), turned ? height : width},
-                        {QStringLiteral("height"), turned ? width : height},
-                        {QStringLiteral("physicalWidth"), 0},
-                        {QStringLiteral("physicalHeight"), 0},
-                        {QStringLiteral("refreshRate"), int(mode.dmDisplayFrequency)},
-                        {QStringLiteral("scale"), by},
-                        {QStringLiteral("x"), qRound(from.value(QStringLiteral("x")).toInt() / by)},
-                        {QStringLiteral("y"), qRound(from.value(QStringLiteral("y")).toInt() / by)},
-                        {QStringLiteral("transform"), int(mode.dmDisplayOrientation)},
-                        {QStringLiteral("mirrorOf"), QStringLiteral("none")},
-                        {QStringLiteral("availableModes"), QJsonArray()},
-                        {QStringLiteral("brightness"), level(name) < 0 ? QJsonValue() : QJsonValue(level(name))}};
+    QJsonObject about = arrange::describe(name);
+    about.insert(QStringLiteral("name"), name);
+    about.insert(QStringLiteral("focused"), from.value(QStringLiteral("focused")));
+    if (about.value(QStringLiteral("model")).toString().isEmpty()) about.insert(QStringLiteral("model"), from.value(QStringLiteral("description")).toString().trimmed());
+    entry(about, from, places.value(i).topLeft() - all.topLeft());
+  }
+  const auto mirrors = arrange::mirrors();
+  for (QJsonObject about : mirrors) {
+    for (int i = 0; i < monitors.size(); i++)
+      if (monitors[i][QStringLiteral("name")] == about.value(QStringLiteral("mirrorOf"))) entry(about, monitors[i].toObject(), places.value(i).topLeft() - all.topLeft());
+    if (external.isEmpty()) external = about.value(QStringLiteral("name")).toString();
   }
   const QStringList lines{level(focused) < 0 ? QString() : QString::number(level(focused)), internal, external, internal, QString(), focused,
-                          QString::number(scale), QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact)), QString()};
+                          QString::number(scale), QString::fromUtf8(QJsonDocument(list).toJson(QJsonDocument::Compact)),
+                          mirrors.isEmpty() ? QString() : QStringLiteral("on")};
   return lines.join(QLatin1Char('\n')).toUtf8() + '\n';
 }
 

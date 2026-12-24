@@ -39,7 +39,8 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - The tray: every notification-area icon, with its menus.
 
 **Tiling window management for normal Windows apps**
-- Ten workspaces per monitor, Super + 1…0, Super + Shift to move windows.
+- Ten workspaces per monitor, Super + 1…0, Super + Shift to move windows. Unplug a monitor, or connect from
+  elsewhere, and its workspaces join the one that is left; when it is back, so are they, under their old numbers.
 - Three layouts per workspace, as in Omarchy:
   - **dwindle** tiling;
   - **floating**;
@@ -52,7 +53,10 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - Dialogs and settings windows float instead of reshuffling your tiles.
 - New windows open straight into their tile with no jumping. The layout measures how small each app can go
   before placing it.
-- Focus follows the mouse. The active window gets a themed border. Super + mouse moves and resizes windows.
+- Focus follows the mouse. Windows have the theme's borders, and tiles slide to their places (not over a remote
+  session, nor with Windows' animation effects off). Super + mouse moves and resizes windows.
+- **Rules per app**, in Omarchy's format. Games from Steam, Epic, GOG, Xbox and Riot are left alone: no tile, no
+  border, nothing over them, and the screen stays on.
 - Alt + Tab cycles the windows of the workspace.
 - **Pop out and minimize.** Super + O floats a window and keeps it on every workspace. Super + M puts it in
   the dock.
@@ -93,8 +97,10 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
   recognition. A color picker.
 - Screen recording to MP4 in Videos, silent or with the desktop's and the microphone's sound.
 - Panels that run the real thing: what plays, sound, Wi-Fi, Bluetooth, the battery and Windows' power mode, the
-  screen's brightness and a night light. A remote session has no brightness to set. Scale and resolution still
-  open Windows Settings.
+  screen's brightness and a night light. A remote session has no brightness to set.
+- The display panel sets each screen's scale, resolution, refresh rate, rotation and place, and mirrors the
+  notebook's screen; Super + / changes the scale. Scales are Windows' own: Omarchy's 1.6 is 150% here. A remote
+  session's screen is set where you connect from.
 - The network panel joins and forgets Wi-Fi networks, shows ping and traffic, sets the DNS servers (Windows asks for
   an administrator) and shows a QR code for a phone to join. Networks that sign in with a user name open Windows
   Settings. Speed tests for the network, against Omarchy's own server, and for the disk.
@@ -152,6 +158,17 @@ Winakase reads Omarchy's own binding files, so the keys are Omarchy's. The every
 | Super + Ctrl + R | Set a reminder |
 | Super + Ctrl + Z / Super + Ctrl + Alt + Z | Zoom in / reset |
 | Alt + Space | Dictation |
+
+**Your own window rules** go in `~/.config/hypr/hyprland.lua` (**Setup › Window Rules** in the menu), as in Omarchy:
+
+```lua
+o.window("qemu.*", { workspace = "5" })
+o.window("notepad", { float = true, center = true, size = { 900, 600 } })
+hl.config({ general = { gaps_in = 5, gaps_out = 10, border_size = 2 } })
+```
+
+The first part is the program's name or its window's class. The statements are read, not run as Lua; a rule that
+can't be taken is told in a notification. They apply to windows opened after the file is saved.
 
 **Your own keys** go in `~/.config/hypr/bindings.lua`, in Omarchy's format: `o.bind`, `o.rebind`,
 `hl.unbind`. Saving the file applies them. The menu's **Setup › Keybindings** opens it.

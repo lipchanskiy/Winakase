@@ -144,6 +144,7 @@ for key, label, value, exe in [("plain", "Notepad", "plain", "notepad"), ("vscod
     row("setup.default.editor." + key, label, checked="winakase-default editor " + value,
         action="omarchy-default-editor " + choice, when="winakase-has " + exe)
 row("setup.keybindings", "Keybindings", G["keyboard"], action=omarchy["setup.keyboard.keybindings"]["action"], description="Your own hotkeys")
+row("setup.windowrules", "Window Rules", G["keyboard"], action=omarchy["setup.keyboard.keybindings"]["action"].replace("bindings.lua", "hyprland.lua"), description="What an app's windows do: float, tile, their workspace")
 row("setup.config", "Winakase Config", G["folder"], action="winakase-open config", description="Shell settings, themes and plugins")
 plugins = {k: v for k, v in omarchy.items() if k.startswith("setup.plugin")}
 row("setup.plugin", "Plugins", plugins["setup.plugin"]["icon"], aliases=["plugin", "plugins"])

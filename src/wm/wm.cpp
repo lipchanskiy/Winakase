@@ -151,6 +151,23 @@ WindowManager::~WindowManager() {
 
 WindowManager* WindowManager::instance() { return gInstance; }
 
+QRect visibleRect(HWND hwnd) {
+  RECT r{};
+  if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r)))) GetWindowRect(hwnd, &r);
+  return QRect(QPoint(r.left, r.top), QPoint(r.right - 1, r.bottom - 1));
+}
+
+// A place on a monitor that is gone by now: the same size on the nearest one there is.
+static void intoView(RECT& r) {
+  if (MonitorFromRect(&r, MONITOR_DEFAULTTONULL)) return;
+  MONITORINFO mi{};
+  mi.cbSize = sizeof(mi);
+  if (!GetMonitorInfoW(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), &mi)) return;
+  const LONG w = std::min(r.right - r.left, mi.rcWork.right - mi.rcWork.left), h = std::min(r.bottom - r.top, mi.rcWork.bottom - mi.rcWork.top);
+  const LONG x = std::clamp(r.left, mi.rcWork.left, mi.rcWork.right - w), y = std::clamp(r.top, mi.rcWork.top, mi.rcWork.bottom - h);
+  r = {x, y, x + w, y + h};
+}
+
 int WindowManager::restoreFromJournal(const QString& journalPath) {
   QFile file(journalPath);
   if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return 0;
@@ -184,6 +201,7 @@ int WindowManager::restoreFromJournal(const QString& journalPath) {
         // Minimized before the shell: minimized again, with its restored rectangle.
         if (!IsWindowVisible(hwnd)) restored++;
         RECT r{parts[4].toInt(), parts[5].toInt(), parts[6].toInt(), parts[7].toInt()};
+        intoView(r);
         WINDOWPLACEMENT wp{};
         wp.length = sizeof(wp);
         GetWindowPlacement(hwnd, &wp);
@@ -201,8 +219,9 @@ int WindowManager::restoreFromJournal(const QString& journalPath) {
         ShowWindowAsync(hwnd, SW_SHOWMAXIMIZED);
       } else {
         if (IsZoomed(hwnd)) ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        const int l = parts[4].toInt(), t = parts[5].toInt();
-        SetWindowPos(hwnd, nullptr, l, t, parts[6].toInt() - l, parts[7].toInt() - t,
+        RECT r{parts[4].toInt(), parts[5].toInt(), parts[6].toInt(), parts[7].toInt()};
+        intoView(r);
+        SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
                      SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
       }
       continue;
@@ -264,7 +283,7 @@ void WindowManager::start() {
     for (HWND hwnd : std::as_const(order)) {
       auto it = mWindows.find(hwnd);
       // Minimized ones too: without a taskbar there is nowhere to restore them from.
-      if (it == mWindows.end() || it->hiddenByUs || it->unmanageable || !isTiled(layoutOf(it->workspace)) || !tileableStyle(hwnd)) continue;
+      if (it == mWindows.end() || it->hiddenByUs || it->unmanageable || it->userFloating || !isTiled(layoutOf(it->workspace)) || !tileableStyle(hwnd)) continue;
       const int mon = monitorOfWorkspace(it->workspace);
       const int n = placedOnMonitor[mon]++;
       const int ws = mMonitors[mon].block * kSlots + 1 + qMin(n / perWorkspace, kSlots - 1);
@@ -306,57 +325,9 @@ void WindowManager::start() {
     if (touched.size() > 1) qInfo("wm: %d open windows spread over %d workspaces, %d per workspace", int(toTile.size()), int(touched.size()), perWorkspace);
   }
 
-  connect(qGuiApp, &QGuiApplication::screenAdded, this, [this] { rebuildMonitors(); });
-  // Qt still lists the screen while it signals its removal: left out by hand, or a
-  // monitor gone (an RDP display, after a switch to the console) stayed in the list,
-  // and the bar's workspaces lost their active mark to it.
-  connect(qGuiApp, &QGuiApplication::screenRemoved, this, [this](QScreen* gone) { rebuildMonitors(gone); });
+  watchMonitors();
+  for (auto& w : mWindows) noteSpot(w);
   qInfo("wm: managing %d windows on %d monitors", int(mWindows.size()), int(mMonitors.size()));
-}
-
-void WindowManager::rebuildMonitors(QScreen* gone) {
-  QList<QScreen*> screens = QGuiApplication::screens();
-  screens.removeAll(gone);
-  std::sort(screens.begin(), screens.end(), [](QScreen* a, QScreen* b) {
-    const QPoint pa = a->geometry().topLeft(), pb = b->geometry().topLeft();
-    return pa.x() != pb.x() ? pa.x() < pb.x() : pa.y() < pb.y();
-  });
-  QList<Monitor> next;
-  for (int i = 0; i < screens.size(); i++) {
-    Monitor m;
-    m.screen = screens[i];
-    m.name = screenName(screens[i]->name());
-    m.block = i;
-    m.activeWorkspace = i * kSlots + 1;
-    // Its workspaces as they were: by name, else the place of a monitor whose screen
-    // went (the same display under another name: RDP's and the console's).
-    const Monitor* was = nullptr;
-    for (const auto& old : std::as_const(mMonitors)) {
-      if (old.name == m.name) was = &old;
-    }
-    if (!was) {
-      for (const auto& old : std::as_const(mMonitors)) {
-        const bool stays = std::any_of(screens.cbegin(), screens.cend(), [&](QScreen* s) { return screenName(s->name()) == old.name; });
-        if (old.block == i && !stays) was = &old;
-      }
-    }
-    if (was) {
-      m.activeWorkspace = was->activeWorkspace;
-      m.previousWorkspace = was->previousWorkspace;
-    }
-    next << m;
-    // A display resized in place (an RDP window resized, a scale changed): the tiles
-    // follow its new work area.
-    connect(screens[i], &QScreen::availableGeometryChanged, this, &WindowManager::relayoutShown, Qt::UniqueConnection);
-    connect(screens[i], &QScreen::geometryChanged, this, &WindowManager::relayoutShown, Qt::UniqueConnection);
-  }
-  QStringList names;
-  for (const auto& m : std::as_const(next)) names << QStringLiteral("%1 (workspace %2)").arg(m.name).arg(m.activeWorkspace);
-  qInfo("wm: monitors: %s", qPrintable(names.join(QStringLiteral(", "))));
-  mMonitors = next;
-  mFocusedMonitor = qBound(0, mFocusedMonitor, int(mMonitors.size()) - 1);
-  emit monitorsChanged();
-  emit workspacesChanged();
 }
 
 int WindowManager::monitorIndexByName(const QString& name) const {
@@ -380,11 +351,32 @@ int WindowManager::activeOn(int monitor) const {
 }
 
 int WindowManager::monitorIndexOf(HWND hwnd) const {
-  MONITORINFOEXW info{};
-  info.cbSize = sizeof(info);
-  if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info)) return mFocusedMonitor;
-  const int i = monitorIndexByName(screenName(QString::fromWCharArray(info.szDevice)));
-  return i >= 0 ? i : mFocusedMonitor;
+  RECT r{};
+  GetWindowRect(hwnd, &r);
+  if (IsIconic(hwnd)) {
+    WINDOWPLACEMENT wp{};
+    wp.length = sizeof(wp);
+    if (GetWindowPlacement(hwnd, &wp)) r = wp.rcNormalPosition;
+  }
+  // The one with most of it, else (it is off screen) the nearest, as MonitorFromWindow.
+  const QRect rect(QPoint(r.left, r.top), QPoint(r.right - 1, r.bottom - 1));
+  int best = -1;
+  qint64 area = 0, distance = 0;
+  const auto live = liveMonitors();
+  for (const auto& m : live) {
+    const int i = monitorIndexByName(m.name);
+    if (i < 0) continue;
+    const QRect in = m.full.intersected(rect);
+    const qint64 covered = in.isEmpty() ? 0 : qint64(in.width()) * in.height();
+    const QPoint gap = m.full.center() - rect.center();
+    const qint64 away = qint64(gap.x()) * gap.x() + qint64(gap.y()) * gap.y();
+    if (best < 0 || covered > area || (!area && !covered && away < distance)) {
+      best = i;
+      area = covered;
+      distance = away;
+    }
+  }
+  return best >= 0 ? best : mFocusedMonitor;
 }
 
 int WindowManager::workspaceOf(HWND hwnd) const {
@@ -402,7 +394,11 @@ bool WindowManager::isManageable(HWND hwnd) const {
   const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
   if (style & WS_CHILD) return false;
   if (ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) return false;
-  if (!(ex & WS_EX_APPWINDOW) && !(style & (WS_CAPTION | WS_THICKFRAME))) return false;
+  if (!(ex & WS_EX_APPWINDOW) && !(style & (WS_CAPTION | WS_THICKFRAME))) {
+    // Without any frame it is a game or a player in full screen when it fills a monitor;
+    // splash screens don't, and overlays are see-through or topmost.
+    if ((ex & (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST)) || !coversMonitor(hwnd)) return false;
+  }
   if (isCloaked(hwnd)) return false;
   if (GetWindowTextLengthW(hwnd) == 0) return false;
   // Testing aid: manage only windows whose title, class or program contains
@@ -439,9 +435,119 @@ void WindowManager::manage(HWND hwnd) {
   w.title = windowText(hwnd);
   w.className = windowClass(hwnd);
   w.processName = processNameOf(hwnd);
+  applyRules(w);
   mWindows.insert(hwnd, w);
   // Process and class only: titles can carry document names and the like.
   qInfo("wm: manage %s [%s] on workspace %d", qPrintable(w.processName), qPrintable(w.className), w.workspace);
+}
+
+// The rules for it, by what it is called now.
+void WindowManager::applyRules(Window& w) {
+  DWORD pid = 0;
+  GetWindowThreadProcessId(w.hwnd, &pid);
+  QString path;
+  if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+    wchar_t buffer[1024];
+    DWORD size = DWORD(std::size(buffer));
+    if (QueryFullProcessImageNameW(process, 0, buffer, &size)) path = QString::fromWCharArray(buffer, size);
+    CloseHandle(process);
+  }
+  QString program = w.processName;
+  if (program.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive)) program.chop(4);
+  for (const QString& tag : std::as_const(w.rule.tags)) w.tags.removeAll(tag);
+  w.rule = mRules.match({program, w.className}, w.title, path);
+  w.tags << w.rule.tags;
+  w.game = w.tags.contains(QLatin1String("game"));
+  if (w.rule.floating) w.userFloating = *w.rule.floating;
+  if (w.rule.pin && w.userFloating) w.pinned = true;
+}
+
+QStringList WindowManager::loadRules(const QStringList& files) {
+  const QStringList problems = mRules.load(files);
+  for (const QString& p : problems) qInfo("rules: %s", qPrintable(p));
+  relayoutShown();
+  refreshBorder();
+  return problems;
+}
+
+bool WindowManager::coversMonitor(HWND hwnd) const {
+  RECT r{};
+  if (!GetWindowRect(hwnd, &r)) return false;
+  const auto live = liveMonitors();
+  return std::any_of(live.cbegin(), live.cend(), [&](const LiveMonitor& m) {
+    return r.left <= m.full.left() && r.top <= m.full.top() && r.right > m.full.right() && r.bottom > m.full.bottom();
+  });
+}
+
+// Where the rules put a floating window that has just opened.
+void WindowManager::placeByRule(Window& w) {
+  const Ruled& rule = w.rule;
+  QRect full, work;
+  const int mon = monitorOfWorkspace(w.workspace);
+  if (w.tiled || (rule.size.isEmpty() && rule.move.isEmpty() && !rule.center) || !monitorRects(mon, &full, &work)) return;
+  const qreal scale = scaleOf(mon);
+  const QSize screen(qRound(full.width() / scale), qRound(full.height() / scale));
+  RECT r{};
+  GetWindowRect(w.hwnd, &r);
+  QSize size(r.right - r.left, r.bottom - r.top);
+  const QSize before(qRound(size.width() / scale), qRound(size.height() / scale));
+  if (!rule.size.isEmpty() && (GetWindowLongPtrW(w.hwnd, GWL_STYLE) & WS_THICKFRAME)) {
+    const auto width = Rules::measure(rule.size[0], screen.width(), screen, before), height = Rules::measure(rule.size[1], screen.height(), screen, before);
+    if (width && height && *width > 0 && *height > 0) size = QSize(qRound(*width * scale), qRound(*height * scale)).boundedTo(work.size());
+  }
+  QRect to(QPoint(r.left, r.top), size);
+  if (monitorIndexOf(w.hwnd) != mon || rule.center) to.moveCenter(work.center());
+  if (!rule.move.isEmpty()) {
+    const QSize window(qRound(size.width() / scale), qRound(size.height() / scale));
+    const auto x = Rules::measure(rule.move[0], screen.width(), screen, window), y = Rules::measure(rule.move[1], screen.height(), screen, window);
+    if (x && y) to.moveTopLeft(full.topLeft() + QPoint(qRound(*x * scale), qRound(*y * scale)));
+  }
+  to.moveLeft(qBound(work.left(), to.left(), work.right() - to.width() + 1));
+  to.moveTop(qBound(work.top(), to.top(), work.bottom() - to.height() + 1));
+  SetWindowPos(w.hwnd, nullptr, to.x(), to.y(), to.width(), to.height(), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+}
+
+// A display took another size. For a game in full screen that is its own doing, and over
+// when it ends: the tiles don't go through it.
+void WindowManager::displayResized() {
+  const auto a = mWindows.constFind(mActive);
+  if (a != mWindows.cend() && a->game && coversMonitor(mActive)) {
+    if (!mGameScreen) mMonitorsChangedAt = QDateTime::currentMSecsSinceEpoch();
+    mGameScreen = true;
+    return;
+  }
+  relayoutShown();
+}
+
+void WindowManager::gameOver() {
+  if (!mGameScreen) return;
+  mGameScreen = false;
+  QTimer::singleShot(800, this, [this] {
+    if (mGameScreen) return;
+    placeFloating();
+    relayoutShown();
+  });
+}
+
+// idle_inhibit: the screen stays on, for a game with a controller too, which no key tells of.
+void WindowManager::updateInhibit() {
+  bool want = false;
+  for (const auto& w : std::as_const(mWindows)) {
+    if (w.rule.idle.isEmpty() || w.hiddenByUs || IsIconic(w.hwnd)) continue;
+    want |= w.rule.idle == QLatin1String("always") || (w.rule.idle == QLatin1String("focus") && w.hwnd == mActive) ||
+            (w.rule.idle == QLatin1String("fullscreen") && (w.fullscreen == 1 || coversMonitor(w.hwnd)));
+  }
+  if (want == mInhibited) return;
+  if (!mInhibit) {
+    REASON_CONTEXT why{};
+    why.Version = POWER_REQUEST_CONTEXT_VERSION;
+    why.Flags = POWER_REQUEST_CONTEXT_SIMPLE_STRING;
+    why.Reason.SimpleReasonString = const_cast<LPWSTR>(L"A window's rule keeps the screen on");
+    mInhibit = PowerCreateRequest(&why);
+    if (mInhibit == INVALID_HANDLE_VALUE) mInhibit = nullptr;
+    if (!mInhibit) return;
+  }
+  if (want ? PowerSetRequest(mInhibit, PowerRequestDisplayRequired) : PowerClearRequest(mInhibit, PowerRequestDisplayRequired)) mInhibited = want;
 }
 
 void WindowManager::unmanage(HWND hwnd) {
@@ -457,7 +563,10 @@ void WindowManager::unmanage(HWND hwnd) {
     // Cloaked by us on another workspace: uncloak, or its next show would stay invisible.
     if (found->cloakedByUs && !setCloaked(hwnd, false)) mCloakedHidden.insert(hwnd);
   }
+  if (found->game) gameOver();
   mWindows.erase(found);
+  mFrames.erase(hwnd);
+  mSlides.remove(hwnd);
   mMinSize.remove(hwnd);
   mEnforced.remove(hwnd);
   mSettling.remove(hwnd);
@@ -474,7 +583,6 @@ void WindowManager::unmanage(HWND hwnd) {
   if (mDrag.hwnd == hwnd) mDrag = {};
   if (mActive == hwnd) {
     mActive = nullptr;
-    mBorder.hide();
     emit activeWindowChanged();
   }
   writeJournal();
@@ -485,6 +593,7 @@ void WindowManager::unmanage(HWND hwnd) {
 void WindowManager::setShown(Window& w, bool shown) {
   if (w.unmanageable) return;
   if (w.group) scheduleGroupBars();
+  if (!shown) mFrames.erase(w.hwnd);
   if (shown) {
     if (!w.hiddenByUs || w.scrolledOut || w.groupHidden) return;
     if (!w.cloakedByUs || !setCloaked(w.hwnd, false)) ShowWindowAsync(w.hwnd, SW_SHOWNA);
@@ -577,7 +686,8 @@ void WindowManager::restoreAll() {
   }
   mCloakedHidden.clear();
   mTaskbarHidden = false;
-  mBorder.hide();
+  mFrames.clear();
+  mSlides.clear();
   QFile::remove(mJournalPath);
 }
 
@@ -766,16 +876,15 @@ void WindowManager::moveActiveToWorkspace(int id, bool follow) {
   Window& w = *it;
   const int from = monitorIndexOf(w.hwnd);
   const int to = monitorOfWorkspace(id);
-  if (from != to && to < mMonitors.size() && mMonitors[to].screen && mMonitors[from].screen) {
-    // Keep the window's offset within its monitor when it changes monitors.
+  QRect src, dst, work;
+  if (from != to && monitorRects(from, &src, nullptr) && monitorRects(to, &dst, &work)) {
+    // The same place on the other monitor, as far as it has room for it.
     RECT r;
     GetWindowRect(w.hwnd, &r);
-    const QRect src = mMonitors[from].screen->geometry();
-    const QRect dst = mMonitors[to].screen->geometry();
-    const qreal sdpr = mMonitors[from].screen->devicePixelRatio();
-    const qreal ddpr = mMonitors[to].screen->devicePixelRatio();
-    const int dx = int(dst.x() - src.x() * sdpr / ddpr);
-    SetWindowPos(w.hwnd, nullptr, r.left + dx, r.top + int(dst.y() - src.y()), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    const int width = r.right - r.left, height = r.bottom - r.top;
+    const int x = qBound(work.left(), dst.left() + int(r.left) - src.left(), qMax(work.left(), work.right() - width + 1));
+    const int y = qBound(work.top(), dst.top() + int(r.top) - src.top(), qMax(work.top(), work.bottom() - height + 1));
+    SetWindowPos(w.hwnd, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
   }
   const int fromWorkspace = w.workspace;
   const bool wasTiled = w.tiled;
@@ -1065,6 +1174,7 @@ void WindowManager::updateActive(HWND hwnd) {
   } else if (!mSwitching && it->workspace > 0 && it->workspace != activeOn(monitorOfWorkspace(it->workspace))) {
     focusWorkspace(it->workspace);
   }
+  if (!it->game) gameOver();
   if (mActive != hwnd) {
     mActive = hwnd;
     it->title = windowText(hwnd);
@@ -1084,6 +1194,7 @@ void WindowManager::updateActive(HWND hwnd) {
     if (!area.isEmpty() && tiler(it->workspace).reveal(hwnd, area, gap)) relayout(it->workspace);
   }
   refreshBorder();
+  updateInhibit();
   emit monitorsChanged();
 }
 
@@ -1107,7 +1218,7 @@ void WindowManager::updateFloatingLayer() {
   for (auto& w : mWindows) {
     if (!IsWindow(w.hwnd)) continue;
     const int shown = w.workspace > 0 ? activeOn(monitorOfWorkspace(w.workspace)) : mSpecialShown;
-    const bool want = !w.tiled && !w.unmanageable && !w.hiddenByUs && !w.placing && !w.fullscreen && w.workspace == shown &&
+    const bool want = !w.tiled && !w.unmanageable && !w.game && !w.hiddenByUs && !w.placing && !w.fullscreen && w.workspace == shown &&
                       (!mSpecialShown || w.workspace == mSpecialShown) && isTiled(layoutOf(w.workspace)) &&
                       IsWindowVisible(w.hwnd) && !IsIconic(w.hwnd);
     if (want == w.topmostByUs) continue;
@@ -1117,14 +1228,18 @@ void WindowManager::updateFloatingLayer() {
     changed = true;
   }
   if (changed) writeJournal();
+  refreshBorder();
 }
 
 void WindowManager::onWinEvent(DWORD event, HWND hwnd) {
   switch (event) {
   case EVENT_OBJECT_LOCATIONCHANGE: {
-    if (hwnd == mActive) refreshBorder();
-    auto it = mWindows.constFind(hwnd);
-    if (it == mWindows.cend() || !it->tiled || it->hiddenByUs || it->inMoveSize || mDrag.hwnd == hwnd) break;
+    auto it = mWindows.find(hwnd);
+    if (it != mWindows.end()) {
+      frameWindow(*it);
+      noteSpot(*it);
+    }
+    if (it == mWindows.end() || !it->tiled || it->hiddenByUs || it->inMoveSize || mDrag.hwnd == hwnd) break;
     mSettling.insert(hwnd);
     mSettleTimer->start(); // restarts: judged once moves stop
     break;
@@ -1225,6 +1340,9 @@ void WindowManager::onWinEvent(DWORD event, HWND hwnd) {
     // find again: a managed window that minimizes comes straight back.
     auto it = mWindows.find(hwnd);
     if (it == mWindows.end() || it->hiddenByUs || qEnvironmentVariableIsSet("WINAKASE_ALLOW_MINIMIZE")) break;
+    // A game in full screen minimizes itself when it loses the focus; its workspace, the
+    // dock or Alt+Tab brings it back.
+    if (it->game) break;
     ShowWindowAsync(hwnd, SW_RESTORE);
     break;
   }
@@ -1252,21 +1370,11 @@ void WindowManager::onWinEvent(DWORD event, HWND hwnd) {
 namespace winakase::wm {
 namespace {
 
-// Omarchy's looknfeel.lua: gaps_in = 5, gaps_out = 10 (logical pixels).
-constexpr int kGapsIn = 5;
-constexpr int kGapsOut = 10;
-
-// The visible bounds of a window: without the invisible resize borders Windows adds.
-QRect visibleRect(HWND hwnd) {
-  RECT r{};
-  if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r)))) GetWindowRect(hwnd, &r);
-  return QRect(QPoint(r.left, r.top), QPoint(r.right - 1, r.bottom - 1));
-}
 
 // Puts a window's visible bounds at `rect` (physical pixels). Asynchronous, so an app
 // that hangs cannot hang the shell. False when the window had to leave a maximized or
 // minimized state first, which it does on its own time: place it again shortly.
-bool placeVisible(HWND hwnd, const QRect& rect) {
+bool placeVisible(HWND hwnd, const QRect& rect, const std::function<bool(QPoint)>& slides = {}) {
   if (IsZoomed(hwnd) || IsIconic(hwnd)) {
     ShowWindowAsync(hwnd, SW_SHOWNOACTIVATE);
     return false;
@@ -1275,27 +1383,10 @@ bool placeVisible(HWND hwnd, const QRect& rect) {
   GetWindowRect(hwnd, &wr);
   if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &fr, sizeof(fr)))) fr = wr;
   const int l = fr.left - wr.left, t = fr.top - wr.top, r = wr.right - fr.right, b = wr.bottom - fr.bottom;
+  const UINT stay = slides && slides(QPoint(rect.x() - l, rect.y() - t)) ? SWP_NOMOVE : 0;
   SetWindowPos(hwnd, nullptr, rect.x() - l, rect.y() - t, rect.width() + l + r, rect.height() + t + b,
-               SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+               stay | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
   return true;
-}
-
-struct MonitorFind {
-  QString name;
-  MONITORINFOEXW info{};
-  bool found = false;
-};
-
-BOOL CALLBACK monitorEnumProc(HMONITOR monitor, HDC, LPRECT, LPARAM param) {
-  auto* f = reinterpret_cast<MonitorFind*>(param);
-  MONITORINFOEXW info{};
-  info.cbSize = sizeof(info);
-  if (GetMonitorInfoW(monitor, &info) && screenName(QString::fromWCharArray(info.szDevice)) == f->name) {
-    f->info = info;
-    f->found = true;
-    return FALSE;
-  }
-  return TRUE;
 }
 
 QRect toQRect(const RECT& r) { return QRect(QPoint(r.left, r.top), QPoint(r.right - 1, r.bottom - 1)); }
@@ -1304,13 +1395,12 @@ QRect toQRect(const RECT& r) { return QRect(QPoint(r.left, r.top), QPoint(r.righ
 
 bool WindowManager::monitorRects(int monitor, QRect* full, QRect* work) const {
   if (monitor < 0 || monitor >= mMonitors.size()) return false;
-  MonitorFind f;
-  f.name = mMonitors[monitor].name;
-  EnumDisplayMonitors(nullptr, nullptr, monitorEnumProc, reinterpret_cast<LPARAM>(&f));
-  if (!f.found) return false;
-  if (full) *full = toQRect(f.info.rcMonitor);
+  const auto live = liveMonitors();
+  const auto m = std::find_if(live.cbegin(), live.cend(), [&](const LiveMonitor& l) { return l.name == mMonitors[monitor].name; });
+  if (m == live.cend()) return false;
+  if (full) *full = m->full;
   // Without the bar's reserved edge, even before Windows has applied it.
-  if (work) *work = qs::AppBar::clampToBars(toQRect(f.info.rcMonitor), toQRect(f.info.rcWork));
+  if (work) *work = qs::AppBar::clampToBars(m->full, m->work);
   return true;
 }
 
@@ -1324,9 +1414,9 @@ QRect WindowManager::tilingArea(int workspace, int* gap) const {
   QRect work;
   if (!monitorRects(mon, nullptr, &work)) return {};
   const qreal scale = scaleOf(mon);
-  const int out = mNoGaps ? 0 : qRound(kGapsOut * scale);
+  const int out = mNoGaps ? 0 : qRound(mRules.look().gapsOut * scale);
   // Hyprland's gaps_in pads every window, so two neighbours sit 2 * gaps_in apart.
-  if (gap) *gap = mNoGaps ? 0 : 2 * qRound(kGapsIn * scale);
+  if (gap) *gap = mNoGaps ? 0 : 2 * qRound(mRules.look().gapsIn * scale);
   if (isConsole(workspace)) {
     // Omarchy's qconsole.lua: the upper half of the work area, flush with its top; one
     // window alone is a panel in the middle, twice as wide as it is tall.
@@ -1359,6 +1449,10 @@ bool WindowManager::tileableStyle(HWND hwnd) const {
 }
 
 bool WindowManager::shouldTile(HWND hwnd) const {
+  if (const auto w = mWindows.constFind(hwnd); w != mWindows.cend()) {
+    if (w->userFloating) return false;
+    if (w->rule.floating && (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_THICKFRAME)) return !IsIconic(hwnd); // a rule tiles it
+  }
   // Windows that can be resized and maximized tile; fixed-size ones (dialogs, tool
   // panels, installers) float, like Hyprland's float rules for dialogs.
   const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
@@ -1528,7 +1622,8 @@ void WindowManager::relayout(int workspace, int attempt) {
       if (w->tileRect != place) mEnforced.remove(hwnd);
       w->tileRect = place;
       mPlacedAt.insert(hwnd, QDateTime::currentMSecsSinceEpoch());
-      again |= !placeVisible(hwnd, place);
+      // Its size at once, its place by sliding there.
+      again |= !placeVisible(hwnd, place, [this, &w](QPoint at) { return slide(*w, at); });
     }
   }
   // Full screen covers the monitor (the bar steps aside for it); full width covers the
@@ -1988,6 +2083,7 @@ void WindowManager::readToggles() {
 }
 
 void WindowManager::reloadConfig() {
+  if (qEnvironmentVariableIsSet("WINAKASE_TEST_MONITORS")) rebuildMonitors();
   readToggles();
   reloadTheme();
   relayoutShown();
@@ -2025,6 +2121,7 @@ void WindowManager::updateFullscreenBar() {
     if (w.fullscreen == 1 && !w.hiddenByUs && w.workspace == activeOn(monitorOfWorkspace(w.workspace))) any = true;
   }
   qs::AppBar::setWmFullscreen(any);
+  updateInhibit();
 }
 
 void WindowManager::toggleSplit() {
@@ -2125,12 +2222,36 @@ void WindowManager::tileNewWindow(HWND hwnd) {
   auto it = mWindows.find(hwnd);
   if (it == mWindows.end()) return;
   const bool placing = it->placing;
+  // Many have their title only by now.
+  if (const QString title = windowText(hwnd); title != it->title && !it->tiled) {
+    it->title = title;
+    applyRules(*it);
+  }
   if (it->tiled || (it->hiddenByUs && !placing) || !IsWindowVisible(hwnd)) {
     if (placing) showPlaced(hwnd);
     return;
   }
+  if (!it->rule.workspace.isEmpty()) {
+    // Where a rule sends it: along with the user, or not ("silent").
+    const QString name = it->rule.workspace;
+    const bool special = name.startsWith(QLatin1String("special")), follow = !it->rule.silent;
+    withTarget(hwnd, [&] {
+      if (special) moveActiveToSpecial(name.contains(QLatin1Char(':')) ? name.section(QLatin1Char(':'), 1) : name, follow);
+      else if (name.toInt() > 0 && name.toInt() != it->workspace) moveActiveToWorkspace(name.toInt(), follow);
+    });
+    it = mWindows.find(hwnd);
+    if (it == mWindows.end()) return;
+  }
   if (!isTiled(layoutOf(it->workspace)) || !shouldTile(hwnd)) {
-    qs::AppBar::fitToWorkArea(reinterpret_cast<quintptr>(hwnd));
+    if (!it->game) {
+      placeByRule(*it);
+      if (it->rule.move.isEmpty() && !it->rule.center && it->rule.size.isEmpty()) qs::AppBar::fitToWorkArea(reinterpret_cast<quintptr>(hwnd));
+    }
+    if (placing) showPlaced(hwnd);
+    return;
+  }
+  if (it->tiled) { // by the rule's move
+    relayout(it->workspace);
     if (placing) showPlaced(hwnd);
     return;
   }
@@ -2182,8 +2303,9 @@ void WindowManager::newWindow(HWND hwnd) {
   }
   // One to be tiled stays out of sight until it is in its tile: no jump from where it
   // opened, and its size can be measured unseen.
-  if (auto n = mWindows.find(hwnd); n != mWindows.end() && isTiled(layoutOf(n->workspace)) &&
-                                    shouldTile(hwnd) && !IsIconic(hwnd) && setCloaked(hwnd, true)) {
+  const auto moved = [this](const Window& w) { return !w.game && !(w.rule.workspace.isEmpty() && w.rule.size.isEmpty() && w.rule.move.isEmpty() && !w.rule.center); };
+  if (auto n = mWindows.find(hwnd); n != mWindows.end() && ((isTiled(layoutOf(n->workspace)) && shouldTile(hwnd)) || moved(*n)) &&
+                                    !IsIconic(hwnd) && setCloaked(hwnd, true)) {
     n->placing = n->cloakedByUs = n->hiddenByUs = true;
     writeJournal();
     // Never left hidden: whatever happens to the layout, it shows within a second.
@@ -2208,6 +2330,8 @@ void WindowManager::newWindow(HWND hwnd) {
     if (it == mWindows.end() || it->hiddenByUs || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return;
     if (it->workspace != activeOn(monitorOfWorkspace(it->workspace)) && it->workspace != mSpecialShown) return;
     if (GetForegroundWindow() != hwnd) activate(hwnd);
+    if (it->fullscreen || it->game || (!it->rule.fullscreen && !it->rule.maximize)) return;
+    withTarget(hwnd, [this, mode = it->rule.fullscreen ? 1 : 2] { toggleFullscreen(mode); });
   });
   emit windowsChanged();
   emit workspacesChanged();
@@ -2298,9 +2422,7 @@ void WindowManager::focusUnderPointer(POINT at) {
   if (it->hiddenByUs || IsIconic(hwnd)) return skip("hidden");
   // A special workspace lies over the windows beneath it, dimmed: they are not in play.
   if (mSpecialShown && it->workspace != mSpecialShown) return skip("under the special workspace");
-  // Omarchy's no_follow_mouse is for DaVinci Resolve and JetBrains IDEs. On Windows the
-  // IDEs' popups are owned windows, kept by the popup check below, so only Resolve.
-  if (it->processName.compare(QLatin1String("Resolve.exe"), Qt::CaseInsensitive) == 0) return skip("no_follow_mouse app");
+  if (it->rule.noFollowMouse) return skip("no_follow_mouse app");
   HWND fg = GetForegroundWindow();
   if (fg == hwnd || GetAncestor(fg, GA_ROOTOWNER) == hwnd) return;
   DWORD pid = 0;
@@ -2337,19 +2459,6 @@ void WindowManager::afterUserMoveSize(Window& w) {
 
 // ---------------------------------------------------------------- frames
 
-void WindowManager::refreshBorder() {
-  // Omarchy's border_size = 2 (logical pixels). None on a full-screen window, a hidden
-  // or minimized one, or one being dragged by its own title bar (it follows anyway).
-  auto it = mWindows.constFind(mActive);
-  if (it == mWindows.cend() || mNoGaps || it->hiddenByUs || it->fullscreen == 1 || isConsole(it->workspace) || !IsWindowVisible(mActive) || IsIconic(mActive) ||
-      isCloaked(mActive)) {
-    mBorder.hide();
-    return;
-  }
-  const int t = qMax(1, qRound(2 * scaleOf(monitorIndexOf(mActive))));
-  mBorder.show(mActive, visibleRect(mActive), t);
-}
-
 void WindowManager::setSquareCorners(HWND hwnd, bool square) {
   const int corner = square ? kCornerSquare : kCornerDefault;
   DwmSetWindowAttribute(hwnd, kDwmCornerPreference, &corner, sizeof(corner));
@@ -2374,14 +2483,19 @@ void WindowManager::reloadTheme() {
   QFile f(file);
   QString text;
   if (f.open(QIODevice::ReadOnly | QIODevice::Text)) text = QString::fromUtf8(f.readAll());
-  // hyprland_active_border = "rgba(26a269ee) rgba(2ec27eee) 45deg": DWM draws one
-  // colour, the gradient's first. Without it the theme's accent, as the template does.
-  static const QRegularExpression border(QStringLiteral(R"re(^\s*hyprland_active_border\s*=\s*"\s*rgba?\(([0-9a-fA-F]{6}))re"),
-                                         QRegularExpression::MultilineOption);
-  static const QRegularExpression accent(QStringLiteral(R"re(^\s*accent\s*=\s*"#([0-9a-fA-F]{6})")re"), QRegularExpression::MultilineOption);
-  QString hex = border.match(text).captured(1);
-  if (hex.isEmpty()) hex = accent.match(text).captured(1);
-  if (hex.isEmpty()) hex = QStringLiteral("33ccff"); // looknfeel.lua's default
+  // Without borders of its own a theme has its accent and grey, as Omarchy's template does.
+  const auto value = [&text](const char* key) {
+    const QRegularExpression re(QStringLiteral(R"re(^\s*%1\s*=\s*"([^"]*)")re").arg(QLatin1String(key)), QRegularExpression::MultilineOption);
+    return re.match(text).captured(1);
+  };
+  mActiveBorder = Gradient::parse(value("hyprland_active_border"));
+  if (mActiveBorder.colors.isEmpty()) {
+    const QColor accent(value("accent"));
+    mActiveBorder = accent.isValid() ? Gradient{{accent}, 0} : Gradient::parse(QStringLiteral("rgba(33ccffee) rgba(00ff99ee) 45deg"));
+  }
+  mInactiveBorder = Gradient::parse(value("hyprland_inactive_border"));
+  if (mInactiveBorder.colors.isEmpty()) mInactiveBorder = Gradient::parse(QStringLiteral("rgba(595959aa)"));
+  for (auto& [hwnd, frame] : mFrames) frame.border.paint(mActiveBorder, mInactiveBorder, frame.active ? 1 : 0);
   // The group bar's colours.
   auto themeColor = [&text](const char* key, COLORREF fallback) {
     const QRegularExpression re(QStringLiteral(R"re(^\s*%1\s*=\s*"#([0-9a-fA-F]{6})")re").arg(QLatin1String(key)), QRegularExpression::MultilineOption);
@@ -2393,12 +2507,8 @@ void WindowManager::reloadTheme() {
   mThemeBackground = themeColor("background", mThemeBackground);
   mThemeForeground = themeColor("foreground", mThemeForeground);
   if (!mGroups.empty()) scheduleGroupBars();
-  const uint rgb = hex.toUInt(nullptr, 16);
-  const COLORREF color = RGB((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff);
-  if (color == mBorderColor) return;
-  mBorderColor = color;
-  qInfo("wm: active border #%s", qPrintable(hex));
-  mBorder.setColor(color);
+  const QColor first = mActiveBorder.colors[0];
+  mBorderColor = RGB(first.red(), first.green(), first.blue());
 }
 
 // ---------------------------------------------------------------- Super + mouse

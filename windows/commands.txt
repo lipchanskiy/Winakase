@@ -133,6 +133,10 @@ omarchy-hyprland-monitor-resolution    shell
 omarchy-hyprland-monitor-rotate        shell
 omarchy-hyprland-monitor-scaling       shell
 omarchy-hyprland-monitor-internal-mirror shell
+omarchy-hyprland-monitor-internal      shell
+omarchy-hyprland-monitor-laptop        shell
+omarchy-hyprland-monitor-external-active shell
+omarchy-hw-external-monitors           shell
 omarchy-display-text-size              as-is
 omarchy-notification-battery           as-is
 omarchy-hyprland-window-transparency-toggle shell
@@ -321,7 +325,6 @@ omarchy-font-set                       shell
 
 omarchy-hw-laptop*                     planned
 omarchy-hw-display                     planned
-omarchy-hw-external-monitors           planned
 omarchy-hw-touch*                      planned
 omarchy-hw-webcam                      planned
 omarchy-hw-nvidia                      planned

@@ -1,4 +1,6 @@
 #include "hyprland.h"
+
+#include "arrange.h"
 #include "apps.h"
 #include "keyboard.h"
 
@@ -504,7 +506,12 @@ QByteArray Hyprland::json(const QString& what) const {
   auto toJson = [](const QVariantMap& map) { return QJsonObject::fromVariantMap(map); };
   QJsonArray array;
   if (what == QLatin1String("monitors")) {
-    for (auto* o : mMonitorList->values()) array << toJson(static_cast<HyprMonitor*>(o)->lastIpcObject());
+    for (auto* o : mMonitorList->values()) {
+      QJsonObject m = toJson(static_cast<HyprMonitor*>(o)->lastIpcObject());
+      const QJsonObject about = arrange::describe(m.value(QStringLiteral("name")).toString());
+      for (auto it = about.begin(); it != about.end(); ++it) m.insert(it.key(), it.value());
+      array << m;
+    }
   } else if (what == QLatin1String("workspaces")) {
     for (auto* o : mWorkspaceList->values()) array << toJson(static_cast<HyprWorkspace*>(o)->lastIpcObject());
   } else if (what == QLatin1String("clients")) {

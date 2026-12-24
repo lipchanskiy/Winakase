@@ -120,7 +120,13 @@ void setupBindings(wm::Hotkeys& hotkeys, wm::WindowManager& wm, const QString& o
   for (const auto& name : dir.entryList({QStringLiteral("*.lua")}, QDir::Files)) {
     QFile file(dir.filePath(name));
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
-    const QString text = QString::fromUtf8(file.readAll()).replace(keyLookup, QStringLiteral("\\1\""));
+    QString text = QString::fromUtf8(file.readAll()).replace(keyLookup, QStringLiteral("\\1\""));
+    // The same through a variable: local slash = keyboard.key("SLASH").
+    static const QRegularExpression keyVariable(QStringLiteral(R"re(\blocal\s+(\w+)\s*=\s*keyboard\.key\("(\w+)"\))re"));
+    for (auto it = keyVariable.globalMatch(QString(text)); it.hasNext();) {
+      const auto m = it.next();
+      text.replace(QRegularExpression(QStringLiteral(R"re("\s*\.\.\s*%1\b)re").arg(m.captured(1))), m.captured(2) + QLatin1Char('"'));
+    }
     for (auto it = commandBind.globalMatch(text); it.hasNext();) {
       const auto m = it.next();
       const QString kind = m.captured(6), value = m.captured(7);

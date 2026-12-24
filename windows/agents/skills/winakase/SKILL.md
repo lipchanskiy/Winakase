@@ -58,6 +58,8 @@ To add, move or remove a widget, edit that list. Read the file first, keep the u
 
 The hotkeys are Omarchy's, read from its binding files. Super + Space opens the menu; Learn › Keybindings in it lists every active binding. Super + L stays with Windows (it locks the screen). The user's own bindings go in `~/.config/hypr/bindings.lua` (`o.bind`, `o.rebind`, `hl.unbind`, as on Omarchy). It is read again on every save; a line that can't be read is named in a notification. The file is read, not run: variables, functions and loops don't work in it.
 
+Rules for an app's windows go in `~/.config/hypr/hyprland.lua` in the same way: `o.window("notepad", { float = true, size = { 900, 600 } })`, with `class` (the program without .exe, or the window class), `title`, `path` or `tag` to match, and float, tile, fullscreen, maximize, center, pin, size, move, workspace, tag, border_size = 0, no_follow_mouse and idle_inhibit to set; gaps, border and animations through `hl.config`. `hyprctl clients -j` lists the open windows. They count for windows opened after saving. `hyprctl monitors -j` lists the screens; `omarchy-hyprland-monitor-scaling`, `-resolution`, `-rotate` and `-layout` set them, except in a remote session.
+
 Windows are tiled per workspace (ten per monitor). Hidden workspaces are cloaked, the way Windows virtual desktops hide windows, so their apps keep running.
 
 ## Installing Software

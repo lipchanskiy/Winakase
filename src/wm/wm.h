@@ -22,6 +22,7 @@
 
 #include <windows.h>
 
+#include "rules.h"
 #include "border.h"
 #include "dwindle.h"
 #include "scrolling.h"
@@ -36,6 +37,24 @@ namespace winakase::wm {
 bool takeForeground(HWND hwnd);
 
 QString screenName(const QString& deviceName); // as ShellScreen::name() has it
+
+// A monitor as Windows has it now, in physical pixels.
+struct LiveMonitor {
+  QString id; // the device itself (monitors.cpp)
+  QString name;
+  QRect full, work;
+  QScreen* screen = nullptr;
+};
+QList<LiveMonitor> liveMonitors();
+
+// The visible bounds of a window: without the invisible resize borders Windows adds.
+QRect visibleRect(HWND hwnd);
+
+// A window's place on a monitor, from its corner.
+struct Spot {
+  QString monitor;
+  QRect rect;
+};
 
 struct Window {
   HWND hwnd = nullptr;
@@ -64,6 +83,11 @@ struct Window {
   QStringList tags;            // Omarchy's scripts keep notes on a window in them
   QSize askedSize;             // the size last asked for: it gets there on its own time
   qint64 askedAt = 0;
+  Ruled rule;                  // what the window rules say of it
+  bool game = false;           // tagged so: left alone, but for its workspace
+  Spot spot, spotBefore;       // where it floats, and where before it last moved
+  qint64 spotAt = 0;
+  QHash<QString, QRect> away;  // where it was on monitors that are gone
   QString title;
   QString className;
   QString processName;
@@ -71,6 +95,7 @@ struct Window {
 
 struct Monitor {
   QPointer<QScreen> screen;
+  QString id;     // the device: it keeps its workspaces when it comes back
   QString name;   // matches ShellScreen::name()
   int block = 0;  // workspaces block * 10 + 1 .. block * 10 + 10
   int activeWorkspace = 1;
@@ -87,6 +112,8 @@ public:
   ~WindowManager() override;
 
   static WindowManager* instance();
+  // The files of window rules, the later ones over the earlier; what couldn't be read.
+  QStringList loadRules(const QStringList& files);
   // Closes the open special workspace, back to the workspace beneath.
   void dismissSpecial();
 
@@ -183,7 +210,31 @@ signals:
 
 private:
   void logLeftovers(int id);
-  void rebuildMonitors(QScreen* gone = nullptr);
+  void applyRules(Window& w);
+  void placeByRule(Window& w);
+  bool coversMonitor(HWND hwnd) const;
+  void displayResized();
+  void gameOver(); // the screen is the desktop's again
+  void updateInhibit();
+  Rules mRules;
+  bool mGameScreen = false;
+  HANDLE mInhibit = nullptr; // Windows' request to keep the screen on
+  bool mInhibited = false;
+  // monitors.cpp
+  void watchMonitors();
+  void rebuildMonitors();
+  int moveWorkspaces(const QHash<QString, int>& before, int focusedWorkspace);
+  void renumber(int from, int to);
+  void noteSpot(Window& w);
+  void placeFloating();
+  struct Guest {
+    QString monitor; // where the workspace is at home, and as which of its ten
+    int slot = 0;
+  };
+  QHash<int, Guest> mGuests;
+  QHash<QString, int> mBlocks, mLastShown; // by monitor, also those that are gone
+  QTimer* mMonitorTimer = nullptr;
+  qint64 mMonitorsChangedAt = 0;
   void scanWindows();
   bool isManageable(HWND hwnd) const;
   void manage(HWND hwnd);
@@ -275,7 +326,27 @@ private:
   bool mNoGaps = false, mSquareSingle = false;
   void readToggles();
   HWINEVENTHOOK mHooks[6] = {};
-  ActiveBorder mBorder;
+  // motion.cpp
+  bool animated() const;
+  void startMotion();
+  void motionStep();
+  bool slide(const Window& w, QPoint at);
+  bool framed(const Window& w) const;
+  void frameWindow(const Window& w);
+  struct Slide {
+    QPoint from, to;
+    qint64 since;
+  };
+  struct Frame {
+    Border border;
+    bool active = false;
+    double from = 0;  // of the fade between the two colours
+    qint64 since = 0; // 0: none
+  };
+  QHash<HWND, Slide> mSlides;
+  std::map<HWND, Frame> mFrames;
+  Gradient mActiveBorder, mInactiveBorder;
+  QTimer* mMotionTimer = nullptr;
   // The layout owns where a tile is. A tile that moved, resized or maximized on its
   // own is put back once it settles; one that can't shrink to its tile teaches us its
   // minimum size, which the layout then respects.

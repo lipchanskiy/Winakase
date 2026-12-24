@@ -1,0 +1,15 @@
+-- Your own window rules and look, over Omarchy's. Saved, they apply to windows opened from then on.
+-- Winakase reads the statements below and doesn't run Lua. Hotkeys are in bindings.lua.
+--
+-- class is the program (qemu for qemu.exe) or the window's class; title its title.
+-- Both are regular expressions and match as a whole. `hyprctl clients -j` shows what is open.
+--
+-- o.window("qemu.*", { workspace = "5" })
+-- o.window("notepad", { float = true, center = true, size = { 900, 600 } })
+-- o.window({ class = "chrome", title = "Meet - .+" }, { float = true, pin = true })
+--
+-- Rules: float, tile, fullscreen, maximize, center, pin, size, move, workspace ("5", "5 silent",
+-- "special:scratchpad"), tag ("+game"), border_size = 0, no_follow_mouse, idle_inhibit.
+--
+-- hl.config({ general = { gaps_in = 5, gaps_out = 10, border_size = 2 } })
+-- hl.config({ animations = { enabled = false } })

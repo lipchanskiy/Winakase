@@ -5,6 +5,8 @@
 // API, and records every external command the shell runs.
 
 #include "bindings.h"
+#include "bridge.h"
+#include "clicommands.h"
 #include "log.h"
 #include "qs/appbar.h"
 #include "qs/commands.h"
@@ -184,6 +186,7 @@ int main(int argc, char* argv[]) {
   cli.addOption({QStringLiteral("restore"), QStringLiteral("Show windows a crashed run left hidden, then exit.")});
   cli.addOption({QStringLiteral("no-wm"), QStringLiteral("Don't manage windows or take hotkeys.")});
   cli.addOption({QStringLiteral("quit"), QStringLiteral("Quit the running shell, wait until it has, then exit.")});
+  cli.addOption({QStringLiteral("prepare-commands"), QStringLiteral("Prepare the commands `winakase` runs, then exit (no UI).")});
   cli.addOption({QStringLiteral("icon-test"), QStringLiteral("Save some apps' icons as PNG into <dir>, then exit (no UI, no stage)."),
                  QStringLiteral("dir")});
   cli.process(app);
@@ -215,6 +218,11 @@ int main(int argc, char* argv[]) {
   QDir().mkpath(paths().data + QStringLiteral("/run"));
   gJournal = paths().data + QStringLiteral("/run/hidden-windows");
   gBannerJournal = paths().data + QStringLiteral("/run/notification-banners");
+  if (cli.isSet(QStringLiteral("prepare-commands"))) {
+    const QString stage = paths().data + QStringLiteral("/stage");
+    if (!prepareCommands(paths().omarchy, stage + QStringLiteral("/bin"))) return 2;
+    return 0;
+  }
   if (cli.isSet(QStringLiteral("restore"))) {
     const int n = wm::WindowManager::restoreFromJournal(gJournal);
     const int banners = qs::wintoasts::restoreBanners(gBannerJournal);
@@ -324,6 +332,7 @@ int main(int argc, char* argv[]) {
   if (manageWindows) windowManager.start();
   qs::Hyprland hyprland(&windowManager);
   qs::registerHyprland(&hyprland);
+  startBridge();
   // The notification area: with the taskbar gone the bar's tray shows it.
   qs::Pipewire audio;
   qs::registerAudio(&audio);

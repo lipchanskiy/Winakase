@@ -1,0 +1,85 @@
+# What each of Omarchy's commands is on Windows. The first line that matches wins;
+# "*" matches anything. A command nobody lists is "planned".
+#
+#   as-is    Omarchy's own script, unchanged, in bash. Only after a check on Windows.
+#   shell    answered by the running shell
+#   no       a question (is this a ThinkPad?) whose answer on Windows is always no
+#   planned  to be written; says so when it is run
+#   linux    has no meaning on Windows; the note says what does the job here
+#
+# A script in windows/bin with the command's name wins over anything here.
+
+# Checked on Windows
+omarchy-theme-list                     as-is
+omarchy-theme-available                as-is
+omarchy-theme-current                  as-is
+omarchy-theme-dir                      as-is
+omarchy-theme-color                    as-is
+omarchy-theme-bg-current               as-is
+omarchy-toggle-enabled                 as-is
+omarchy-cmd-present                    as-is
+omarchy-cmd-missing                    as-is
+
+# The running shell
+hyprctl                                shell
+omarchy-shell                          shell
+omarchy-launch-app                     shell
+omarchy-launch-browser                 shell
+omarchy-menu-keybindings               shell
+omarchy-hyprland-workspace-layout-current shell
+omarchy-hyprland-workspace-layout-toggle  shell
+
+# Linux only
+omarchy-apply-*                        linux   Windows sets up its own hardware
+omarchy-boot-*                         linux   Windows' own boot
+omarchy-kernel                         linux   Windows' own kernel
+omarchy-luks-*                         linux   BitLocker, in Windows Settings
+omarchy-drive-password                 linux   BitLocker, in Windows Settings
+omarchy-drive-unlock                   linux   BitLocker, in Windows Settings
+omarchy-security-tpm                   linux   BitLocker, in Windows Settings
+omarchy-security-secure-boot           linux   the firmware settings
+omarchy-setup-security-*               linux   Windows Hello, in Windows Settings
+omarchy-security-fingerprint           linux   Windows Hello, in Windows Settings
+omarchy-security-fido2                 linux   Windows Hello, in Windows Settings
+omarchy-security-functions             linux   Windows Hello, in Windows Settings
+omarchy-security-passwordless-*        linux   UAC
+omarchy-security-sudoless-docker       linux   Docker Desktop needs no sudo
+omarchy-sudo-*                         linux   UAC
+omarchy-snapshot                       linux   System Restore
+omarchy-hibernation-*                  linux   powercfg /hibernate
+omarchy-hw-aarch64                     as-is
+omarchy-hw-x86                         as-is
+omarchy-hw-laptop*                     planned
+omarchy-hw-display                     planned
+omarchy-hw-external-monitors           planned
+omarchy-hw-touch*                      planned
+omarchy-hw-webcam                      planned
+omarchy-hw-nvidia                      planned
+omarchy-hw-*                           no
+omarchy-n1x-*                          linux   Windows' own drivers
+omarchy-rollcall                       linux   Device Manager
+omarchy-locale-*                       linux   Windows' own languages
+omarchy-lifecycle-*                    linux   Winakase's installer
+omarchy-provision-*                    linux   Winakase's installer
+omarchy-upgrade-*                      linux   Winakase's installer
+omarchy-migrate*                       linux   Winakase's installer
+omarchy-channel-*                      linux   Winakase's own releases
+omarchy-realtime-*                     linux   Windows' own audio
+omarchy-dev-*                          linux   for work on Omarchy itself
+omarchy-windows-*                      linux   this is Windows
+omarchy-refresh-limine                 linux   Windows' own boot
+omarchy-refresh-pacman                 linux   winakase pkg
+omarchy-update-pacman*                 linux   winget, scoop and Chocolatey
+omarchy-update-aur-pkgs                linux   winget, scoop and Chocolatey
+omarchy-update-keyring                 linux   winget, scoop and Chocolatey
+omarchy-update-orphan-pkgs             linux   winget, scoop and Chocolatey
+omarchy-update-boot*                   linux   Windows' own boot
+omarchy-update-apple-graphics          linux   Windows Update
+omarchy-update-legacy-mac-check        linux   Windows Update
+omarchy-update-qualcomm-device-trees   linux   Windows Update
+omarchy-pkg-aur-*                      linux   winget, scoop and Chocolatey
+omarchy-system-login*                  linux   Windows' own sign-in
+omarchy-system-factory-reset*          linux   Reset this PC, in Windows Settings
+omarchy-system-sleep-*                 linux   Windows' own power management
+omarchy-system-wait-drm                linux   Windows' own drivers
+omarchy-system-tiny                    linux   Windows' own services

@@ -1,0 +1,26 @@
+#!/bin/bash
+# Checks of the command line that need no running shell: tools/test/cli.sh build/winakase.exe
+cli=${1:-build/winakase.exe}
+failed=0
+expect() { # <exit code> <text in the output> <arguments...>
+  local code=$1 text=$2 out rc
+  shift 2
+  out=$("$cli" "$@" 2>&1); rc=$?
+  if [[ $rc == "$code" && $out == *"$text"* ]]; then echo "ok    winakase $*"
+  else echo "FAIL  winakase $* -> $rc: ${out:0:200}"; failed=1; fi
+}
+"${cli%winakase.exe}winakase-shell.exe" --prepare-commands || exit 1 # as each start of the shell does
+out=$("$cli" 2>&1)
+[[ $out != *"boot loader"* && $out != *"Boot loader"* && $out == *"Theme management"* ]] && echo "ok    help lists only groups that work" || { echo "FAIL  help groups"; failed=1; }
+expect 0 "Tokyo Night" theme list
+expect 0 "" theme current
+expect 0 "winakase theme list" theme --help
+expect 0 "Usage:" theme list --help
+expect 127 "Linux only. On Windows:" boot sync
+expect 127 "doesn't work on Windows yet" update time
+expect 127 "Unknown" no-such-command
+expect 0 "" cmd present ls
+expect 1 "" cmd present no-such-program
+expect 2 "" --in-shell
+out=$("$cli" theme list 2>&1 >/dev/null); [[ -z $out ]] && echo "ok    theme list has no errors" || { echo "FAIL  theme list: $out"; failed=1; }
+exit $failed

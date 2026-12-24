@@ -16,6 +16,8 @@ add_executable(winakase-shell
   src/main.cpp
   src/paths.cpp src/paths.h
   src/bindings.cpp src/bindings.h
+  src/bridge.cpp src/bridge.h src/bridge_protocol.h
+  src/clicommands.cpp src/clicommands.h
   src/selftest.cpp src/selftest.h
   src/stage.cpp src/stage.h
   src/log.cpp src/log.h
@@ -52,4 +54,11 @@ if(WINAKASE_GUI)
   set_target_properties(winakase-shell PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
-target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 shlwapi d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp)
+# The command line, `winakase`: a console program beside the shell, without Qt and with
+# the runtime in it, as it starts for every command.
+add_executable(winakase src/cli/main.cpp src/bridge_protocol.h)
+target_compile_definitions(winakase PRIVATE WINAKASE_SOURCE_DIR="${CMAKE_SOURCE_DIR}" NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+set_target_properties(winakase PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(winakase PRIVATE advapi32)
+
+target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 shlwapi d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp advapi32)

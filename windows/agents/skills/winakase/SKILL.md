@@ -34,7 +34,7 @@ This machine runs Windows. Use PowerShell, Windows paths and Windows tools. Omar
 
 ```powershell
 winakase --quit          # waits until it has quit and put every window back
-Start-Process winakase
+winakase start
 ```
 
 Only one Winakase runs at a time; starting a second one prints that it is already running. Quitting is safe: Winakase shows every window it hid and brings back the Windows taskbar and notification pop-ups. The user can quit from the Omarchy menu too (System › Quit Winakase).

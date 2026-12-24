@@ -1,5 +1,5 @@
 # omarchy:summary=Show or set the default coding agent
-# omarchy:args=[--select|--installed] <agent>
+# omarchy:args=[--select|--installed] [agent]
 # Windows counterpart of Omarchy's bin/omarchy-default-agent: the default lives in
 # $HOME/.config/winakase/defaults/agent (the shell's HOME; .config/omarchy links to it), one agent id per line.
 # Installing a missing CLI is not done here; an agent must already be on PATH.

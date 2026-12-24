@@ -61,7 +61,7 @@ Set-Content "$state\theme.name" $slug
 Remove-Item -Force "$state\background" -ErrorAction SilentlyContinue
 Copy-Item (Get-ChildItem "$state\theme\backgrounds" | Select-Object -First 1).FullName "$state\background"
 winakase --quit
-Start-Process winakase
+winakase start
 ```
 
 The bar, the window borders and the wallpaper change with the restart. Look at a screenshot afterwards and fix what clashes.

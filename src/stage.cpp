@@ -1,5 +1,6 @@
 #include "stage.h"
 
+#include "clicommands.h"
 #include "paths.h"
 
 #include <QDir>
@@ -265,6 +266,8 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
   // Settings and the rest of what Windows has (windows/overlay).
   const QString windowsOverlay = paths().resources + QStringLiteral("/windows/overlay");
   if (QFileInfo::exists(windowsOverlay) && !copyTree(windowsOverlay, out.omarchy)) qWarning("failed to apply Windows overlay");
+
+  if (!prepareCommands(omarchySource, stage + QStringLiteral("/bin"))) qWarning("failed to prepare the commands");
 
   // Winakase's defaults where they differ from Omarchy's: an opaque bar (Omarchy's
   // default is none, see-through). Only the defaults: a user's own shell.json wins.

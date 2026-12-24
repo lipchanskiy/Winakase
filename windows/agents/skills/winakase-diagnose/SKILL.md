@@ -49,7 +49,7 @@ When a menu entry, a key or a widget does nothing, it most likely asked for a Li
 Get-Process winakase-shell -ErrorAction SilentlyContinue
 ```
 
-Only one runs at a time. To restart it, ask the user first, then `winakase --quit` and `Start-Process winakase`. Never kill the process to restart it: `--quit` puts every window back on the way out; a killed shell leaves that to `--restore`.
+Only one runs at a time. To restart it, ask the user first, then `winakase --quit` and `winakase start`. Never kill the process to restart it: `--quit` puts every window back on the way out; a killed shell leaves that to `--restore`.
 
 ## Reporting It
 

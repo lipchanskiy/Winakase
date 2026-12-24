@@ -40,7 +40,7 @@ Any other command is written to `%LOCALAPPDATA%\Winakase\commands.tsv` and not r
 
    ```powershell
    winakase --quit
-   Start-Process winakase
+   winakase start
    ```
 
 4. Read the log for the plugin's QML errors, then look at the bar in a screenshot:

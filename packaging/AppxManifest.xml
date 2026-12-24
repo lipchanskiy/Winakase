@@ -35,8 +35,8 @@
       <uap:VisualElements DisplayName="Winakase" Description="An Omarchy desktop on Windows"
         BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
       <Extensions>
-        <!-- "winakase" in a terminal, e.g. its restore option if a run ever ends badly. -->
-        <uap3:Extension Category="windows.appExecutionAlias" Executable="winakase-shell.exe" EntryPoint="Windows.FullTrustApplication">
+        <!-- "winakase" in a terminal: Omarchy's command line, and its own start, quit and restore. -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="winakase.exe" EntryPoint="Windows.FullTrustApplication">
           <uap3:AppExecutionAlias>
             <desktop:ExecutionAlias Alias="winakase.exe" />
           </uap3:AppExecutionAlias>

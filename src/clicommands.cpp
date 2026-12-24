@@ -1,0 +1,160 @@
+#include "clicommands.h"
+
+#include "paths.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QRegularExpression>
+#include <QSet>
+
+namespace winakase {
+namespace {
+
+struct Rule {
+  QRegularExpression pattern;
+  QString status;
+  QString note;
+};
+
+// LF only: bash takes a CR for a part of the word before it, and a checkout on Windows
+// has them.
+QByteArray readText(const QString& path) {
+  QFile f(path);
+  if (!f.open(QIODevice::ReadOnly)) return {};
+  return f.readAll().replace("\r\n", "\n");
+}
+
+bool writeText(const QString& path, const QByteArray& text) {
+  QFile f(path);
+  return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(text) == text.size();
+}
+
+QList<Rule> readRules(const QString& path) {
+  QList<Rule> rules;
+  for (const QString& raw : QString::fromUtf8(readText(path)).split(QLatin1Char('\n'))) {
+    const QString line = raw.trimmed();
+    if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) continue;
+    static const QRegularExpression fields(QStringLiteral(R"(^(\S+)\s+(\S+)(?:\s+(.*))?$)"));
+    const auto m = fields.match(line);
+    if (!m.hasMatch()) continue;
+    rules << Rule{QRegularExpression(QRegularExpression::wildcardToRegularExpression(m.captured(1))), m.captured(2), m.captured(3)};
+  }
+  return rules;
+}
+
+// The "# omarchy:key=value" lines the router builds its help from. Routes in them are
+// written "omarchy theme set"; here the program is winakase.
+QByteArray header(const QByteArray& script, bool hidden) {
+  QByteArray out;
+  for (const QByteArray& line : script.split('\n')) {
+    if (!line.startsWith('#') && !line.trimmed().isEmpty()) break;
+    if (!line.startsWith("# omarchy:")) continue;
+    // Of a command that only says why it doesn't run, its place and summary: with its
+    // arguments the router would ask for the missing ones instead of running it.
+    if (hidden && !line.startsWith("# omarchy:group=") && !line.startsWith("# omarchy:name=") && !line.startsWith("# omarchy:summary=")) continue;
+    out += line + '\n';
+  }
+  if (hidden) out += "# omarchy:hidden=true\n";
+  return out.replace("omarchy ", "winakase ");
+}
+
+// In single quotes for bash.
+QByteArray quoted(const QString& text) {
+  QByteArray t = text.toUtf8();
+  return '\'' + t.replace("'", "'\\''") + '\'';
+}
+
+QByteArray stampOf(const QStringList& sources) {
+  QCryptographicHash hash(QCryptographicHash::Sha1);
+  hash.addData(QByteArray("3 ") + paths().version.toUtf8()); // the format of what is written below
+  for (const QString& source : sources) {
+    const QFileInfo info(source);
+    const QFileInfoList files = info.isDir() ? QDir(source).entryInfoList(QDir::Files, QDir::Name) : QFileInfoList{info};
+    for (const QFileInfo& f : files)
+      hash.addData((f.fileName() + QLatin1Char(' ') + QString::number(f.size()) + QLatin1Char(' ') + QString::number(f.lastModified().toMSecsSinceEpoch())).toUtf8());
+  }
+  return hash.result().toHex();
+}
+
+} // namespace
+
+bool prepareCommands(const QString& omarchySource, const QString& target) {
+  const QString bin = omarchySource + QStringLiteral("/bin");
+  const QString scripts = paths().resources + QStringLiteral("/windows/bin");
+  const QString table = paths().resources + QStringLiteral("/windows/commands.txt");
+  const QString stampFile = target + QStringLiteral("/.stamp");
+  const QByteArray stamp = stampOf({bin, scripts, table});
+  if (readText(stampFile) == stamp) return true;
+
+  QDir(target).removeRecursively();
+  if (!QDir().mkpath(target)) return false;
+  const QList<Rule> rules = readRules(table);
+  if (rules.isEmpty()) {
+    qWarning("commands: cannot read %s", qPrintable(table));
+    return false;
+  }
+
+  // The router: its routes start with the program's name, which is winakase here.
+  QByteArray router = readText(bin + QStringLiteral("/omarchy"));
+  if (router.isEmpty()) return false;
+  router.replace("omarchy ", "winakase ");
+
+  QStringList names = QDir(bin).entryList({QStringLiteral("omarchy-*")}, QDir::Files);
+  names << QStringLiteral("hyprctl");
+  QHash<QString, int> counts;
+  QSet<QByteArray> groups; // with something to show in the help
+  for (const QString& name : names) {
+    const QByteArray original = readText(bin + QLatin1Char('/') + name);
+    const QString script = scripts + QLatin1Char('/') + name + QStringLiteral(".ps1");
+    QString status = QStringLiteral("planned"), note;
+    if (QFileInfo::exists(script)) status = QStringLiteral("windows");
+    else {
+      for (const Rule& rule : rules) {
+        if (!rule.pattern.match(name).hasMatch()) continue;
+        status = rule.status;
+        note = rule.note;
+        break;
+      }
+    }
+    counts[status]++;
+
+    QByteArray text = "#!/bin/bash\n";
+    if (status == QLatin1String("as-is")) text = original;
+    else if (status == QLatin1String("windows")) {
+      const QByteArray own = header(readText(script), false);
+      text += (own.isEmpty() ? header(original, false) : own) +
+              "exec \"$WINAKASE_PWSH\" -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"$WINAKASE_SCRIPTS/" + name.toUtf8() + ".ps1\" \"$@\"\n";
+    } else if (status == QLatin1String("shell")) {
+      text += header(original, false) + "exec \"$WINAKASE_CLI\" --in-shell " + name.toUtf8() + " \"$@\"\n";
+    } else if (status == QLatin1String("no")) {
+      text += header(original, true) + "exit 1\n";
+    } else {
+      const QString why = status == QLatin1String("linux") ? QStringLiteral("%1 is for Linux only. On Windows: %2.").arg(name, note)
+                                                         : QStringLiteral("%1 doesn't work on Windows yet.").arg(name);
+      text += header(original, true) + "echo " + quoted(why) + " >&2\nexit 127\n";
+    }
+    if (!writeText(target + QLatin1Char('/') + name, text)) return false;
+    if (name.startsWith(QLatin1String("omarchy-")) && !text.contains("\n# omarchy:hidden=true")) {
+      static const QRegularExpression group(QStringLiteral("^# omarchy:group=(.+)$"), QRegularExpression::MultilineOption);
+      const auto m = group.match(QString::fromUtf8(text));
+      groups << (m.hasMatch() ? m.captured(1).trimmed() : name.section(QLatin1Char('-'), 1, 1)).toUtf8();
+    }
+  }
+  QByteArray shown;
+  for (const QByteArray& line : router.split('\n')) {
+    if (line.startsWith("GROUP_DESCRIPTIONS[") && !groups.contains(line.mid(19, line.indexOf(']') - 19))) continue;
+    shown += line + '\n';
+  }
+  shown.chop(1);
+  if (!writeText(target + QStringLiteral("/omarchy"), shown)) return false;
+  qInfo("commands: %d as they are, %d in Windows scripts, %d in the shell, %d always no, %d planned, %d Linux only", counts.value(QStringLiteral("as-is")),
+        counts.value(QStringLiteral("windows")), counts.value(QStringLiteral("shell")), counts.value(QStringLiteral("no")), counts.value(QStringLiteral("planned")),
+        counts.value(QStringLiteral("linux")));
+  return writeText(stampFile, stamp);
+}
+
+} // namespace winakase

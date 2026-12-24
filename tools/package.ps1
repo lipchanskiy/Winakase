@@ -28,7 +28,7 @@ $arch = Get-ExeArch $exe
 $app = Join-Path $Out "Winakase"
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 New-Item -ItemType Directory -Force $app | Out-Null
-Copy-Item $exe $app
+Copy-Item $exe, (Join-Path $BuildDir "winakase.exe") $app
 
 # Qt: the libraries, plugins and QML modules that Omarchy's shell and our stubs import.
 & (Join-Path $QtDir "bin\windeployqt.exe") --qmldir stubs --qmldir vendor\omarchy\shell `

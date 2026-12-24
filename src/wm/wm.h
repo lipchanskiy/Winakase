@@ -58,6 +58,7 @@ struct Window {
   bool savedMaximized = false;
   bool savedMinimized = false; // then savedRect is its restored placement (GetWindowPlacement)
   RECT savedRect{};            // physical pixels, GetWindowRect
+  bool transparent = false;    // see-through by Super+Backspace: layered by us
   bool pinned = false;         // floating, on every workspace of its monitor (Super+O)
   QStringList tags;            // Omarchy's scripts keep notes on a window in them
   QSize askedSize;             // the size last asked for: it gets there on its own time
@@ -145,6 +146,7 @@ public:
   // Runs a command on this window instead of the active one (Hyprland's window = "address:...").
   void withTarget(HWND hwnd, const std::function<void()>& command);
   void togglePin();
+  void toggleTransparency();
   void tagWindow(const QString& tag); // "+name", "-name" or "name" to toggle
   void centerWindow();
   COLORREF borderColor() const { return mBorderColor; }

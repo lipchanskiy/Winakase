@@ -109,6 +109,11 @@ omarchy-capture-screenshot             shell
 omarchy-capture-text                   shell
 omarchy-capture-color                  shell
 omarchy-capture-screenrecording        shell
+omarchy-audio-output-switch            shell
+omarchy-battery-status                 shell
+omarchy-notification-battery           as-is
+omarchy-hyprland-window-transparency-toggle shell
+omarchy-dictation                      shell
 omarchy-shell                          shell
 omarchy-launch-browser                 shell
 omarchy-launch-webapp                  shell
@@ -126,6 +131,11 @@ omarchy-battery-usage                  linux   powercfg /batteryreport
 omarchy-brightness-keyboard-mute       linux   the laptop's own driver
 omarchy-camera                         linux   Bluetooth & devices > Cameras, in Windows Settings
 omarchy-camera-guard                   linux   Windows' own camera drivers
+omarchy-brightness-display             linux   the brightness keys, and Quick Settings (Win + A)
+omarchy-brightness-keyboard            linux   the laptop's own keys
+omarchy-powerprofiles-cycle            linux   Settings > System > Power
+omarchy-device-touchpad                linux   the laptop's own key, or Settings > Touchpad
+omarchy-hyprland-window-tiled-fullscreen-toggle linux   Windows can't tell an app it is full screen in a tile
 omarchy-camera-privacy                 linux   Windows' own camera drivers
 omarchy-camera-relay                   linux   Windows' own camera drivers
 omarchy-camera-relay-daemon            linux   Windows' own camera drivers

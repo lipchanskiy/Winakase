@@ -415,6 +415,13 @@ void Pipewire::publish() {
   mNodes.setValues(values);
 }
 
+PwNode* Pipewire::nextSink() const {
+  QList<PwNode*> sinks;
+  for (auto* n : mDevices)
+    if (n->isSink) sinks << n;
+  return sinks.isEmpty() ? nullptr : sinks[(sinks.indexOf(mDefaultSink.data()) + 1) % sinks.size()];
+}
+
 void Pipewire::setDefault(QObject* object, bool sink) {
   auto* node = qobject_cast<PwNode*>(object);
   if (!node || node->isStream || node->isSink != sink) return;

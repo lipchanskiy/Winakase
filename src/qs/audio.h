@@ -98,6 +98,7 @@ public:
   QObject* defaultSource() const { return mDefaultSource; }
   void setDefaultSink(QObject* node) { setDefault(node, true); }
   void setDefaultSource(QObject* node) { setDefault(node, false); }
+  PwNode* nextSink() const; // after the default one, around; null without any
 
   Q_INVOKABLE void devicesChanged();   // from Windows' notification thread, queued
   Q_INVOKABLE void endpointChanged(const QString& id);

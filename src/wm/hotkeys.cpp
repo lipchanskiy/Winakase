@@ -207,6 +207,29 @@ void Hotkeys::type(const QString& text) {
   if (!inputs.isEmpty()) SendInput(UINT(inputs.size()), inputs.data(), sizeof(INPUT));
 }
 
+void Hotkeys::voiceTyping() {
+  QList<INPUT> inputs;
+  auto add = [&inputs](DWORD key, bool up) {
+    INPUT in{};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = WORD(key);
+    in.ki.wScan = WORD(MapVirtualKeyW(key, MAPVK_VK_TO_VSC));
+    in.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (key == VK_LWIN || key == VK_RWIN || key == VK_RMENU || key == VK_RCONTROL ? KEYEVENTF_EXTENDEDKEY : 0);
+    in.ki.dwExtraInfo = kOwnInput;
+    inputs << in;
+  };
+  // The keys that got us here are still down (Alt + Space): with them it is another shortcut.
+  add(kMaskKey, false); // an Alt let go of alone would open the window's menu
+  add(kMaskKey, true);
+  for (const DWORD key : {VK_LMENU, VK_RMENU, VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT, VK_LWIN, VK_RWIN})
+    if (GetAsyncKeyState(int(key)) & 0x8000) add(key, true);
+  add(VK_LWIN, false);
+  add('H', false);
+  add('H', true);
+  add(VK_LWIN, true);
+  SendInput(UINT(inputs.size()), inputs.data(), sizeof(INPUT));
+}
+
 void Hotkeys::sendCtrl(DWORD vk, bool shift) {
   QList<INPUT> inputs;
   auto add = [&inputs](DWORD key, bool up) {

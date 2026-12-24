@@ -1,4 +1,6 @@
 #include "commands.h"
+
+#include "battery.h"
 #include "notifications.h"
 #include "audio.h"
 #include "capture.h"
@@ -388,6 +390,25 @@ bool outputVolume(QString action, BuiltinResult& result) {
   return omarchyShell({QStringLiteral("-q"), QStringLiteral("osd"), QStringLiteral("show"), QString::fromUtf8(QJsonDocument(osd).toJson(QJsonDocument::Compact))}, result);
 }
 
+// omarchy-audio-output-switch: the next output becomes the default one, with its OSD.
+bool switchOutput(BuiltinResult& result) {
+  auto* pipewire = Pipewire::instance();
+  PwNode* next = pipewire ? pipewire->nextSink() : nullptr;
+  if (!next) {
+    result.err = "No sound output found.\n";
+    result.exitCode = 1;
+    return true;
+  }
+  const QString name = next->description;
+  auto* audio = qobject_cast<PwNodeAudio*>(next->audio);
+  const int percent = !audio || audio->muted() ? 0 : qRound(audio->volume() * 100);
+  if (next != pipewire->defaultSink()) pipewire->setDefaultSink(next);
+  const char* icon = percent == 0 ? "volume-muted" : percent <= 33 ? "volume-low" : percent <= 66 ? "volume-medium" : "volume-high";
+  const QJsonObject osd{{QStringLiteral("icon"), QLatin1String(icon)}, {QStringLiteral("message"), name}, {QStringLiteral("value"), QString()},
+                        {QStringLiteral("progressText"), QString()}, {QStringLiteral("max"), QStringLiteral("100")}, {QStringLiteral("duration"), QString()}};
+  return omarchyShell({QStringLiteral("-q"), QStringLiteral("osd"), QStringLiteral("show"), QString::fromUtf8(QJsonDocument(osd).toJson(QJsonDocument::Compact))}, result);
+}
+
 // What wpctl (windows/tools-bin) asks: get-volume <node>, set-mute <node> 1|0|toggle.
 bool audioLevel(const QStringList& args, BuiltinResult& result) {
   auto* pipewire = Pipewire::instance();
@@ -711,6 +732,29 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     return true;
   }
   if (name == QLatin1String("omarchy-audio-output-volume")) return outputVolume(command.value(1), result);
+  if (name == QLatin1String("omarchy-audio-output-switch") && command.size() == 1) return switchOutput(result);
+  if (name == QLatin1String("omarchy-battery-status")) {
+    const QString status = batteryStatus(command.value(1) == QLatin1String("--shell"));
+    if (!status.isEmpty()) result.out = (status + QLatin1Char('\n')).toUtf8();
+    return true;
+  }
+  if (name == QLatin1String("omarchy-hyprland-window-transparency-toggle")) {
+    auto* wm = wm::WindowManager::instance();
+    if (!wm) return false;
+    wm->toggleTransparency();
+    return true;
+  }
+  // Windows has voice typing of its own; the same key ends it.
+  if (name == QLatin1String("omarchy-dictation")) {
+    auto* hotkeys = wm::Hotkeys::instance();
+    if (!hotkeys) return false;
+    if (command.value(1) == QLatin1String("toggle")) hotkeys->voiceTyping();
+    else {
+      result.err = "Only \"omarchy-dictation toggle\" works on Windows: it is Windows' own voice typing, Win + H.\n";
+      result.exitCode = 1;
+    }
+    return true;
+  }
   if (name == QLatin1String("winakase-audio")) return audioLevel(command.mid(1), result);
   if (name == QLatin1String("omarchy-default-browser") && command.size() == 1) {
     result.out = (currentDefault(QStringLiteral("browser")) + QLatin1Char('\n')).toUtf8();
@@ -869,7 +913,9 @@ bool canRun(const QStringList& command) {
                                        QStringLiteral("omarchy-launch-webapp"), QStringLiteral("omarchy-audio-output-volume"), QStringLiteral("omarchy-input-method"),
                                        QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle"),
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),
-                                       QStringLiteral("omarchy-capture-color"), QStringLiteral("omarchy-capture-screenrecording")};
+                                       QStringLiteral("omarchy-capture-color"), QStringLiteral("omarchy-capture-screenrecording"),
+                                       QStringLiteral("omarchy-audio-output-switch"), QStringLiteral("omarchy-battery-status"), QStringLiteral("omarchy-dictation"),
+                                       QStringLiteral("omarchy-hyprland-window-transparency-toggle")};
   QString program;
   QStringList args;
   return !command.isEmpty() && (inProcess.contains(command.first()) || resolveScript(command, program, args));

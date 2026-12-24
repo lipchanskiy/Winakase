@@ -72,6 +72,23 @@ void resetFrame(HWND hwnd) {
   DwmSetWindowAttribute(hwnd, kDwmCornerPreference, &corner, sizeof(corner));
 }
 
+// Layered for as long as it is see-through. False where a window doesn't take it, or is
+// layered already: how much of it shows is its app's business then.
+bool setSeeThrough(HWND hwnd, bool on) {
+  const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+  if (!on) {
+    SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & ~WS_EX_LAYERED);
+    RedrawWindow(hwnd, nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+    return true;
+  }
+  if (style & WS_EX_LAYERED) return false;
+  SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED);
+  if (SetLayeredWindowAttributes(hwnd, 0, 230, LWA_ALPHA)) return true;
+  SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+  return false;
+}
+
 bool isCloaked(HWND hwnd) {
   DWORD cloaked = 0;
   return SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked != 0;
@@ -193,6 +210,10 @@ int WindowManager::restoreFromJournal(const QString& journalPath) {
     if (parts.size() >= 3 && parts[2] == QLatin1String("F")) {
       // Put in the topmost band by us, floating over the tiles: out of it again.
       SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+      continue;
+    }
+    if (parts.size() >= 3 && parts[2] == QLatin1String("O")) {
+      setSeeThrough(hwnd, false);
       continue;
     }
     if (parts.size() >= 3 && parts[2] == QLatin1String("C")) {
@@ -431,6 +452,7 @@ void WindowManager::unmanage(HWND hwnd) {
   untile(*found);
   if (IsWindow(hwnd)) {
     resetFrame(hwnd); // hid itself (to its tray icon): leave no border of ours
+    if (found->transparent) setSeeThrough(hwnd, false);
     if (found->topmostByUs) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     // Cloaked by us on another workspace: uncloak, or its next show would stay invisible.
     if (found->cloakedByUs && !setCloaked(hwnd, false)) mCloakedHidden.insert(hwnd);
@@ -503,6 +525,7 @@ void WindowManager::writeJournal() const {
     }
     if (w.hiddenByUs) hidden << (w.cloakedByUs ? id + QStringLiteral(" C") : id);
     if (w.topmostByUs) lines << id + QStringLiteral(" F");
+    if (w.transparent) lines << id + QStringLiteral(" O");
   }
   lines += hidden;
   if (mTaskbarHidden) lines << QStringLiteral("T %1").arg(mTaskbarState);
@@ -523,6 +546,7 @@ void WindowManager::restoreAll() {
   for (auto& w : mWindows) {
     w.hiddenByUs = false;
     w.topmostByUs = false;
+    w.transparent = false;
     if (IsWindow(w.hwnd)) resetFrame(w.hwnd);
   }
   // Windows still hidden by their apps under our cloak: nobody would lift it after us,
@@ -1874,6 +1898,13 @@ void WindowManager::togglePin() {
   if (it == mWindows.end() || (it->tiled && !it->pinned)) return; // Hyprland pins floating windows only
   it->pinned = !it->pinned;
   emit windowsChanged();
+}
+
+void WindowManager::toggleTransparency() {
+  auto it = mWindows.find(target());
+  if (it == mWindows.end() || it->unmanageable || !setSeeThrough(it->hwnd, !it->transparent)) return;
+  it->transparent = !it->transparent;
+  writeJournal();
 }
 
 void WindowManager::tagWindow(const QString& tag) {

@@ -42,6 +42,7 @@ public:
   void editKey(DWORD vk, bool terminalShift);
   void paste() { editKey('V', true); }
   void type(const QString& text);
+  void voiceTyping(); // Win + H
   // Omarchy's hl.unbind, and all of them before they are read again.
   void unbind(const QString& chord);
   void clear();

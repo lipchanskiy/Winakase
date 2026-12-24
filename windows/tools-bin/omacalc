@@ -1,0 +1,3 @@
+#!/bin/bash
+# Omarchy's calculator: here the one Windows has.
+exec "$WINAKASE_CLI" --run winakase-open calc.exe

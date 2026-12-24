@@ -59,7 +59,9 @@ QVariantMap HyprToplevel::lastIpcObject() const {
   // Its visible bounds as they are now, in logical pixels.
   RECT r{};
   if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r)))) GetWindowRect(hwnd, &r);
-  const qreal scale = qMax(1u, GetDpiForWindow(hwnd)) / 96.0;
+  // By the monitor: an old app's own DPI is 96 whatever it is shown at.
+  auto* on = mWorkspace && mWorkspace->mMonitor ? mWorkspace->mMonitor.data() : qobject_cast<HyprMonitor*>(gInstance->focusedMonitor());
+  const qreal scale = on && on->scale > 0 ? on->scale : 1;
   return {{QStringLiteral("at"), QVariantList{qRound(r.left / scale), qRound(r.top / scale)}},
           {QStringLiteral("size"), QVariantList{qRound((r.right - r.left) / scale), qRound((r.bottom - r.top) / scale)}},
           {QStringLiteral("floating"), floating}, {QStringLiteral("pinned"), pinned}, {QStringLiteral("fullscreen"), fullscreen},
@@ -234,7 +236,8 @@ void Hyprland::sync() {
     workspaceValues << ws;
   }
   for (auto it = mWorkspaces.begin(); it != mWorkspaces.end();) {
-    if (!ids.contains(it.key())) {
+    // Special ones stay out of the list (the bar's), but their windows know them by name.
+    if (!ids.contains(it.key()) && !perWorkspace.contains(it.key())) {
       it.value()->deleteLater();
       it = mWorkspaces.erase(it);
     } else {

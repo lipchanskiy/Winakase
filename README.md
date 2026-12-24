@@ -94,6 +94,19 @@ Winakase reads Omarchy's own binding files, so the keys are Omarchy's. The every
 The menu's **Learn › Keybindings** lists every active binding, and picking one runs it. Super + L stays with
 Windows: it locks the screen before any app can see it.
 
+## The command line
+
+`winakase` is Omarchy's `omarchy` command on Windows, with the same routes and help:
+
+```
+winakase                  what there is
+winakase theme list
+winakase start            start the desktop; `winakase quit` ends it
+```
+
+It needs [Git for Windows](https://git-scm.com/download/win), whose bash runs Omarchy's scripts. Most commands
+aren't ready yet, and say so. `windows/commands.txt` lists what each one is on Windows.
+
 ## How it works
 
 ```
@@ -185,9 +198,7 @@ The workflow header lists the secrets and variables it reads.
 
 ## Roadmap
 
-- Multi-monitor polish: the code is there; it needs testing.
-- Inactive and gradient borders.
-- More of Omarchy's commands with Windows implementations.
+[ROADMAP.md](ROADMAP.md) has the plan to 1.0: a desktop someone coming from Omarchy can't tell from their own.
 
 ## Credits
 

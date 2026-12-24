@@ -1,0 +1,57 @@
+#!/bin/bash
+# flock for Windows, with the locks of Git's own runtime: they hold between everything that
+# runs in it (these scripts, its perl), not against Windows programs or Windows' Python.
+#   flock [-x|-s] [-n | -w <seconds>] <descriptor>
+#   flock [-x|-s] [-n | -w <seconds>] <file|folder> <program> [arguments...]
+#   flock -u <descriptor>
+# Ends with 1 when -n or -w didn't get the lock.
+mode=x wait=-1
+die() { echo "flock: $1" >&2; exit 64; }
+while [[ ${1-} == -* ]]; do
+  case $1 in
+  -x | -e | --exclusive) mode=x ;;
+  -s | --shared) mode=s ;;
+  -u | --unlock) mode=u ;;
+  -n | --nb | --nonblock) wait=0 ;;
+  -w | --wait | --timeout)
+    [[ ${2-} =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "$1 needs a number of seconds"
+    wait=$2
+    shift
+    ;;
+  -h | --help) sed -n '2,/^mode/{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
+  *) die "$1 is not supported on Windows" ;;
+  esac
+  shift
+done
+(($#)) || die "usage: flock [-x|-s|-u] [-n | -w <seconds>] <descriptor> | <file> <program> [arguments...]"
+(($# > 1)) || [[ $1 =~ ^[0-9]+$ ]] || die "a file needs a program to run: $1"
+[[ ${2-} != -* ]] || die "$2 is not supported on Windows"
+exec perl -MFcntl=:DEFAULT,:flock -MTime::HiRes=time,sleep -e '
+  my ($mode, $wait, $what, @command) = @ARGV;
+  $^F = 255; # the program holds the lock too, as on Linux
+  my $file;
+  if (@command) {
+    sysopen($file, $what, O_RDONLY | O_CREAT, 0666) or sysopen($file, $what, O_RDONLY) or do { print STDERR "flock: $what: $!\n"; exit 66 };
+  } else {
+    open($file, "<&=", $what) or do { print STDERR "flock: $what: $!\n"; exit 65 };
+  }
+  my $kind = $mode eq "u" ? LOCK_UN : $mode eq "s" ? LOCK_SH : LOCK_EX;
+  my $end = time + $wait;
+  until (flock $file, $wait < 0 ? $kind : $kind | LOCK_NB) {
+    next if $!{EINTR};
+    if (!$!{EWOULDBLOCK} && !$!{EAGAIN}) { print STDERR "flock: $what: $!\n"; exit 65 }
+    exit 1 if time >= $end;
+    sleep 0.05;
+  }
+  exit 0 unless @command;
+  my $child = fork // die "flock: fork: $!\n";
+  if (!$child) {
+    { no warnings; exec { $command[0] } @command; }
+    print STDERR "flock: $command[0]: $!\n";
+    require POSIX;
+    POSIX::_exit(69);
+  }
+  $SIG{$_} = sub { kill $_[0], $child } for qw(TERM HUP INT);
+  1 while waitpid($child, 0) == -1 && $!{EINTR};
+  exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+' "$mode" "$wait" "$@"

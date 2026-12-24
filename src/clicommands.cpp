@@ -70,7 +70,7 @@ QByteArray quoted(const QString& text) {
 
 QByteArray stampOf(const QStringList& sources) {
   QCryptographicHash hash(QCryptographicHash::Sha1);
-  hash.addData(QByteArray("5 ") + paths().version.toUtf8()); // the format of what is written below
+  hash.addData(QByteArray("6 ") + paths().version.toUtf8()); // the format of what is written below
   for (const QString& source : sources) {
     const QFileInfo info(source);
     const QFileInfoList files = info.isDir() ? QDir(source).entryInfoList(QDir::Files, QDir::Name) : QFileInfoList{info};
@@ -87,7 +87,8 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
   const QString scripts = paths().resources + QStringLiteral("/windows/bin");
   const QString table = paths().resources + QStringLiteral("/windows/commands.txt");
   const QString stampFile = target + QStringLiteral("/.stamp");
-  const QByteArray stamp = stampOf({bin, scripts, table});
+  const QString tools = paths().resources + QStringLiteral("/windows/tools-bin");
+  const QByteArray stamp = stampOf({bin, scripts, table, tools});
   if (readText(stampFile) == stamp) return true;
 
   QDir(target).removeRecursively();
@@ -109,7 +110,11 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
   // jq ends its lines with CR LF on Windows unless asked not to, and the CR ends up in the
   // scripts' variables.
   if (!writeText(target + QStringLiteral("/jq"), "#!/bin/bash\nexec \"$WINAKASE_TOOLS/jq.exe\" --binary \"$@\"\n")) return false;
-  QByteArray runs;         // the scripts of Omarchy's the shell may run
+  // Linux tools the scripts call, as far as Windows has something for them.
+  for (const QString& tool : QDir(tools).entryList(QDir::Files))
+    if (!writeText(target + QLatin1Char('/') + tool, readText(tools + QLatin1Char('/') + tool))) return false;
+  // What the shell may run: these of the tools, and the scripts of Omarchy's below.
+  QByteArray runs = "wl-copy\nwl-paste\nxdg-open\ntimedatectl\n";
   QSet<QByteArray> groups; // with something to show in the help
   for (const QString& name : names) {
     const QByteArray original = readText(bin + QLatin1Char('/') + name);

@@ -1,0 +1,10 @@
+#!/bin/bash
+# busctl for Windows: there is no D-Bus here. The one call that has an answer is
+# omarchy-notification-send's, a notification, which the running shell shows.
+notify=(--user -- call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i')
+for word in "${notify[@]}"; do
+  [[ ${1-} == "$word" ]] || { echo "busctl: there is no D-Bus on Windows" >&2; exit 1; }
+  shift
+done
+# The texts as they are: a word like /help is no path to translate for Windows.
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' exec "$WINAKASE_CLI" --in-shell winakase-notify "$@"

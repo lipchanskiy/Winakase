@@ -1,0 +1,65 @@
+#!/bin/bash
+# xdg-open for Windows: opens a file, a folder or a URL in its default app.
+#   xdg-open <file|URL>
+# A program or script is not started: a file someone sent must not run because it was opened.
+# WINAKASE_DRY_RUN=1 prints what would be opened instead.
+# Exit codes as in xdg-utils: 1 syntax, 2 no such file, 4 it couldn't be opened.
+export LC_ALL=C.UTF-8
+die() { echo "xdg-open: $1" >&2; exit "$2"; }
+
+case ${1-} in
+-h | --help) sed -n '2,/^export/{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
+-*) die "unknown option $1" 1 ;;
+esac
+(($# == 1)) && [[ -n $1 ]] || die "usage: xdg-open <file|URL>" 1
+target=$1
+[[ $target != *[[:cntrl:]]* ]] || die "control characters in the name" 1
+
+file=1
+shopt -s nocasematch
+if [[ $target == file:* ]]; then
+  path=${target#*:}
+  path=${path%%[?#]*}
+  [[ $path == //localhost/* ]] && path=${path#//localhost}
+  [[ $path == ///* ]] && path=${path#//}
+  [[ $path == /* && $path != //* ]] || die "not a file on this computer: $target" 2
+  path=${path//\\/\\\\}
+  printf -v target '%b' "$(sed -E 's/%([0-9A-Fa-f]{2})/\\x\1/g' <<<"$path")"
+  [[ $target == /[a-z]:* ]] && target=${target#/}
+elif [[ $target =~ ^[a-z][a-z0-9+.-]+: ]]; then
+  [[ $target != shell:* ]] || die "shell: names Windows' own folders and apps, not a URL" 4
+  file=0
+  target=${target//\"/%22}
+  target=${target// /%20}
+fi
+if ((file)); then
+  [[ -e $target ]] || die "no such file: $target" 2
+  if [[ ! -d $target ]]; then
+    [[ ";$PATHEXT;.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC;.SCR;.PIF;.CPL;.HTA;.MSI;.MSP;.REG;.LNK;.URL;.PS1;.PY;.PYW;.PYZ;.JAR;.SH;.BASH;.CHM;.APPLICATION;.APPREF-MS;" != *";.${target##*.};"* ]] ||
+      die "$target is a program or a script; xdg-open only opens documents" 4
+  fi
+  target=$(cygpath -wa -- "$target") || exit 2
+fi
+
+pwsh=$(cygpath -S)/WindowsPowerShell/v1.0/powershell.exe
+[[ -x $pwsh ]] || pwsh=$WINAKASE_PWSH
+IFS= read -r -d '' script <<'PS'
+$start = New-Object Diagnostics.ProcessStartInfo
+$start.FileName = $env:WINAKASE_OPEN
+$start.UseShellExecute = $true
+if ($env:WINAKASE_DRY_RUN) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes($start.FileName + [char]10)
+  [Console]::OpenStandardOutput().Write($bytes, 0, $bytes.Length)
+  exit 0
+}
+$env:WINAKASE_OPEN = $null
+$env:MSYS2_ARG_CONV_EXCL = $null
+$env:MSYS2_ENV_CONV_EXCL = $null
+try { [void][Diagnostics.Process]::Start($start) } catch {
+  [Console]::Error.WriteLine('xdg-open: ' + $_.Exception.GetBaseException().Message)
+  exit 4
+}
+PS
+# In a variable, where no shell reads it, and as it is: the runtime would take it for a path.
+export WINAKASE_OPEN=$target MSYS2_ENV_CONV_EXCL=WINAKASE_OPEN MSYS2_ARG_CONV_EXCL='*'
+exec "$pwsh" -NoLogo -NoProfile -NonInteractive -Command "$script" </dev/null

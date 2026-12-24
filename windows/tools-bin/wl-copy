@@ -1,0 +1,147 @@
+#!/bin/bash
+# wl-copy for Windows: puts text, a picture or files on the clipboard.
+#   wl-copy [-t <type>] [-n] [--sensitive] [-f] [text...]     text from stdin without arguments
+#   wl-copy --clear
+# Types: text/plain (the default), image/png, image/jpeg, image/gif, image/bmp, image/tiff,
+# and text/uri-list of file: URIs, which Explorer pastes as files.
+# --sensitive keeps the copy out of the clipboard history and the cloud clipboard.
+# --foreground changes nothing: the text stays on Windows' clipboard without a program
+# that serves it, so ending wl-copy doesn't take it away either.
+export LC_ALL=C.UTF-8
+die() { echo "wl-copy: $1" >&2; exit "${2:-1}"; }
+
+type=text/plain trim=0 sensitive=0 clear=0
+while (($#)); do
+  case $1 in
+  -t | --type) (($# > 1)) || die "$1 needs a type" 2; type=$2; shift ;;
+  --type=*) type=${1#*=} ;;
+  -n | --trim-newline) trim=1 ;;
+  --sensitive) sensitive=1 ;;
+  -f | --foreground) ;;
+  -c | --clear) clear=1 ;;
+  -h | --help) sed -n '2,/^export/{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
+  --) shift; break ;;
+  -?*) die "$1 is not supported on Windows" 2 ;;
+  *) break ;;
+  esac
+  shift
+done
+
+if ((clear)); then
+  # With nothing on its input clip.exe empties the clipboard.
+  "$(cygpath -S)/clip.exe" </dev/null || die "the clipboard is in use"
+  exit 0
+fi
+
+case $type in
+text | text/plain | text/plain\;* | TEXT | STRING | UTF8_STRING) kind=text ;;
+image/png | image/jpeg | image/gif | image/bmp | image/tiff) kind=image ;;
+text/uri-list) kind=files ;;
+*) die "the type $type is not supported on Windows" 2 ;;
+esac
+
+# Windows PowerShell starts faster than pwsh and every Windows has it.
+pwsh=$(cygpath -S)/WindowsPowerShell/v1.0/powershell.exe
+[[ -x $pwsh ]] || pwsh=$WINAKASE_PWSH
+IFS= read -r -d '' script <<'PS'
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $bytes = New-Object IO.MemoryStream
+  [Console]::OpenStandardInput().CopyTo($bytes)
+  if (-not $bytes.Length) { throw 'nothing to copy' }
+  $bytes.Position = 0
+  $data = New-Object Windows.Forms.DataObject
+  switch ($env:WINAKASE_CLIP_KIND) {
+    'text' { $data.SetData('UnicodeText', $false, [Text.Encoding]::UTF8.GetString($bytes.ToArray())) }
+    'image' {
+      $image = New-Object Drawing.Bitmap $bytes
+      $png = $bytes
+      if ($image.RawFormat.Guid -ne [Drawing.Imaging.ImageFormat]::Png.Guid) {
+        $png = New-Object IO.MemoryStream
+        $image.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+      }
+      $data.SetData('PNG', $false, $png)
+      $data.SetData('Bitmap', $true, $image)
+    }
+    'files' {
+      $files = New-Object Collections.Specialized.StringCollection
+      foreach ($f in [Text.Encoding]::UTF8.GetString($bytes.ToArray()).Split([char]10)) { if ($f) { [void]$files.Add($f) } }
+      $data.SetFileDropList($files)
+    }
+  }
+  if ($env:WINAKASE_CLIP_SENSITIVE -eq '1') {
+    foreach ($format in 'ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard') {
+      $data.SetData($format, $false, (New-Object IO.MemoryStream (, (New-Object byte[] 4))))
+    }
+  }
+  [Windows.Forms.Clipboard]::SetDataObject($data, $true, 20, 50)
+} catch {
+  [Console]::Error.WriteLine('wl-copy: ' + $_.Exception.GetBaseException().Message)
+  exit 1
+}
+PS
+set -o pipefail
+export WINAKASE_CLIP_KIND=$kind WINAKASE_CLIP_SENSITIVE=$sensitive MSYS2_ARG_CONV_EXCL='*'
+put=("$pwsh" -NoLogo -NoProfile -NonInteractive -Command "$script")
+
+if [[ $kind == image ]]; then
+  (($# == 0)) || die "a picture is read from the standard input" 2
+  exec "${put[@]}"
+fi
+
+if [[ $kind == files ]]; then
+  if (($#)); then list=$*; else list=$(cat); fi
+  files=
+  while IFS= read -r uri; do
+    uri=${uri%$'\r'}
+    [[ -n $uri && $uri != \#* ]] || continue
+    path=${uri#file://localhost}
+    path=${path#file://}
+    [[ $uri == file:///* || $uri == file://localhost/* ]] || die "not the URI of a file here: $uri"
+    path=${path//\\/\\\\}
+    printf -v path '%b' "$(sed -E 's/%([0-9A-Fa-f]{2})/\\x\1/g' <<<"$path")"
+    [[ $path == /[A-Za-z]:/* ]] && path=${path#/}
+    [[ -e $path ]] || die "no such file: $path"
+    files+=$(cygpath -wa -- "$path")$'\n'
+  done <<<"$list"
+  [[ -n $files ]] || die "nothing to copy"
+  printf '%s' "$files" | "${put[@]}"
+  exit
+fi
+
+# Plain text goes through the runtime's /dev/clipboard, in one write and with no PowerShell
+# to wait for; the marks of a sensitive copy need the latter.
+((sensitive)) || put=()
+copy() {
+  perl -e '
+    my $trim = shift;
+    binmode STDIN;
+    my $text = do { local $/; <STDIN> } // "";
+    $text =~ s/\n\z// if $trim;
+    my $copy = $text;
+    die "wl-copy: the input is not UTF-8 text\n" if $text =~ /\0/ || !utf8::decode($copy);
+    exit 3 if $text eq "";
+    if (@ARGV) {
+      $SIG{PIPE} = "IGNORE";
+      open my $to, "|-", @ARGV or die "wl-copy: $ARGV[0]: $!\n";
+      binmode $to;
+      print $to $text;
+      exit(close($to) ? 0 : 1);
+    }
+    for (1 .. 20) {
+      if (open my $to, ">", "/dev/clipboard") {
+        binmode $to;
+        my $n = syswrite $to, $text;
+        exit 0 if close($to) && defined $n && $n == length $text;
+      }
+      select undef, undef, undef, 0.05;
+    }
+    die "wl-copy: the clipboard is in use\n";
+  ' "$trim" "${put[@]}"
+}
+if (($#)); then printf '%s' "$*" | copy; else copy; fi
+rc=$?
+((rc == 3)) && exec "$0" --clear # nothing copied is an empty clipboard
+exit $rc

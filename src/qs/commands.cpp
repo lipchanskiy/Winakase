@@ -1,4 +1,5 @@
 #include "commands.h"
+#include "notifications.h"
 #include <QDateTime>
 #include <QImageReader>
 
@@ -154,6 +155,12 @@ bool hyprctl(QStringList args, BuiltinResult& result) {
     QByteArrayList chunks;
     for (const QString& part : rest.join(QLatin1Char(' ')).split(QLatin1Char(';'))) {
       const QStringList words = part.trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+      if (words.value(0) == QLatin1String("dispatch")) {
+        const bool ok = hypr->dispatch(part.trimmed().mid(8).trimmed());
+        chunks << (ok ? "ok" : "not supported");
+        if (!ok) result.exitCode = 1;
+        continue;
+      }
       if (words.size() == 2 && words[0] == QLatin1String("getoption")) chunks << optionJson(words[1]);
       else if (words.size() == 1) chunks << hypr->json(words[0]);
     }
@@ -559,6 +566,14 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   const QString name = programName(command);
   if (name == QLatin1String("hyprctl")) return hyprctl(command.mid(1), result);
   if (menuGuards(command, result)) return true;
+  if (name == QLatin1String("winakase-notify")) {
+    QString error;
+    const int id = NotificationServer::notify(command.mid(1), error);
+    if (id) result.out = "u " + QByteArray::number(id) + '\n';
+    else result.err = "winakase: " + error.toUtf8() + '\n';
+    result.exitCode = id ? 0 : 1;
+    return true;
+  }
   if (name == QLatin1String("scan-plugins")) return scanPlugins(command.mid(1), result);
   // Quit Winakase (System menu): the normal way out, which puts the windows, the
   // taskbar and the notification banners back. After the command has answered.

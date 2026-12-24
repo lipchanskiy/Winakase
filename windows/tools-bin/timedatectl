@@ -1,0 +1,58 @@
+#!/bin/bash
+# timedatectl for Windows: only what reads the time zone.
+#   timedatectl show [-p Timezone] [--value]
+#   timedatectl list-timezones
+die() { echo "timedatectl: $1" >&2; exit 1; }
+command=${1-}
+shift
+case $command in
+show)
+  value=0
+  while (($#)); do
+    case $1 in
+    -p | --property) (($# > 1)) || die "$1 needs a name"; property=$2; shift ;;
+    --property=*) property=${1#*=} ;;
+    --value) value=1 ;;
+    *) die "$1 is not supported on Windows" ;;
+    esac
+    [[ ${property-Timezone} == Timezone ]] || die "only the property Timezone is known on Windows, not $property"
+    shift
+  done
+  # The runtime's tzset turns Windows' zone and region into the IANA name.
+  zone=$(TZ='' /usr/bin/tzset) && [[ -n $zone ]] || die "Windows' time zone has no IANA name"
+  ((value)) || zone=Timezone=$zone
+  printf '%s\n' "$zone"
+  ;;
+list-timezones)
+  (($# == 0)) || die "$1 is not supported on Windows"
+  # The names come from Windows' own copy of ICU (Windows 10 1903 and later).
+  pwsh=$(cygpath -S)/WindowsPowerShell/v1.0/powershell.exe
+  [[ -x $pwsh ]] || pwsh=$WINAKASE_PWSH
+  IFS= read -r -d '' script <<'PS'
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+  Add-Type -Namespace Winakase -Name Icu -MemberDefinition @'
+[DllImport("icu.dll", CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr ucal_openTimeZones(ref int status);
+[DllImport("icu.dll", CallingConvention = CallingConvention.Cdecl)] public static extern IntPtr uenum_next(IntPtr list, out int length, ref int status);
+'@
+  $status = 0
+  $length = 0
+  $list = [Winakase.Icu]::ucal_openTimeZones([ref]$status)
+  while (($name = [Winakase.Icu]::uenum_next($list, [ref]$length, [ref]$status)) -ne [IntPtr]::Zero) {
+    [Console]::Out.Write([Runtime.InteropServices.Marshal]::PtrToStringAnsi($name) + [char]10)
+  }
+} catch {
+  [Console]::Error.WriteLine('timedatectl: ' + $_.Exception.GetBaseException().Message)
+  exit 1
+}
+PS
+  # Quotes in an argument would be lost on the way to PowerShell.
+  script=$(printf '%s' "$script" | iconv -f UTF-8 -t UTF-16LE | base64 -w0)
+  zones=$("$pwsh" -NoLogo -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand "$script" </dev/null) || die "cannot list the time zones"
+  LC_ALL=C sort -u <<<"$zones" | grep -E '^(UTC$|(Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific)/)'
+  ;;
+set-timezone) die "changing the time zone is not supported here; it is in Windows' Settings, Time & language" ;;
+'') die "only 'show' and 'list-timezones' work on Windows" ;;
+*) die "$command is not supported on Windows; only 'show' and 'list-timezones' are" ;;
+esac

@@ -31,6 +31,53 @@ omarchy-weather-icon                   as-is
 omarchy-ascii                          as-is
 omarchy-cmd-present                    as-is
 omarchy-cmd-missing                    as-is
+omarchy-agent-logo                     as-is
+omarchy-git-url-check                  as-is
+omarchy-hook                           as-is
+omarchy-hook-install                   as-is
+omarchy-hyprland-monitor-focused       as-is
+omarchy-hyprland-toggle-enabled        as-is
+omarchy-hyprland-toggle-disabled       as-is
+omarchy-icons-current                  as-is
+omarchy-icons-list                     as-is
+omarchy-icons-extras                   as-is
+omarchy-region                         as-is
+omarchy-region-cn                      as-is
+omarchy-region-global                  as-is
+omarchy-sleep-disabled                 as-is
+omarchy-theme-default                  as-is
+omarchy-theme-osc                      as-is
+omarchy-theme-update                   as-is
+omarchy-theme-icon-palette             as-is
+omarchy-theme-colors-from-alacritty    as-is
+omarchy-webapp-window-class            as-is
+omarchy-cmd-complete                   as-is
+omarchy-show-logo                      as-is
+omarchy-show-done                      as-is
+omarchy-games-vibes-copy               as-is
+omarchy-games-vibes-update             as-is
+omarchy-osd                            as-is
+omarchy-menu                           as-is
+omarchy-menu-clipboard                 as-is
+omarchy-menu-input                     as-is
+omarchy-menu-select                    as-is
+omarchy-menu-file                      as-is
+omarchy-notification-dismiss           as-is
+omarchy-notification-weather           as-is
+omarchy-toggle-notification-silencing  as-is
+omarchy-audio-source-switch            as-is
+omarchy-plugin-validate                as-is
+omarchy-plugin-add                     as-is
+omarchy-plugin-enable                  as-is
+omarchy-plugin-disable                 as-is
+omarchy-plugin-update                  as-is
+omarchy-plugin-remove                  as-is
+omarchy-shell-config                   as-is
+omarchy-menu-emoji                     as-is
+omarchy-agent-prompt                   as-is
+omarchy-launch-nautilus                as-is
+omarchy-launch-nautilus-cwd            as-is
+omarchy-notification-send              as-is
 
 # The running shell
 hyprctl                                shell
@@ -43,6 +90,114 @@ omarchy-hyprland-workspace-layout-toggle  shell
 
 # Linux only
 omarchy-apply-*                        linux   Windows sets up its own hardware
+omarchy-audio-mv7plus                  linux   Shure's own MOTIV app
+omarchy-audio-tuning                   linux   the laptop maker's own audio driver
+omarchy-battery-usage                  linux   powercfg /batteryreport
+omarchy-brightness-keyboard-mute       linux   the laptop's own driver
+omarchy-camera                         linux   Bluetooth & devices > Cameras, in Windows Settings
+omarchy-camera-guard                   linux   Windows' own camera drivers
+omarchy-camera-privacy                 linux   Windows' own camera drivers
+omarchy-camera-relay                   linux   Windows' own camera drivers
+omarchy-camera-relay-daemon            linux   Windows' own camera drivers
+omarchy-camera-tuning                  linux   Windows' own camera drivers
+omarchy-install-camera                 linux   Windows' own camera drivers
+omarchy-install-video-decode           linux   Windows' own video drivers
+omarchy-install-gaming-gpu-lib32       linux   Windows' own video drivers
+omarchy-hyprland-software-rendering    linux   Windows' own video drivers
+omarchy-chromium-add-feature           linux   the browser's own flags page
+omarchy-install-chromium-system-title-bar linux   the browser's own title bar
+omarchy-cmd-browser-handoff            linux   the browser does it itself
+omarchy-launch-browser-prewarm         linux   the browser's own startup boost
+omarchy-cmd-browser-prewarm-stop       linux   the browser's own startup boost
+omarchy-restart-browser                linux   the browser's own startup boost
+omarchy-cmd-editor-mimetypes           linux   Default apps, in Windows Settings
+omarchy-default-browser-offer-chrome   linux   Default apps, in Windows Settings
+omarchy-default-browser-switch-to-chrome linux   Default apps, in Windows Settings
+omarchy-refresh-chromium               linux   the browser's own settings
+omarchy-refresh-applications           linux   the Start menu
+omarchy-debug-idle                     linux   powercfg /requests
+omarchy-device-gpu-hybrid              linux   Graphics, in Windows Settings
+omarchy-toggle-hybrid-gpu              linux   Graphics, in Windows Settings
+omarchy-device-keyboard-toprow         linux   the keyboard maker's own tool
+omarchy-drive-automount                linux   Windows mounts drives itself
+omarchy-drive-mount                    linux   Windows mounts drives itself
+omarchy-drive-unmount                  linux   Safely Remove Hardware, in the notification area
+omarchy-font-cjk                       linux   Windows' own fonts
+omarchy-hyprland-monitor-config-upgrade linux   Display, in Windows Settings
+omarchy-hyprland-monitor-clamshell     linux   Windows' own handling of the lid
+omarchy-hyprland-monitor-modeless      linux   Windows' own display drivers
+omarchy-hyprland-monitor-watch         linux   Windows' own handling of the lid
+omarchy-system-lid-close               linux   Windows' own handling of the lid
+omarchy-system-lid-open                linux   Windows' own handling of the lid
+omarchy-system-lid-inhibit             linux   Windows' own handling of the lid
+omarchy-hyprland-reload-guard          linux   Winakase itself, there is no Hyprland
+omarchy-hyprland-session-lock-stranded linux   Windows' own lock screen
+omarchy-refresh-hyprland               linux   Winakase's own settings
+omarchy-launch-shell                   linux   winakase start
+omarchy-system-session                 linux   Windows' own session
+omarchy-setup-input                    linux   Language & region, in Windows Settings
+omarchy-setup-keyboard                 linux   Language & region, in Windows Settings
+omarchy-region-formats                 linux   Language & region, in Windows Settings
+omarchy-menu-region-formats            linux   Language & region, in Windows Settings
+omarchy-region-set                     linux   Language & region, in Windows Settings
+omarchy-restart-xcompose               linux   Windows' own input methods
+omarchy-theme-set-fcitx5               linux   Windows' own input methods
+omarchy-setup-hostname                 linux   Rename this PC, in Windows Settings
+omarchy-update-time                    linux   Date & time, in Windows Settings
+omarchy-security-password              linux   Accounts, in Windows Settings
+omarchy-security-ssh-agent             linux   the OpenSSH Authentication Agent service
+omarchy-security-ssh-agent-auto        linux   the OpenSSH Authentication Agent service
+omarchy-install-flatpak                linux   winget, scoop and Chocolatey
+omarchy-install-gaming-tools           linux   Game Mode and the Game Bar
+omarchy-remove-gaming-tools            linux   Game Mode and the Game Bar
+omarchy-install-gaming-lutris          linux   Windows runs the games itself
+omarchy-remove-gaming-lutris           linux   Windows runs the games itself
+omarchy-launch-battlenet               linux   Battle.net itself, from the launcher
+omarchy-install-gaming-xbox-controllers linux   Windows' own controller driver
+omarchy-remove-gaming-xbox-controllers linux   Windows' own controller driver
+omarchy-dictation-voxtype              linux   Windows' voice typing, Win + H
+omarchy-install-dictation-voxtype      linux   Windows' voice typing, Win + H
+omarchy-remove-dictation-voxtype       linux   Windows' voice typing, Win + H
+omarchy-voxtype-config                 linux   Windows' voice typing, Win + H
+omarchy-voxtype-model                  linux   Windows' voice typing, Win + H
+omarchy-mise-install                   linux   Winakase's installer
+omarchy-network-captive-portal         linux   Windows opens the sign-in page itself
+omarchy-network-wifi-powersave         linux   Windows' own power management
+omarchy-powerprofiles-floor            linux   Windows' own power management
+omarchy-powerprofiles-init             linux   Windows' own power management
+omarchy-powerprofiles-monitor          linux   Windows' own power management
+omarchy-pkg-defaults                   linux   winget, scoop and Chocolatey
+omarchy-refresh-hyprsunset             linux   Night light, in Windows Settings
+omarchy-restart-hyprsunset             linux   Night light, in Windows Settings
+omarchy-reinstall                      linux   Winakase's installer
+omarchy-reinstall-configs              linux   Winakase's installer
+omarchy-reinstall-pkgs                 linux   Winakase's installer
+omarchy-restart-trackpad               linux   Device Manager
+omarchy-theme-set-splash               linux   Windows' own boot
+omarchy-theme-set-splash-colors        linux   Windows' own boot
+omarchy-theme-set-splash-icon          linux   Windows' own boot
+omarchy-theme-logo-colors              linux   Windows' own boot
+omarchy-theme-set-foot                 linux   Windows Terminal
+omarchy-theme-set-qt                   linux   the apps' own icons
+omarchy-theme-set-tiny                 linux   Windows' own services
+omarchy-theme-set-keyboard-asus-rog    linux   Dynamic Lighting, in Windows Settings
+omarchy-theme-set-keyboard-f16         linux   Dynamic Lighting, in Windows Settings
+omarchy-theme-set-keyboard-razer       linux   Dynamic Lighting, in Windows Settings
+omarchy-tray-context-menu              linux   Winakase's own tray menu
+omarchy-update-analyze-logs            linux   winget, scoop and Chocolatey
+omarchy-update-dev                     linux   for work on Omarchy itself
+omarchy-update-firmware                linux   Windows Update
+omarchy-update-pkg-prune               linux   winget, scoop and Chocolatey
+omarchy-update-restart                 linux   Windows Update
+omarchy-update-stay-awake              linux   winget, scoop and Chocolatey
+omarchy-update-status                  linux   Winakase's own releases
+omarchy-update-system-pkgs             linux   winget, scoop and Chocolatey
+omarchy-update-system-pkgs-when-conflicted linux   winget, scoop and Chocolatey
+omarchy-update-user-notify             linux   Winakase's installer
+omarchy-upload-log                     linux   Winakase's own log, it goes nowhere by itself
+omarchy-version-branch                 linux   Winakase's own releases
+omarchy-version-channel                linux   Winakase's own releases
+omarchy-version-pkgs                   linux   Winakase's own releases
 omarchy-boot-*                         linux   Windows' own boot
 omarchy-kernel                         linux   Windows' own kernel
 omarchy-luks-*                         linux   BitLocker, in Windows Settings

@@ -39,7 +39,7 @@ class Notification : public QObject {
   Q_PROPERTY(qreal expireTimeout MEMBER expireTimeout NOTIFY expireTimeoutChanged)
   Q_PROPERTY(QVariantMap hints MEMBER hints NOTIFY hintsChanged)
   Q_PROPERTY(QList<QObject*> actions MEMBER actions NOTIFY actionsChanged)
-  Q_PROPERTY(bool transient READ no CONSTANT)
+  Q_PROPERTY(bool transient MEMBER transient NOTIFY hintsChanged)
   Q_PROPERTY(bool resident READ no CONSTANT)
   Q_PROPERTY(bool lastGeneration READ no CONSTANT)
   Q_PROPERTY(bool hasActionIcons READ no CONSTANT)
@@ -57,6 +57,7 @@ public:
   int urgency = 1; // NotificationUrgency.Normal
   qreal expireTimeout = -1;
   QVariantMap hints;
+  bool transient = false;
   QList<QObject*> actions;
   std::function<void(int reason)> onClosed; // 1 expired, 2 dismissed, 3 by the sender
 
@@ -102,6 +103,11 @@ public:
   // From the shell: shown by every server (Omarchy runs one). The object is deleted
   // unless a server's handler tracks it.
   static void post(Notification* notification);
+  // org.freedesktop.Notifications.Notify, with the arguments busctl takes for it
+  // (windows/tools-bin/busctl): app, replaced id, icon, summary, body, the number of
+  // actions (0), the number of hints, each as name, type and value, and the timeout.
+  // The notification's id, or 0 with the reason in `error`.
+  static int notify(const QStringList& arguments, QString& error);
 
   bool keepOnReload = true;
   bool flag = false;

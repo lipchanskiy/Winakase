@@ -1,0 +1,85 @@
+#!/bin/bash
+# wl-paste for Windows: writes the clipboard to the standard output.
+#   wl-paste [-n] [-t text/plain|image/png]      what is there, text first
+#   wl-paste --list-types
+# Text is UTF-8 and exactly what was copied: no newline is added, with -n or without.
+# Ends with 1 when the clipboard is empty or has nothing of the type.
+export LC_ALL=C.UTF-8
+die() { echo "wl-paste: $1" >&2; exit "${2:-1}"; }
+
+type=
+while (($#)); do
+  case $1 in
+  -t | --type) (($# > 1)) || die "$1 needs a type" 2; type=$2; shift ;;
+  --type=*) type=${1#*=} ;;
+  -n | --no-newline) ;;
+  -l | --list-types) type=list ;;
+  -w | --watch) die "--watch is not supported on Windows" 2 ;;
+  -h | --help) sed -n '2,/^export/{/^#/s/^# \{0,1\}//p}' "$0"; exit 0 ;;
+  *) die "$1 is not supported on Windows" 2 ;;
+  esac
+  shift
+done
+
+kind=image
+case $type in
+'' | text | text/plain | text/plain\;* | TEXT | STRING | UTF8_STRING)
+  perl -e '
+    open my $from, "<", "/dev/clipboard" or exit 1;
+    binmode $from;
+    binmode STDOUT;
+    my ($n, $any, $part) = (0, 0);
+    while ($n = sysread $from, $part, 1 << 20) { $any = 1; print $part or exit 2 }
+    exit($any ? 0 : 1);
+  '
+  rc=$?
+  ((rc == 1)) || exit $rc
+  [[ -z $type ]] || die "no text on the clipboard"
+  ;;
+image/png) ;;
+list) kind=list ;;
+*) die "nothing of the type $type on the clipboard" ;;
+esac
+
+pwsh=$(cygpath -S)/WindowsPowerShell/v1.0/powershell.exe
+[[ -x $pwsh ]] || pwsh=$WINAKASE_PWSH
+IFS= read -r -d '' script <<'PS'
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $data = [Windows.Forms.Clipboard]::GetDataObject()
+  $formats = @(if ($data) { $data.GetFormats($false) })
+  $image = $formats -contains 'PNG' -or $formats -contains 'Bitmap' -or $formats -contains 'DeviceIndependentBitmap'
+  $out = [Console]::OpenStandardOutput()
+  if ($env:WINAKASE_CLIP_KIND -eq 'list') {
+    $types = @()
+    if ($formats -contains 'UnicodeText' -or $formats -contains 'Text') { $types += 'text/plain', 'text/plain;charset=utf-8', 'UTF8_STRING' }
+    if ($image) { $types += 'image/png' }
+    # What a password manager marks its copies with, by its name on Linux.
+    $secret = $formats -contains 'ExcludeClipboardContentFromMonitorProcessing' -or $formats -contains 'Clipboard Viewer Ignore'
+    if (-not $secret -and $formats -contains 'CanIncludeInClipboardHistory') {
+      $mark = $data.GetData('CanIncludeInClipboardHistory')
+      $secret = $mark -is [IO.Stream] -and $mark.ReadByte() -eq 0
+    }
+    if ($types -and $secret) { $types += 'x-kde-passwordManagerHint' }
+    if (-not $types) { throw 'nothing is copied' }
+    $bytes = [Text.Encoding]::ASCII.GetBytes(($types -join [char]10) + [char]10)
+    $out.Write($bytes, 0, $bytes.Length)
+    exit 0
+  }
+  if (-not $image) { throw 'no picture on the clipboard' }
+  $png = if ($formats -contains 'PNG') { $data.GetData('PNG') }
+  if ($png -isnot [IO.Stream]) {
+    $png = New-Object IO.MemoryStream
+    [Windows.Forms.Clipboard]::GetImage().Save($png, [Drawing.Imaging.ImageFormat]::Png)
+  }
+  $png.Position = 0
+  $png.CopyTo($out)
+} catch {
+  [Console]::Error.WriteLine('wl-paste: ' + $_.Exception.GetBaseException().Message)
+  exit 1
+}
+PS
+export WINAKASE_CLIP_KIND=$kind MSYS2_ARG_CONV_EXCL='*'
+exec "$pwsh" -NoLogo -NoProfile -NonInteractive -Command "$script" </dev/null

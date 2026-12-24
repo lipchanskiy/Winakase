@@ -1,5 +1,6 @@
 #include "register.h"
 
+#include "bluetooth.h"
 #include "media.h"
 #include "power.h"
 
@@ -118,7 +119,6 @@ void registerModules(const QString& stubsDir, const QString& shellDir, const QSt
   for (auto* name : {"NetworkConnectivity", "WifiSecurityType", "NetworkBackendType", "DeviceType", "ConnectionFailReason"}) {
     qmlType("Quickshell.Networking", name);
   }
-  qmlSingleton("Quickshell.Bluetooth", "Bluetooth");
 }
 
 } // namespace winakase::qs
@@ -145,6 +145,13 @@ void registerPower(UPower* power, PowerProfiles* profiles) {
   qmlRegisterSingletonInstance(uri, kMajor, kMinor, "UPower", power);
   qmlRegisterSingletonInstance(uri, kMajor, kMinor, "PowerProfiles", profiles);
   qmlRegisterUncreatableType<UPowerDevice>(uri, kMajor, kMinor, "UPowerDevice", QStringLiteral("from UPower"));
+}
+
+void registerBluetooth(Bluetooth* bluetooth) {
+  const char* uri = "Quickshell.Bluetooth";
+  qmlRegisterSingletonInstance(uri, kMajor, kMinor, "Bluetooth", bluetooth);
+  qmlRegisterUncreatableType<BluetoothAdapter>(uri, kMajor, kMinor, "BluetoothAdapter", QStringLiteral("from Bluetooth"));
+  qmlRegisterUncreatableType<BluetoothDevice>(uri, kMajor, kMinor, "BluetoothDevice", QStringLiteral("from Bluetooth"));
 }
 
 void registerMedia(Mpris* mpris) {

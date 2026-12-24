@@ -119,6 +119,9 @@ omarchy-brightness-display             shell
 omarchy-toggle-nightlight              shell
 omarchy-runs-hyprsunset                shell
 omarchy-monitor-state                  shell
+omarchy-bluetooth                      shell
+omarchy-bluetooth-device               shell
+omarchy-bluetooth-power                shell
 omarchy-hyprland-monitor-layout        shell
 omarchy-hyprland-monitor-resolution    shell
 omarchy-hyprland-monitor-rotate        shell

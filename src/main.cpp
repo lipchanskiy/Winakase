@@ -13,6 +13,7 @@
 #include "log.h"
 #include "qs/appbar.h"
 #include "qs/commands.h"
+#include "qs/bluetooth.h"
 #include "qs/display.h"
 #include "qs/fonts.h"
 #include "qs/media.h"
@@ -384,6 +385,9 @@ int main(int argc, char* argv[]) {
   qs::UPower power;
   qs::registerPower(&power, &powerProfiles);
   power.start();
+  qs::Bluetooth bluetooth;
+  qs::registerBluetooth(&bluetooth);
+  bluetooth.start();
   qs::display::start();
   QObject::connect(&app, &QGuiApplication::aboutToQuit, [] { qs::display::stop(); });
   qs::Mpris media(paths.sandbox + QStringLiteral("/run/covers"));

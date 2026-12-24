@@ -1,6 +1,7 @@
 #include "commands.h"
 
 #include "battery.h"
+#include "bluetooth.h"
 #include "display.h"
 #include "power.h"
 #include "themeapps.h"
@@ -23,6 +24,7 @@
 
 #include <QCoreApplication>
 #include <QJSEngine>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlContext>
@@ -471,6 +473,76 @@ bool screenBrightness(QStringList args, BuiltinResult& result) {
   return omarchyShell({QStringLiteral("-q"), QStringLiteral("osd"), QStringLiteral("show"), QString::fromUtf8(QJsonDocument(osd).toJson(QJsonDocument::Compact))}, result);
 }
 
+// omarchy-bluetooth [--json] <command> [--] [device], and the two scripts beneath it. What
+// takes a while goes on after the answer; the panel shows how it went.
+bool bluetooth(const QString& name, QStringList args, BuiltinResult& result) {
+  auto* bt = Bluetooth::instance();
+  const bool json = args.removeAll(QStringLiteral("--json")) > 0;
+  const bool connectedOnly = args.removeAll(QStringLiteral("--connected")) > 0, pairedOnly = args.removeAll(QStringLiteral("--paired")) > 0;
+  args.removeAll(QStringLiteral("--all"));
+  args.removeAll(QStringLiteral("--"));
+  const QString verb = args.value(0, QStringLiteral("status"));
+  const auto* adapter = bt ? qobject_cast<BluetoothAdapter*>(bt->defaultAdapter()) : nullptr;
+  const auto fail = [&](const QString& why) {
+    result.err = why.toUtf8() + '\n';
+    result.exitCode = 1;
+    return true;
+  };
+  const auto describe = [](const BluetoothDevice* d) {
+    return QJsonObject{{QStringLiteral("address"), d->address}, {QStringLiteral("name"), d->name}, {QStringLiteral("label"), d->name},
+                       {QStringLiteral("connected"), d->connected()}, {QStringLiteral("paired"), d->paired()}, {QStringLiteral("trusted"), d->paired()},
+                       {QStringLiteral("battery"), d->hasBattery() ? QJsonValue(d->percent) : QJsonValue()}};
+  };
+  if (!adapter && verb != QLatin1String("status")) return fail(QStringLiteral("No Bluetooth adapter found."));
+  static const QSet<QString> onDevice{QStringLiteral("pair"), QStringLiteral("connect"), QStringLiteral("disconnect"), QStringLiteral("forget"), QStringLiteral("info")};
+  if (verb == QLatin1String("on") || verb == QLatin1String("off") || (verb == QLatin1String("toggle") && name == QLatin1String("omarchy-bluetooth"))) {
+    bt->setPower(verb == QLatin1String("on") || (verb == QLatin1String("toggle") && !adapter->on));
+    return true;
+  }
+  if (onDevice.contains(verb)) {
+    BluetoothDevice* device = bt->find(args.mid(1).join(QLatin1Char(' ')));
+    if (!device) return fail(QStringLiteral("No such Bluetooth device: ") + args.mid(1).join(QLatin1Char(' ')));
+    if (verb == QLatin1String("pair")) device->pair();
+    else if (verb == QLatin1String("connect")) device->connect();
+    else if (verb == QLatin1String("disconnect")) device->disconnect();
+    else if (verb == QLatin1String("forget")) device->forget();
+    else result.out = QJsonDocument(describe(device)).toJson(json ? QJsonDocument::Compact : QJsonDocument::Indented);
+    return true;
+  }
+  QJsonArray devices;
+  QString text;
+  if (bt)
+    for (const BluetoothDevice* d : bt->list()) {
+      if ((connectedOnly && !d->connected()) || (pairedOnly && !d->paired()) || d->name.isEmpty()) continue;
+      devices << describe(d);
+      text += QStringLiteral("%1 %2 %3 %4 %5\n").arg(d->connected() ? QStringLiteral("*") : QStringLiteral(" "), d->name.left(28).leftJustified(28), d->address,
+                                                     (d->hasBattery() ? QStringLiteral("%1%").arg(d->percent) : QString()).rightJustified(4),
+                                                     d->connected() ? QStringLiteral("connected") : d->paired() ? QStringLiteral("paired") : QStringLiteral("nearby"));
+    }
+  if (verb == QLatin1String("scan")) { // `list` shows what it finds
+    bt->scan(true);
+    QTimer::singleShot(12000, bt, [bt] { bt->scan(false); });
+    return true;
+  }
+  if (verb == QLatin1String("list")) {
+    result.out = json ? QJsonDocument(devices).toJson(QJsonDocument::Compact) + '\n' : devices.isEmpty() ? QByteArray("No Bluetooth devices found.\n") : text.toUtf8();
+    return true;
+  }
+  if (verb == QLatin1String("status")) {
+    const QString power = !adapter ? QStringLiteral("unavailable") : adapter->on ? QStringLiteral("on") : QStringLiteral("off");
+    QJsonArray connected;
+    for (const QJsonValue& d : std::as_const(devices))
+      if (d.toObject().value(QStringLiteral("connected")).toBool()) connected << d;
+    if (json) result.out = QJsonDocument(QJsonObject{{QStringLiteral("power"), power}, {QStringLiteral("connected"), connected}}).toJson(QJsonDocument::Compact) + '\n';
+    else {
+      result.out = "Power:       " + power.toUtf8() + '\n';
+      for (const QJsonValue& d : std::as_const(connected)) result.out += "Connected:   " + d.toObject().value(QStringLiteral("name")).toString().toUtf8() + '\n';
+    }
+    return true;
+  }
+  return fail(QStringLiteral("Usage: omarchy bluetooth [--json] <status|on|off|toggle|list|scan|info|pair|connect|disconnect|forget> [device]"));
+}
+
 // omarchy-toggle-nightlight [--status]
 bool toggleNightlight(bool status, BuiltinResult& result) {
   const bool on = display::temperature() < 6000;
@@ -784,6 +856,8 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
       return hyprctl({QStringLiteral("hyprsunset"), QStringLiteral("temperature"), m.captured(1)}, result);
   if (name == QLatin1String("omarchy-runs-hyprsunset")) return true; // it is the shell's own
   if (name == QLatin1String("omarchy-toggle-nightlight")) return toggleNightlight(command.value(1) == QLatin1String("--status"), result);
+  if (name == QLatin1String("omarchy-bluetooth") || name == QLatin1String("omarchy-bluetooth-device") || name == QLatin1String("omarchy-bluetooth-power"))
+    return bluetooth(name, command.mid(1), result);
   if (name == QLatin1String("omarchy-brightness-display")) return screenBrightness(command.mid(1), result);
   if (name == QLatin1String("omarchy-monitor-state")) {
     result.out = display::state();
@@ -1094,6 +1168,7 @@ bool canRun(const QStringList& command) {
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),
                                        QStringLiteral("omarchy-capture-color"), QStringLiteral("omarchy-capture-screenrecording"),
                                        QStringLiteral("omarchy-audio-output-switch"), QStringLiteral("omarchy-battery-status"), QStringLiteral("omarchy-dictation"),
+                                       QStringLiteral("omarchy-bluetooth"), QStringLiteral("omarchy-bluetooth-device"), QStringLiteral("omarchy-bluetooth-power"),
                                        QStringLiteral("omarchy-battery-present"), QStringLiteral("omarchy-brightness-display"), QStringLiteral("omarchy-monitor-state"),
                                        QStringLiteral("omarchy-toggle-nightlight"), QStringLiteral("omarchy-runs-hyprsunset"), QStringLiteral("omarchy-powerprofiles-list"), QStringLiteral("omarchy-powerprofiles-set"),
                                        QStringLiteral("omarchy-hyprland-window-transparency-toggle"), QStringLiteral("omarchy-font-current"),

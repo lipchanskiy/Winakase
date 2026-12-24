@@ -20,6 +20,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace winakase::wm {
 namespace {
@@ -79,7 +80,23 @@ bool isCloaked(HWND hwnd) {
 void CALLBACK winEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG idChild, DWORD, DWORD) {
   if (!gInstance || !hwnd || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) return;
   if (GetAncestor(hwnd, GA_ROOT) != hwnd) return;
-  gInstance->onWinEvent(event, hwnd);
+  // Arrived inside a call to Explorer (see cloaking()): it waits its turn, and so do those
+  // after it, to keep their order.
+  static QList<std::pair<DWORD, HWND>> waiting;
+  if (!cloaking() && waiting.isEmpty()) {
+    gInstance->onWinEvent(event, hwnd);
+    return;
+  }
+  waiting.append({event, hwnd});
+  if (waiting.size() > 1) return;
+  static const auto drain = [](auto&& self) -> void {
+    QTimer::singleShot(0, gInstance, [self] {
+      if (cloaking()) return self(self);
+      const auto events = std::exchange(waiting, {});
+      for (const auto& [e, w] : events) gInstance->onWinEvent(e, w);
+    });
+  };
+  drain(drain);
 }
 
 BOOL CALLBACK enumProc(HWND hwnd, LPARAM param) {

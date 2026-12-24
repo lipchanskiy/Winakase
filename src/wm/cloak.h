@@ -14,4 +14,8 @@ namespace winakase::wm {
 // caller falls back to SW_HIDE.
 bool setCloaked(HWND hwnd, bool cloaked);
 
+// While setCloaked waits for Explorer's answer, COM lets other events in. A window that
+// closes just then must not be dropped under the caller, who is still working with it.
+bool cloaking();
+
 } // namespace winakase::wm

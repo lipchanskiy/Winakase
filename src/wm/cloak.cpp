@@ -54,8 +54,15 @@ bool isCloaked(HWND hwnd) {
 
 } // namespace
 
+static int gCloaking = 0;
+bool cloaking() { return gCloaking > 0; }
+
 bool setCloaked(HWND hwnd, bool cloaked) {
   if (!IsWindow(hwnd)) return false;
+  struct Busy {
+    Busy() { gCloaking++; }
+    ~Busy() { gCloaking--; }
+  } busy;
   for (int attempt = 0; attempt < 2; attempt++) {
     // A restarted Explorer leaves the cached interface disconnected: fetch it again once.
     IApplicationViewCollection* collection = views(attempt > 0);

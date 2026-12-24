@@ -1,101 +1,91 @@
-# Roadmap to 1.0
+# Roadmap
 
-**The goal:** someone who moves from Omarchy to Winakase notices no difference. The same keys, menus, panels,
-themes and commands, most plugins, and the same feel, on Windows.
+**Winakase 1.0 is Omarchy on Windows.** Someone who moves over from Omarchy finds the same keys, menus,
+panels, themes and commands, most of the plugins, and the same feel.
 
-Everything in Omarchy goes through its commands: a key, a menu row, a button and a plugin all run the same
-`omarchy-*`. So the commands come first, and the rest is built on them.
+| Version | Theme | What it brings |
+| --- | --- | --- |
+| 0.1 | The shell | Omarchy's desktop runs on Windows, with tiling and notifications. **Out now.** |
+| **0.2** | The command | `winakase` works as `omarchy` does. **In progress.** |
+| **0.3** | Themes | One theme for the shell, Windows and your apps |
+| **0.4** | The agent | A default agent, one key away in the Quake console |
+| **0.5** | Keys and menu | Every key and every menu row does its job |
+| **0.6** | The system | Omarchy's panels run your hardware, and one Update covers everything |
+| **0.7** | Plugins | Omarchy's plugins, as they are or adapted by the agent |
+| **0.8** | Monitors and feel | Any set of monitors, and Omarchy's look in motion |
+| **0.9** | Beta | Easy to install, update and leave |
+| **1.0** | Omarchy on Windows | No visible difference, no notable bugs |
 
-## 1. The `winakase` command
+## 0.2: The command
 
-Works as `omarchy` does: `winakase theme set`, `winakase update`, the same help and arguments. It answers to
-`omarchy` too, so habits, scripts and plugins keep working.
+In Omarchy a key, a menu row, a button and a plugin all run the same commands, so this version is the base for
+all the others. `winakase` takes the same commands and arguments as `omarchy` and answers to that name too. The
+shell runs the same commands as the terminal. bash and the tools Omarchy's scripts need come with Winakase.
 
-- [x] Omarchy's own command router, in Git's bash.
-- [x] A table of what each command is on Windows (`windows/commands.txt`). One that doesn't run says why.
-- [ ] Commands that need the running shell, from any terminal (written, not tried live yet).
-- [ ] The shell's keys, menu and panels run the same commands.
-- [ ] bash and the tools Omarchy's scripts expect (`jq`, `gum`) come with Winakase.
-- [ ] Windows versions of the commands Linux provides: notifications, clipboard, services, packages.
+**Ready when** a command gives the same result from a terminal, a key and the menu.
 
-**Done when** a command gives the same result from a terminal, a key, the menu and a plugin.
+## 0.3: Themes
 
-## 2. One theme for everything
+Pick Tokyo Night and everything follows, live: the shell, the wallpaper, Windows' accent and dark mode, Windows
+Terminal, VS Code, Chrome, Edge, and the other apps Omarchy themes. Themes, backgrounds and fonts install from the
+menu. Any app can be left out, and gets its old look back.
 
-`winakase theme set tokyo-night` changes the shell and the apps around it, live.
+**Ready when** changing the theme leaves no popular app in the old colours.
 
-- [ ] Themes, backgrounds and fonts: set, list, install, remove, update.
-- [ ] Windows: wallpaper, accent colour, light or dark mode.
-- [ ] Windows Terminal, VS Code, Chrome and Edge.
-- [ ] The apps Omarchy has templates for, where they exist on Windows: Neovim, Helix, btop, Obsidian,
-      Claude Code and others.
-- [ ] Any app can be left out, and what it looked like before comes back.
+## 0.4: The agent
 
-Windows doesn't let its own Settings and Explorer be recoloured in full. They follow the accent and the mode.
+You choose a default agent once, and a missing one gets installed. Super + ` drops the console down with the agent
+in it, on any workspace. You decide how much it may do without asking. The scratchpad becomes as dependable as in
+Omarchy.
 
-**Done when** changing the theme leaves no popular app in the old colours.
+**Ready when** Super + ` on a fresh install leads to a working agent.
 
-## 3. The default agent and the Quake console
+## 0.5: Keys and menu
 
-- [ ] Choosing the default agent in the menu, the agents panel and on first use; installing a missing one.
-- [ ] How much the agent may do without asking is the user's choice.
-- [ ] Super + ` drops the console over the top half of the screen, with the agent in it.
-- [ ] The scratchpad, checked with several windows, full screen and floating windows.
+All of Omarchy's keys work: popping windows out, minimizing to the dock, copy and paste with Super, screenshots,
+recording, the color picker, text from the screen, reminders, dictation, zoom. The keys can be changed. Every menu
+row works or is gone. Clipboard history and emoji open in Omarchy's own panels.
 
-**Done when** Super + ` on a fresh install leads to a working agent.
+**Ready when** no key and no menu row does nothing.
 
-## 4. Every key and menu row
+## 0.6: The system
 
-Taken by subject, each with its commands, keys, menu rows, panel and bar widget together:
+Omarchy's panels and bar widgets run the real thing: media, sound, network, Bluetooth, brightness, night light,
+battery and power. Windows Settings opens only for what is rarely needed. One Update takes care of every package
+manager on the machine, Store apps, Windows itself, Winakase and its themes.
 
-- [ ] Windows: pop out, minimize to the dock, tiled full screen, width, gaps, transparency.
-- [ ] Clipboard: Super + C / X / V everywhere, history, emoji.
-- [ ] Capture: screenshot, recording, color picker, text from the screen.
-- [ ] Sound and media; brightness and night light; battery and power; Bluetooth; network.
-- [ ] Update, all in one: every package manager found, Store apps, Windows itself, Winakase, themes, plugins.
-- [ ] Install and Remove through any package manager.
-- [ ] Panels of our own for what is used often; Windows Settings only for the rest.
-- [ ] Reminders, dictation, zoom, idle and screen saver.
-- [ ] The user's own keys; keys under any keyboard layout.
+**Ready when** a normal day needs neither Windows Settings nor the taskbar.
 
-**Done when** no key, row or button does nothing.
+## 0.7: Plugins
 
-## 5. Plugins
+Omarchy's plugins install with `winakase plugin add` or from the menu. Before one is enabled, Winakase checks what
+it needs. If something is missing here, the default agent offers to adapt a copy, and you approve the changes.
 
-- [ ] `winakase plugin add`, `enable`, `disable`, `update`, `remove`, and the same in the menu.
-- [ ] Plugins' bash commands run, with the user's consent.
-- [ ] A check before enabling: what the plugin needs and what is missing here.
-- [ ] One that doesn't fit: the default agent adapts a copy, the user approves the changes.
-- [ ] A list of plugins known to work.
+**Ready when** most of Omarchy's plugins work, as they are or adapted.
 
-**Done when** most of Omarchy's plugins work, as they are or adapted.
+## 0.8: Monitors and feel
 
-## 6. Monitors, windows and feel
+Several monitors with different scaling, docking, unplugging, sleep and remote sessions, with every window where it
+should be. Rules per app, and games left alone. Omarchy's animations and borders.
 
-- [ ] Several monitors, mixed scaling, unplugging, docking, sleep, RDP.
-- [ ] Rules per app; games; administrators' windows.
-- [ ] Omarchy's animations and borders.
-- [ ] Someone who uses Omarchy daily tries it and lists what feels different.
+**Ready when** no monitor change loses a window, and people who use Omarchy daily have nothing left to point at.
 
-**Done when** no monitor change loses a window, and that list is empty.
+## 0.9: Beta
 
-## 7. Install, update, beta
+A first run that explains what changes and how to leave. Automatic updates and a way back to the previous version.
+An uninstall that leaves Windows as it was. From here on, only fixes.
 
-- [ ] First run: what changes in Windows, how to leave, the default agent.
-- [ ] Automatic updates, and going back; an uninstall that leaves Windows as it was.
-- [ ] A beta on several machines, x64 and ARM64.
+**Ready when** the beta has run two weeks on several machines, x64 and ARM64, with no crash and no lost window.
 
-**1.0** is two weeks of beta with no crash and no lost window.
+## 1.0: Omarchy on Windows
 
-## All along
-
-- Windows and the taskbar come back even when the shell is killed.
-- Tests run on every push.
-- A new Omarchy version reports its new commands, keys and menu rows.
+The beta, with nothing left to fix.
 
 ## What stays different
 
-- The lock screen and sign-in are Windows' own, and Super + L locks.
-- Administrator prompts are UAC. Windows of programs run as administrator are out of the shell's reach unless it
-  runs as administrator too.
-- Kernel, boot, snapshots and disk encryption are Windows'.
+Some things belong to Windows, and 1.0 won't change them:
+
+- the lock screen, sign-in, and Super + L, which locks;
+- administrator prompts, and the windows of programs run as administrator;
+- the full look of Explorer and Windows Settings, which follow only the accent and dark mode;
+- the kernel, boot, snapshots and disk encryption.

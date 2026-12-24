@@ -14,6 +14,8 @@
 #include "qs/appbar.h"
 #include "qs/commands.h"
 #include "qs/fonts.h"
+#include "qs/media.h"
+#include "qs/power.h"
 #include "qs/themeapps.h"
 #include "qs/hyprland.h"
 #include "qs/io.h"
@@ -376,11 +378,19 @@ int main(int argc, char* argv[]) {
   qs::Networking networking;
   qs::registerNetworking(&networking);
   networking.start();
+  qs::PowerProfiles powerProfiles;
+  powerProfiles.start();
+  qs::UPower power;
+  qs::registerPower(&power, &powerProfiles);
+  power.start();
+  qs::Mpris media(paths.sandbox + QStringLiteral("/run/covers"));
+  qs::registerMedia(&media);
   // The apps Windows lists in Start, for the dock, the app grid and the menu. Read before
   // QML so the dock's first pins (from the taskbar) are in shell.json when it loads.
   qs::DesktopEntries apps(paths.home + QStringLiteral("/.config/omarchy/shell.json"));
   qs::registerApps(&apps);
   apps.refresh();
+  media.start(); // names its players by the apps
   // Installs and uninstalls show up as their Start menu shortcuts come and go.
   QFileSystemWatcher startMenu;
   QTimer appsRefresh;

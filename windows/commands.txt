@@ -112,6 +112,9 @@ omarchy-capture-color                  shell
 omarchy-capture-screenrecording        shell
 omarchy-audio-output-switch            shell
 omarchy-battery-status                 shell
+omarchy-battery-present                shell
+omarchy-powerprofiles-list             shell
+omarchy-powerprofiles-set              shell
 omarchy-notification-battery           as-is
 omarchy-hyprland-window-transparency-toggle shell
 omarchy-dictation                      shell

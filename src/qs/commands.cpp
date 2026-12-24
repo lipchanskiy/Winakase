@@ -1,6 +1,7 @@
 #include "commands.h"
 
 #include "battery.h"
+#include "power.h"
 #include "themeapps.h"
 #include "../stage.h"
 #include "fonts.h"
@@ -362,6 +363,37 @@ QProcessEnvironment userEnvironment() {
 // omarchy-launch-browser [--private] [url]: a new window of the browser chosen in
 // Setup > Defaults, else of the one Windows opens web links with (asked of Windows, which
 // knows where its version keeps the choice).
+// Windows' power modes as Omarchy's profiles, and the one question the shell asks the bus.
+bool powerProfiles(const QString& name, const QStringList& args, BuiltinResult& result) {
+  auto* profiles = PowerProfiles::instance();
+  const QStringList names = PowerProfiles::names();
+  if (name == QLatin1String("busctl")) {
+    if (args.value(args.size() - 1) != QLatin1String("ActiveProfile")) return false;
+    if (!profiles || !profiles->supported()) result.exitCode = 1;
+    else result.out = "{\"type\":\"s\",\"data\":\"" + names[profiles->profile()].toUtf8() + "\"}\n";
+    return true;
+  }
+  if (name == QLatin1String("omarchy-powerprofiles-list")) {
+    if (profiles && profiles->supported())
+      for (qsizetype i = 0; i < names.size(); i++)
+        result.out += names[i].toUtf8() + (args.isEmpty() ? "" : i == profiles->profile() ? "\t1" : "\t0") + '\n';
+    return true;
+  }
+  if (name != QLatin1String("omarchy-powerprofiles-set")) return false;
+  const QString source = args.value(0, QStringLiteral("autodetect")), wanted = args.value(1);
+  if (args.size() > 2 || !QStringList{QStringLiteral("autodetect"), QStringLiteral("ac"), QStringLiteral("battery")}.contains(source)) {
+    result.err = "Usage: omarchy-powerprofiles-set [autodetect|ac|battery] [power-saver|balanced|performance]\n";
+    result.exitCode = 1;
+    return true;
+  }
+  if (wanted.isEmpty()) return true; // the charger came or went: Windows has switched already
+  if (!profiles || !profiles->supported() || !names.contains(wanted)) {
+    result.err = "Power profile is not available: " + wanted.toUtf8() + "\n";
+    result.exitCode = 1;
+  } else if (!profiles->set(int(names.indexOf(wanted)), source)) result.exitCode = 1;
+  return true;
+}
+
 // omarchy-audio-output-volume raise|lower|mute-toggle|+N|-N, with its OSD.
 bool outputVolume(QString action, BuiltinResult& result) {
   auto* node = Pipewire::instance() ? qobject_cast<PwNode*>(Pipewire::instance()->defaultSink()) : nullptr;
@@ -759,6 +791,11 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     if (!status.isEmpty()) result.out = (status + QLatin1Char('\n')).toUtf8();
     return true;
   }
+  if (name == QLatin1String("omarchy-battery-present")) {
+    result.exitCode = readBattery().present ? 0 : 1;
+    return true;
+  }
+  if (name.startsWith(QLatin1String("omarchy-powerprofiles-")) || name == QLatin1String("busctl")) return powerProfiles(name, command.mid(1), result);
   if (name == QLatin1String("omarchy-hyprland-window-transparency-toggle")) {
     auto* wm = wm::WindowManager::instance();
     if (!wm) return false;
@@ -978,6 +1015,7 @@ bool canRun(const QStringList& command) {
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),
                                        QStringLiteral("omarchy-capture-color"), QStringLiteral("omarchy-capture-screenrecording"),
                                        QStringLiteral("omarchy-audio-output-switch"), QStringLiteral("omarchy-battery-status"), QStringLiteral("omarchy-dictation"),
+                                       QStringLiteral("omarchy-battery-present"), QStringLiteral("omarchy-powerprofiles-list"), QStringLiteral("omarchy-powerprofiles-set"),
                                        QStringLiteral("omarchy-hyprland-window-transparency-toggle"), QStringLiteral("omarchy-font-current"),
                                        QStringLiteral("omarchy-font-list"), QStringLiteral("omarchy-font-set"), QStringLiteral("winakase-theme-app"),
                                        QStringLiteral("omarchy-theme-set-gnome"), QStringLiteral("omarchy-theme-set-vscode"), QStringLiteral("omarchy-restart-terminal"),

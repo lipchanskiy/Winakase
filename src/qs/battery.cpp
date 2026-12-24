@@ -22,16 +22,9 @@
 namespace winakase::qs {
 namespace {
 
-struct Reading {
-  bool present = false, charging = false, discharging = false, online = false;
-  double energy = 0, full = 0, design = 0; // Wh
-  double rate = 0;                         // W, whichever way it flows
-  int cycles = 0;
-};
-
 // Every battery that powers the machine, taken together.
-Reading read() {
-  Reading all;
+Battery read() {
+  Battery all;
   HDEVINFO devices = SetupDiGetClassDevsW(&GUID_DEVICE_BATTERY, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
   if (devices == INVALID_HANDLE_VALUE) return all;
   SP_DEVICE_INTERFACE_DATA item{sizeof(item)};
@@ -110,17 +103,30 @@ struct Words {
 
 } // namespace
 
-QString batteryStatus(bool forShell) {
-  const Reading b = read();
-  if (!b.present || b.full <= 0) return {};
-  const Words words;
-  const int percent = qBound(0, int(b.energy / b.full * 100 + 0.5), 100);
+Battery readBattery() {
+  Battery b = read();
+  b.present = b.present && b.full > 0;
+  if (!b.present) return b;
+  b.percent = qBound(0, int(b.energy / b.full * 100 + 0.5), 100);
   const bool idle = b.rate <= 0.2;
-  const bool full = b.online && !b.charging && percent >= 99 && (!b.discharging || idle);
-  // On the charger and not charging: the maker's own charge limit holds it there.
-  const char* state = full ? "fully-charged" : b.charging ? "charging" : b.discharging || !b.online ? "discharging" : "pending-charge";
-  const bool holding = !qstrcmp(state, "pending-charge");
-  const int minutes = idle || full || holding ? 0 : int((b.charging ? b.full - b.energy : b.energy) / b.rate * 60 + 0.5);
+  // On the charger and not charging: full, or the maker's own charge limit holds it there.
+  b.state = b.online && !b.charging && b.percent >= 99 && (!b.discharging || idle) ? Battery::FullyCharged
+            : b.charging                                                           ? Battery::Charging
+            : b.discharging || !b.online                                           ? Battery::Discharging
+                                                                                   : Battery::PendingCharge;
+  if (!idle && (b.state == Battery::Charging || b.state == Battery::Discharging))
+    b.seconds = int((b.charging ? b.full - b.energy : b.energy) / b.rate * 3600 + 0.5);
+  return b;
+}
+
+QString batteryStatus(bool forShell) {
+  const Battery b = readBattery();
+  if (!b.present) return {};
+  const Words words;
+  const int percent = b.percent;
+  const bool idle = b.rate <= 0.2, full = b.state == Battery::FullyCharged, holding = b.state == Battery::PendingCharge;
+  const char* state = full ? "fully-charged" : b.state == Battery::Charging ? "charging" : "discharging";
+  const int minutes = int(b.seconds / 60.0 + 0.5);
   const QString time = words.duration(minutes);
   QString rate = QString::number(b.rate, 'f', 1);
   if (rate.endsWith(QLatin1String(".0"))) rate.chop(2);

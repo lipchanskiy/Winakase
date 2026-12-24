@@ -1,5 +1,8 @@
 #include "register.h"
 
+#include "media.h"
+#include "power.h"
+
 #include "core.h"
 #include "hyprland.h"
 #include "io.h"
@@ -102,11 +105,8 @@ void registerModules(const QString& stubsDir, const QString& shellDir, const QSt
 
   // --- Services (stubs: the Windows backends are the real work) ---
   qmlType("Quickshell.Services.Pipewire", "PwObjectTracker");
-  qmlSingleton("Quickshell.Services.UPower", "UPower");
   qmlType("Quickshell.Services.UPower", "UPowerDeviceState");
-  qmlSingleton("Quickshell.Services.UPower", "PowerProfiles");
   qmlType("Quickshell.Services.UPower", "PowerProfile");
-  qmlSingleton("Quickshell.Services.Mpris", "Mpris");
   qmlType("Quickshell.Services.Mpris", "MprisPlaybackState");
   qmlRegisterType<NotificationServer>("Quickshell.Services.Notifications", kMajor, kMinor, "NotificationServer");
   qmlRegisterUncreatableType<Notification>("Quickshell.Services.Notifications", kMajor, kMinor, "Notification", QStringLiteral("from NotificationServer"));
@@ -138,6 +138,19 @@ void registerAudio(Pipewire* pipewire) {
   qmlRegisterUncreatableType<PwNode>(uri, kMajor, kMinor, "PwNode", QStringLiteral("from Pipewire"));
   qmlRegisterUncreatableType<PwNodeAudio>(uri, kMajor, kMinor, "PwNodeAudio", QStringLiteral("from PwNode"));
   qmlRegisterType<PwNodePeakMonitor>(uri, kMajor, kMinor, "PwNodePeakMonitor");
+}
+
+void registerPower(UPower* power, PowerProfiles* profiles) {
+  const char* uri = "Quickshell.Services.UPower";
+  qmlRegisterSingletonInstance(uri, kMajor, kMinor, "UPower", power);
+  qmlRegisterSingletonInstance(uri, kMajor, kMinor, "PowerProfiles", profiles);
+  qmlRegisterUncreatableType<UPowerDevice>(uri, kMajor, kMinor, "UPowerDevice", QStringLiteral("from UPower"));
+}
+
+void registerMedia(Mpris* mpris) {
+  const char* uri = "Quickshell.Services.Mpris";
+  qmlRegisterSingletonInstance(uri, kMajor, kMinor, "Mpris", mpris);
+  qmlRegisterUncreatableType<MprisPlayer>(uri, kMajor, kMinor, "MprisPlayer", QStringLiteral("from Mpris"));
 }
 
 void registerTray(SystemTray* tray) {

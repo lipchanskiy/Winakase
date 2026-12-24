@@ -182,7 +182,7 @@ void Process::start() {
 
   QString program;
   QStringList args;
-  const bool allowed = resolveAllowed(mCommand, program, args) && !(args.value(0) == QLatin1String("--bash") && calledByUserPlugin(this));
+  const bool allowed = resolveAllowed(mCommand, program, args) && !(needsConsent(mCommand) && calledByUserPlugin(this));
   if (isEventWatcher(mCommand) || !allowed) {
     recordCommand(QStringLiteral("dry-run"), mCommand);
     if (isEventWatcher(mCommand)) {
@@ -273,7 +273,7 @@ void Process::finish(int exitCode, int exitStatus) {
 }
 
 void Process::startDetached() {
-  if (mCommand.value(0).endsWith(QLatin1String("sh")) && calledByUserPlugin(this)) {
+  if (needsConsent(mCommand) && calledByUserPlugin(this)) {
     recordCommand(QStringLiteral("dry-run"), mCommand);
     return;
   }

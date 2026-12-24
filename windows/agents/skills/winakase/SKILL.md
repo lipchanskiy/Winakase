@@ -57,13 +57,12 @@ Windows are tiled per workspace (ten per monitor). Hidden workspaces are cloaked
 
 ## Installing Software
 
-Install with `winget` (then `scoop` or `choco` if the user has them), as the menu's Install does: `winget install --id <Id> -e`. Find the id with `winget search <name>`. Never run `pacman`, `yay`, `omarchy-pkg-*` or other Linux package tools.
+Install with `winget` (then `scoop` or `choco` if the user has them), as the menu's Install does: `winget install --id <Id> -e`. Find the id with `winget search <name>`. `winakase pkg add <name>` takes Omarchy's names for the packages it knows. Never run `pacman`, `yay` or other Linux package tools.
 
 ## What Does Not Exist Here
 
-- Linux commands: `hyprctl`, `systemctl`, `journalctl`, `notify-send`, `pacman`, `ln -s`, `/usr/share/...` paths.
-- Most `omarchy-*` commands. The shell asks for many of them; Winakase answers some itself and writes the rest to `commands.tsv` instead of running them. Running one in a terminal fails.
-- `omarchy-shell` from a terminal: the shell's IPC is reachable only from inside it.
+- Linux commands: `systemctl`, `journalctl`, `pacman`, `ln -s`, `/usr/share/...` paths.
+- Many of Omarchy's commands, still. `winakase <command>` takes Omarchy's names and arguments (`winakase theme list`, `winakase toggle bar`); `winakase --help` lists what works, and one that doesn't says so and what does the job on Windows. Plain `omarchy-*` and `hyprctl` are not on the PATH of a terminal.
 - `omarchy agent look ...`: to see the desktop, take a screenshot and look at it.
 
 When a request needs one of these, say what Winakase does instead, or that it can't yet.

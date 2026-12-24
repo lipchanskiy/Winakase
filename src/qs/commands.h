@@ -51,5 +51,7 @@ bool canRun(const QStringList& command);
 // Whether a plugin that isn't Omarchy's or Winakase's own is running the JavaScript that
 // called: its scripts don't run until the user can agree to them.
 bool calledByUserPlugin(QObject* object);
+// Commands that wait for it: scripts, and what runs any program or installs and removes.
+bool needsConsent(const QStringList& command);
 
 } // namespace winakase::qs

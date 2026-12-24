@@ -775,6 +775,16 @@ bool calledByUserPlugin(QObject* object) {
   return engine && theirs(engine->evaluate(QStringLiteral("new Error().stack")).toString());
 }
 
+bool needsConsent(const QStringList& wrapped) {
+  const QStringList command = unwrapCommand(wrapped);
+  const QString name = programName(command);
+  static const QRegularExpression names(QStringLiteral(
+      "^(bash|sh|omarchy-launch-(app|or-focus.*|tui|floating-.*)|omarchy-pkg-(add|drop|install|remove|aur-).*|winakase-(pkg|system|run-in-terminal)|"
+      "omarchy-plugin-(add|enable|update|remove)|omarchy-hook.*|omarchy-system.*|omarchy-remove-.*)$"));
+  if (name == QLatin1String("omarchy-launch-terminal")) return command.size() > 1;
+  return names.match(name).hasMatch();
+}
+
 bool resolveScript(const QStringList& wrapped, QString& program, QStringList& args) {
   const QStringList command = unwrapCommand(wrapped);
   const QString name = programName(command);

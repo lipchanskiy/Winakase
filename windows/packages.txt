@@ -1,0 +1,130 @@
+# Omarchy's package names on Windows, for omarchy-pkg-present, -missing, -add and -drop.
+# A name nobody lists has no counterpart: it counts as missing, and is neither installed
+# nor removed. winget show --id <winget id> -e says what an id is.
+#
+#   <arch name> <winget id> [appx:<family>]... [scoop:<name>] [choco:<name>] [^<pattern>]
+#
+# How to tell that it is installed, any of:
+#   always      winget's own entry in Apps & features, the key <winget id>_Microsoft.Winget.Source_8wekyb3d8bbwe
+#               (how it registers programs that come without an installer)
+#   appx:       an app package with this family name
+#   scoop: choco:  the manager has it
+#   ^<pattern>  a name in Apps & features, a regular expression up to the end of the line.
+#               Never looked for among winget's own entries: those say their id.
+
+# Browsers
+google-chrome              Google.Chrome  choco:googlechrome  ^Google Chrome$
+chromium                   Hibbiki.Chromium  ^Chromium$
+microsoft-edge-stable-bin  Microsoft.Edge  ^Microsoft Edge$
+brave-bin                  Brave.Brave  choco:brave  ^Brave$
+brave-origin-bin           Brave.BraveOrigin  ^Brave Origin$
+firefox                    Mozilla.Firefox  scoop:firefox choco:firefox appx:Mozilla.MozillaFirefox_gmpnhwe7bv608  ^Mozilla Firefox \(
+zen-browser-bin            Zen-Team.Zen-Browser  ^Zen Browser( |$)
+
+# Services
+1password                  AgileBits.1Password  choco:1password appx:AgileBits.1Password_amwd9z03whsfe  ^1Password( [\d.]+)?$
+1password-cli              AgileBits.1Password.CLI
+bitwarden                  Bitwarden.Bitwarden  choco:bitwarden appx:8bitSolutionsLLC.bitwardendesktop_jhp7wx9v9pf64  ^Bitwarden( [\d.]+)?$
+bitwarden-cli              Bitwarden.CLI
+dropbox                    Dropbox.Dropbox  choco:dropbox  ^Dropbox$
+dingtalk-bin               Alibaba.DingTalk.Mainland  ^(DingTalk|钉钉)$
+nordvpn-bin                NordSecurity.NordVPN  ^NordVPN( [\d.]+)?$
+notion-desktop             Notion.Notion  appx:com.notion.app.desktop.notion_87smfmv0eebam  ^Notion( [\d.]+)?$
+signal-desktop             OpenWhisperSystems.Signal  ^Signal( [\d.]+)?$
+# The second family is the Microsoft Store's, which winget doesn't remove under this id.
+slack-desktop              SlackTechnologies.Slack  choco:slack appx:com.tinyspeck.slackdesktop_8yrtsj140pw4g appx:91750D7E.Slack_8she8kybcnzg4  ^Slack( \(|$)
+tailscale                  Tailscale.Tailscale  choco:tailscale  ^Tailscale$
+wechat-bin                 Tencent.WeChat.Universal  ^(WeChat|微信)$
+localsend                  LocalSend.LocalSend  appx:11157TienDoNam.LocalSend_g71aj367vb7ze appx:11157TienDoNam.LocalSend_cymqhak3908kp  ^LocalSend( |$)
+
+# Editors and terminals
+visual-studio-code-bin     Microsoft.VisualStudioCode  scoop:vscode choco:vscode  ^Microsoft Visual Studio Code( \(User\))?$
+cursor-bin                 Anysphere.Cursor  ^Cursor( [\d.]+)?( \(User\))?$
+zed                        ZedIndustries.Zed  ^Zed$
+sublime-text-4             SublimeHQ.SublimeText.4  choco:sublimetext4  ^Sublime Text( 4)?$
+helix                      Helix.Helix
+vim                        vim.vim  ^Vim( |$)
+neovim                     Neovim.Neovim  scoop:neovim choco:neovim  ^Neovim( |$)
+omarchy-emacs              GNU.Emacs  ^(GNU )?Emacs( |$)
+alacritty                  Alacritty.Alacritty  scoop:alacritty choco:alacritty  ^Alacritty$
+
+# AI
+claude-desktop             Anthropic.Claude  appx:Claude_pzs8sxrjxfjjc  ^Claude$
+claude-code                Anthropic.ClaudeCode
+openai-codex-desktop       OpenAI.ChatGPT  appx:OpenAI.Codex_2p2nqsd0c76g0
+openai-codex               OpenAI.Codex
+antigravity                Google.Antigravity  ^Antigravity( [\d.]+)?$
+antigravity-cli            Google.AntigravityCLI
+grok-bot                   xAI.GrokBot  ^Grok Bot( [\d.]+)?$
+grok-cli                   xAI.GrokBuild
+lmstudio-bin               ElementLabs.LMStudio  ^LM Studio( [\d.+]+)?$
+opencode                   Anomaly.OpenCode
+opencode-desktop           Anomaly.OpenCode.Desktop  ^OpenCode( [\d.]+)?$
+t3code-bin                 T3Tools.T3Code  ^T3 Code( |$)
+github-copilot-cli         GitHub.Copilot  ^(GitHub )?Copilot CLI( |$)
+crush-bin                  charmbracelet.crush
+devin-cli                  CognitionAI.DevinCLI
+kilocode-cli               KiloCode.Kilo
+kimi-code                  MoonshotAI.KimiCodeCLI
+oh-my-pi                   can1357.oh-my-pi
+superwhisper-bin           SuperUltra.superwhisper  ^superwhisper( |$)
+# One installer for every graphics card.
+ollama                     Ollama.Ollama  choco:ollama  ^Ollama( |$)
+ollama-cuda                Ollama.Ollama  choco:ollama  ^Ollama( |$)
+ollama-rocm                Ollama.Ollama  choco:ollama  ^Ollama( |$)
+ollama-vulkan              Ollama.Ollama  choco:ollama  ^Ollama( |$)
+
+# Gaming
+steam                      Valve.Steam  choco:steam  ^Steam$
+epic-games-launcher-bin    EpicGames.EpicGamesLauncher  choco:epicgameslauncher  ^Epic Games Launcher$
+heroic-games-launcher-bin  HeroicGamesLauncher.HeroicGamesLauncher  ^Heroic( [\d.]+)?$
+minecraft-launcher         Mojang.MinecraftLauncher  ^Minecraft Launcher$
+moonlight-qt               MoonlightGameStreamingProject.Moonlight  ^Moonlight( Game Streaming Client)?( |$)
+retroarch                  Libretro.RetroArch  ^RetroArch( |$)
+sunshine                   LizardByte.Sunshine  ^Sunshine$
+
+# Apps
+libreoffice-fresh          TheDocumentFoundation.LibreOffice  ^LibreOffice [\d.]+$
+obsidian                   Obsidian.Obsidian  choco:obsidian  ^Obsidian( [\d.]+)?$
+pinta                      Pinta.Pinta  ^Pinta( |$)
+cliamp                     Bjarneo.Cliamp
+
+# Development
+git                        Git.Git  scoop:git choco:git  ^Git( version .*)?$
+github-cli                 GitHub.cli  scoop:gh choco:gh  ^GitHub CLI$
+lazygit                    JesseDuffield.lazygit
+docker                     Docker.DockerDesktop  choco:docker-desktop  ^Docker Desktop$
+docker-compose             Docker.DockerCompose
+podman                     RedHat.Podman  ^Podman( v?[\d.]+)?$
+nodejs                     OpenJS.NodeJS  ^Node\.js$
+mise                       jdx.mise
+mise-bin                   jdx.mise
+php                        PHP.PHP.8.5
+symfony-cli                Symfony.SymfonyCLI
+clang                      LLVM.LLVM  ^LLVM$
+cmake                      Kitware.CMake  ^CMake$
+uv                         astral-sh.uv
+tree-sitter-cli            tree-sitter.tree-sitter-cli
+herdr                      Herdr.Herdr
+
+# Command line
+jq                         jqlang.jq
+gum                        charmbracelet.gum
+ripgrep                    BurntSushi.ripgrep.MSVC
+fd                         sharkdp.fd
+fzf                        junegunn.fzf  ^fzf( |$)
+bat                        sharkdp.bat
+eza                        eza-community.eza
+zoxide                     ajeetdsouza.zoxide
+starship                   Starship.Starship  ^starship( |$)
+fastfetch                  Fastfetch-cli.Fastfetch
+btop                       aristocratos.btop4win
+less                       jftuga.less
+tldr                       tldr-pages.tlrc
+whois                      Microsoft.Sysinternals.Whois
+ffmpeg                     Gyan.FFmpeg
+yt-dlp                     yt-dlp.yt-dlp
+imagemagick                ImageMagick.ImageMagick  ^ImageMagick\b
+tesseract                  tesseract-ocr.tesseract  ^Tesseract-OCR
+ttf-jetbrains-mono-nerd    DEVCOM.JetBrainsMonoNerdFont  ^JetBrainsMono Nerd Font
+ttf-jetbrains-mono-nerd-basic  DEVCOM.JetBrainsMonoNerdFont  ^JetBrainsMono Nerd Font

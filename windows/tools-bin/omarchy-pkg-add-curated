@@ -1,0 +1,3 @@
+#!/bin/bash
+# One set of packages here, whoever makes them (windows/packages.txt).
+exec omarchy-pkg-add "$@"

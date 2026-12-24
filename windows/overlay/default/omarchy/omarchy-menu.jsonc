@@ -228,6 +228,7 @@
   "install.style.font.maple": {"icon":"","label":"Maple Mono CN","action":"omarchy-launch-floating-terminal-with-presentation 'omarchy-install-font '\"'\"'Maple Mono CN'\"'\"' maplemono-nf-cn-basic '\"'\"'Maple Mono NF CN'\"'\"''"},
   "remove.theme": {"icon":"󰸌","label":"Theme","action":"omarchy-theme-remove"},
   "update.themes": {"icon":"󰸌","label":"Extra Themes","when":"omarchy-theme-extras","action":"omarchy-launch-floating-terminal-with-presentation omarchy-theme-update"},
+  "update.everything": {"icon":"","label":"Everything","action":"omarchy-launch-floating-terminal-with-presentation omarchy-update","description":"Apps, the Store, themes, Windows and Winakase"},
   "update.windows": {"icon":"","label":"Windows Update","action":"winakase-open ms-settings:windowsupdate"},
   "update.packages": {"icon":"","label":"Packages","action":"winakase-pkg upgrade","description":"winget, scoop and Chocolatey upgrades"},
   "update.store": {"icon":"","label":"Store Apps","action":"winakase-open ms-windows-store://downloadsandupdates"},

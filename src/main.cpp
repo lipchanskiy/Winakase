@@ -316,6 +316,7 @@ int main(int argc, char* argv[]) {
   // user's programs: those must not inherit the shell's sandbox HOME.
   qputenv("WINAKASE_USER_HOME", qgetenv("HOME"));
   qputenv("HOME", qs::posixPath(paths.home).toUtf8());
+  qputenv("WINAKASE_VERSION", winakase::paths().version.toUtf8());
   qputenv("WINAKASE_EXE", QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe")).toUtf8());
   qputenv("OMARCHY_PATH", qs::posixPath(paths.omarchy).toUtf8());
   qputenv("XDG_RUNTIME_DIR", qs::posixPath(paths.sandbox + QStringLiteral("/run")).toUtf8());

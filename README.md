@@ -76,6 +76,11 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - Screenshots of a part of the screen, a window or a monitor. Text from the screen through Windows' text
   recognition. A color picker.
 - Screen recording to MP4 in Videos, silent or with the desktop's and the microphone's sound.
+- Panels that run the real thing: what plays, sound, Wi-Fi, Bluetooth, the battery and Windows' power mode, the
+  screen's brightness and a night light. A remote session has no brightness to set. Scale and resolution still
+  open Windows Settings.
+- One update for winget and the Store, scoop, Chocolatey, mise, extra themes and Windows: `winakase update`, or
+  **Update › Everything**. `winakase update --check` only lists what there is; a new Winakase is only announced.
 - Clipboard history and emoji in Omarchy's panels. The history is a file in your profile; copies that
   password managers mark as secret stay out of it.
 - Reminders, screen zoom, and dictation through Windows' voice typing.

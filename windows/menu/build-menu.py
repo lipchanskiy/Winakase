@@ -221,6 +221,7 @@ for id in [i for i in omarchy if i.startswith("install.style.") and (i in ("inst
 for id in ("remove.theme", "update.themes"): items[id] = dict(omarchy[id])
 
 # ---------------------------------------------------------------- update
+row("update.everything", "Everything", G["package"], action="omarchy-launch-floating-terminal-with-presentation omarchy-update", description="Apps, the Store, themes, Windows and Winakase")
 settings("update.windows", "Windows Update", "ms-settings:windowsupdate", G["windows"])
 row("update.packages", "Packages", G["package"], action="winakase-pkg upgrade", description="winget, scoop and Chocolatey upgrades")
 settings("update.store", "Store Apps", "ms-windows-store://downloadsandupdates", G["store"])

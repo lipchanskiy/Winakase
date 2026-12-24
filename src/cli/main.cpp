@@ -291,6 +291,8 @@ int wmain(int argc, wchar_t** argv) {
   // Only the prepared folder: /usr/bin is Git's here, not Omarchy's packages.
   SetEnvironmentVariableW(L"OMARCHY_SYSTEM_BIN_DIR", L"/nonexistent");
   SetEnvironmentVariableW(L"WINAKASE_CLI", unixPath(dir + L"\\winakase.exe").c_str());
+  SetEnvironmentVariableW(L"WINAKASE_EXE", (dir + L"\\winakase.exe").c_str());
+  SetEnvironmentVariableW(L"WINAKASE_VERSION", TEXT(WINAKASE_VERSION));
   SetEnvironmentVariableW(L"WINAKASE_PWSH", unixPath(pwsh).c_str());
   SetEnvironmentVariableW(L"WINAKASE_SCRIPTS", unixPath(resources + L"\\windows\\bin").c_str());
   // Where the shell keeps what lasts a session, by a name bash knows it under.

@@ -68,6 +68,7 @@ private:
   bool mHoverPending = false;
   QHash<quint32, Binding> mBindings;
   QList<quint32> mOrder;
+  void superUsed();
   bool mSuperUsed = false; // a Super chord fired while Super was held
   bool mAltUsed = false;   // an Alt chord (Alt+Tab) fired while Alt was held
 };

@@ -173,6 +173,13 @@ quint8 Hotkeys::currentMods() const {
   return mods;
 }
 
+// Win released afterwards must not open Start. The tap at the release can come too late
+// (Super + I: Windows is busy with the new layout), so one goes out now, with Win held.
+void Hotkeys::superUsed() {
+  if (!mSuperUsed) tapMaskKey();
+  mSuperUsed = true;
+}
+
 bool Hotkeys::onKey(DWORD vk, bool down, bool injected) {
   Q_UNUSED(injected);
   if (vk == VK_LWIN || vk == VK_RWIN) {
@@ -193,7 +200,7 @@ bool Hotkeys::onKey(DWORD vk, bool down, bool injected) {
   const quint8 mods = currentMods();
   auto it = mBindings.constFind(key(mods, vk));
   if (it == mBindings.cend()) return false;
-  if (mods & Super) mSuperUsed = true;
+  if (mods & Super) superUsed();
   if (mods & Alt) mAltUsed = true;
   // Never run actions inside the hook: Windows drops hooks that take too long.
   auto action = it->action;
@@ -243,7 +250,7 @@ bool Hotkeys::onMouse(WPARAM message, const MSLLHOOKSTRUCT& info) {
     const short delta = short(HIWORD(info.mouseData));
     auto it = mBindings.constFind(key(mods, delta < 0 ? kWheelDown : kWheelUp));
     if (it == mBindings.cend()) return false;
-    mSuperUsed = true;
+    superUsed();
     auto action = it->action;
     QMetaObject::invokeMethod(this, [action] { action(); }, Qt::QueuedConnection);
     return true;
@@ -251,7 +258,7 @@ bool Hotkeys::onMouse(WPARAM message, const MSLLHOOKSTRUCT& info) {
   if ((message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN) && mods == Super && mDrag.begin) {
     const bool resize = message == WM_RBUTTONDOWN;
     if (!mDrag.begin(resize, info.pt)) return false;
-    mSuperUsed = true; // Win released afterwards must not open Start
+    superUsed();
     mDragButton = resize ? WM_RBUTTONUP : WM_LBUTTONUP;
     mDragPoint = info.pt;
     return true;

@@ -45,6 +45,12 @@ QList<LANGID> chosen() {
 QList<Layout> layouts() {
   HKL handles[64];
   const int count = GetKeyboardLayoutList(64, handles);
+  // Asked for on every change: worked out again only when the loaded ones differ.
+  static QList<HKL> known;
+  static QList<Layout> answer;
+  const QList<HKL> loaded(handles, handles + count);
+  if (!answer.isEmpty() && loaded == known) return answer;
+  known = loaded;
   QList<Layout> found;
   for (int i = 0; i < count; i++) {
     Layout l{handles[i], localeText(handles[i], LOCALE_SISO639LANGNAME), localeText(handles[i], LOCALE_SENGLISHDISPLAYNAME)};
@@ -56,11 +62,15 @@ QList<Layout> layouts() {
   QList<Layout> wanted;
   for (const auto& l : std::as_const(found))
     if (ids.contains(LOWORD(reinterpret_cast<quintptr>(l.handle)))) wanted << l;
-  return wanted.isEmpty() ? found : wanted;
+  answer = wanted.isEmpty() ? found : wanted;
+  return answer;
 }
 
 // The window being typed in: a click on the bar may have made the bar the foreground.
 HWND typedIn() {
+  // Tests: a window of theirs, so that nobody's focus has to be taken.
+  static const HWND test = reinterpret_cast<HWND>(quintptr(qEnvironmentVariable("WINAKASE_TYPED_IN").toULongLong()));
+  if (test && IsWindow(test)) return test;
   HWND window = GetForegroundWindow();
   DWORD pid = 0;
   GetWindowThreadProcessId(window, &pid);
@@ -122,6 +132,7 @@ QString changed() {
   lastCount = count;
   const auto all = layouts();
   const int at = current(all);
+  qInfo("keyboard: %s (0x%llx)", at < 0 ? "unknown layout" : qPrintable(all[at].name), static_cast<unsigned long long>(reinterpret_cast<quintptr>(now)));
   return at < 0 ? QString() : kName + QLatin1Char(',') + all[at].name;
 }
 

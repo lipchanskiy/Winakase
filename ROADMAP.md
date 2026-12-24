@@ -7,9 +7,9 @@ panels, themes and commands, most of the plugins, and the same feel.
 | --- | --- | --- |
 | 0.1 | The shell | Omarchy's desktop runs on Windows, with tiling and notifications. **Out now.** |
 | **0.2** | The command | `winakase` works as `omarchy` does. **In progress.** |
-| **0.3** | Themes | One theme for the shell, Windows and your apps |
+| **0.3** | Keys and menu | Every key and every menu row does its job |
 | **0.4** | The agent | A default agent, one key away in the Quake console |
-| **0.5** | Keys and menu | Every key and every menu row does its job |
+| **0.5** | Themes | One theme for the shell, Windows and your apps |
 | **0.6** | The system | Omarchy's panels run your hardware, and one Update covers everything |
 | **0.7** | Plugins | Omarchy's plugins, as they are or adapted by the agent |
 | **0.8** | Monitors and feel | Any set of monitors, and Omarchy's look in motion |
@@ -24,13 +24,13 @@ shell runs the same commands as the terminal. bash and the tools Omarchy's scrip
 
 **Ready when** a command gives the same result from a terminal, a key and the menu.
 
-## 0.3: Themes
+## 0.3: Keys and menu
 
-Pick Tokyo Night and everything follows, live: the shell, the wallpaper, Windows' accent and dark mode, Windows
-Terminal, VS Code, Chrome, Edge, and the other apps Omarchy themes. Themes, backgrounds and fonts install from the
-menu. Any app can be left out, and gets its old look back.
+All of Omarchy's keys work: popping windows out, minimizing to the dock, copy and paste with Super, screenshots,
+recording, the color picker, text from the screen, reminders, dictation, zoom. The keys can be changed. Every menu
+row works or is gone. Clipboard history and emoji open in Omarchy's own panels.
 
-**Ready when** changing the theme leaves no popular app in the old colours.
+**Ready when** no key and no menu row does nothing.
 
 ## 0.4: The agent
 
@@ -40,13 +40,13 @@ Omarchy.
 
 **Ready when** Super + ` on a fresh install leads to a working agent.
 
-## 0.5: Keys and menu
+## 0.5: Themes
 
-All of Omarchy's keys work: popping windows out, minimizing to the dock, copy and paste with Super, screenshots,
-recording, the color picker, text from the screen, reminders, dictation, zoom. The keys can be changed. Every menu
-row works or is gone. Clipboard history and emoji open in Omarchy's own panels.
+Pick Tokyo Night and everything follows, live: the shell, the wallpaper, Windows' accent and dark mode, Windows
+Terminal, VS Code, Chrome, Edge, and the other apps Omarchy themes. Themes, backgrounds and fonts install from the
+menu. Any app can be left out, and gets its old look back.
 
-**Ready when** no key and no menu row does nothing.
+**Ready when** changing the theme leaves no popular app in the old colours.
 
 ## 0.6: The system
 

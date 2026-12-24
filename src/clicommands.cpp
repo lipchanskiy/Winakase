@@ -70,7 +70,7 @@ QByteArray quoted(const QString& text) {
 
 QByteArray stampOf(const QStringList& sources) {
   QCryptographicHash hash(QCryptographicHash::Sha1);
-  hash.addData(QByteArray("3 ") + paths().version.toUtf8()); // the format of what is written below
+  hash.addData(QByteArray("5 ") + paths().version.toUtf8()); // the format of what is written below
   for (const QString& source : sources) {
     const QFileInfo info(source);
     const QFileInfoList files = info.isDir() ? QDir(source).entryInfoList(QDir::Files, QDir::Name) : QFileInfoList{info};
@@ -106,6 +106,10 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
   QStringList names = QDir(bin).entryList({QStringLiteral("omarchy-*")}, QDir::Files);
   names << QStringLiteral("hyprctl");
   QHash<QString, int> counts;
+  // jq ends its lines with CR LF on Windows unless asked not to, and the CR ends up in the
+  // scripts' variables.
+  if (!writeText(target + QStringLiteral("/jq"), "#!/bin/bash\nexec \"$WINAKASE_TOOLS/jq.exe\" --binary \"$@\"\n")) return false;
+  QByteArray runs;         // the scripts of Omarchy's the shell may run
   QSet<QByteArray> groups; // with something to show in the help
   for (const QString& name : names) {
     const QByteArray original = readText(bin + QLatin1Char('/') + name);
@@ -123,8 +127,10 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
     counts[status]++;
 
     QByteArray text = "#!/bin/bash\n";
-    if (status == QLatin1String("as-is")) text = original;
-    else if (status == QLatin1String("windows")) {
+    if (status == QLatin1String("as-is")) {
+      text = original;
+      runs += name.toUtf8() + '\n';
+    } else if (status == QLatin1String("windows")) {
       const QByteArray own = header(readText(script), false);
       text += (own.isEmpty() ? header(original, false) : own) +
               "exec \"$WINAKASE_PWSH\" -NoLogo -NoProfile -ExecutionPolicy Bypass -File \"$WINAKASE_SCRIPTS/" + name.toUtf8() + ".ps1\" \"$@\"\n";
@@ -151,6 +157,7 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
   }
   shown.chop(1);
   if (!writeText(target + QStringLiteral("/omarchy"), shown)) return false;
+  if (!writeText(target + QStringLiteral("/.runs"), runs)) return false;
   qInfo("commands: %d as they are, %d in Windows scripts, %d in the shell, %d always no, %d planned, %d Linux only", counts.value(QStringLiteral("as-is")),
         counts.value(QStringLiteral("windows")), counts.value(QStringLiteral("shell")), counts.value(QStringLiteral("no")), counts.value(QStringLiteral("planned")),
         counts.value(QStringLiteral("linux")));

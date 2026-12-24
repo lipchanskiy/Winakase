@@ -7,6 +7,7 @@
 #include "bindings.h"
 #include "bridge.h"
 #include "clicommands.h"
+#include "gitoffer.h"
 #include "log.h"
 #include "qs/appbar.h"
 #include "qs/commands.h"
@@ -323,7 +324,7 @@ int main(int argc, char* argv[]) {
   QDir().mkpath(paths.sandbox + QStringLiteral("/run"));
 
   qs::setSandbox(paths.omarchy, paths.home);
-  qs::setCommandRoot(winakase::paths().resources + QStringLiteral("/windows/bin"));
+  qs::setCommandRoot(winakase::paths().resources + QStringLiteral("/windows/bin"), paths.sandbox + QStringLiteral("/stage/bin"));
   qs::registerModules(winakase::paths().resources + QStringLiteral("/stubs"), qs::posixPath(paths.shell), qs::posixPath(paths.home));
 
   wm::WindowManager windowManager(gJournal);
@@ -333,6 +334,7 @@ int main(int argc, char* argv[]) {
   qs::Hyprland hyprland(&windowManager);
   qs::registerHyprland(&hyprland);
   startBridge();
+  offerGit();
   // The notification area: with the taskbar gone the bar's tray shows it.
   qs::Pipewire audio;
   qs::registerAudio(&audio);

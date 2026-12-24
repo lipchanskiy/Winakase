@@ -206,6 +206,7 @@ void Process::start() {
   recordCommand(QStringLiteral("run"), mCommand);
   // Output may carry native paths; deliver it whole, mapped back to POSIX shape.
   mMapOutputPaths = true;
+  mBashPaths = program.endsWith(QLatin1String("/winakase.exe"));
   mStdoutBuffer.clear();
   mProcess = new QProcess(this);
   mProcess->setProgram(program);
@@ -232,7 +233,17 @@ void Process::start() {
   connect(mProcess, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
     mStdoutBuffer += mProcess->readAllStandardOutput();
     static const QRegularExpression drivePath(QStringLiteral("(^|[\\s:=\"'])([A-Za-z]:/)"), QRegularExpression::MultilineOption);
-    const QString out = QString::fromUtf8(mStdoutBuffer).replace(drivePath, QStringLiteral("\\1/\\2"));
+    QString out = QString::fromUtf8(mStdoutBuffer).replace(drivePath, QStringLiteral("\\1/\\2"));
+    if (mBashPaths) {
+      // Git's bash says /c/Users where the shell says /C:/Users.
+      static const QRegularExpression bashPath(QStringLiteral("(^|[\\s:=\"'])/([a-z])/"), QRegularExpression::MultilineOption);
+      for (qsizetype at = 0;;) {
+        const auto m = bashPath.match(out, at);
+        if (!m.hasMatch()) break;
+        out.replace(m.capturedStart(2), 1, m.captured(2).toUpper() + QLatin1Char(':'));
+        at = m.capturedEnd(2) + 1;
+      }
+    }
     mStdoutBuffer.clear();
     if (qEnvironmentVariableIsSet("WINAKASE_DEBUG_PROCESS"))
       qInfo("debug process: %s exit %d, %d bytes out", qPrintable(mCommand.value(0)), code, int(out.size()));

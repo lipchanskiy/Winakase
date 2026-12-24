@@ -16,7 +16,19 @@ omarchy-theme-current                  as-is
 omarchy-theme-dir                      as-is
 omarchy-theme-color                    as-is
 omarchy-theme-bg-current               as-is
+omarchy-theme-extras                   as-is
 omarchy-toggle-enabled                 as-is
+omarchy-toggle                         as-is
+omarchy-toggle-bar                     as-is
+omarchy-state                          as-is
+omarchy-done                           as-is
+omarchy-i18n                           as-is
+omarchy-plugin-list                    as-is
+omarchy-plugin-catalog                 as-is
+omarchy-weather-location               as-is
+omarchy-weather-status                 as-is
+omarchy-weather-icon                   as-is
+omarchy-ascii                          as-is
 omarchy-cmd-present                    as-is
 omarchy-cmd-missing                    as-is
 

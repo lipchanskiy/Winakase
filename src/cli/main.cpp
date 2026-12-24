@@ -4,11 +4,13 @@
 //                              command folder the shell prepares (src/clicommands.cpp)
 //   winakase start             start the desktop
 //   winakase --quit, --restore, ...   winakase-shell's own switches
+//   winakase --run <command...>       one command by its file name, for the shell itself
 //   winakase --in-shell <command...>  ask the running shell (hyprctl, omarchy-shell)
 //
 // Plain Win32: it starts for every command, so it loads nothing it can do without.
 
 #include "../bridge_protocol.h"
+#include "../git_bash.h"
 
 #include <windows.h>
 
@@ -81,21 +83,6 @@ int run(const Strings& command, bool wait = true) {
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
   return int(code);
-}
-
-// Git's bash. Never the bash.exe in System32: that one is WSL.
-std::wstring findBash() {
-  Strings candidates{env(L"WINAKASE_BASH"), exeDir() + L"\\git\\bin\\bash.exe"};
-  for (HKEY root : {HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}) {
-    wchar_t path[MAX_PATH] = {};
-    DWORD size = sizeof(path);
-    if (RegGetValueW(root, L"SOFTWARE\\GitForWindows", L"InstallPath", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, nullptr, path, &size) == ERROR_SUCCESS)
-      candidates.push_back(std::wstring(path) + L"\\bin\\bash.exe");
-  }
-  candidates.push_back(env(L"ProgramFiles") + L"\\Git\\bin\\bash.exe");
-  candidates.push_back(env(L"LOCALAPPDATA") + L"\\Programs\\Git\\bin\\bash.exe");
-  for (const auto& path : candidates) if (!path.empty() && exists(path)) return path;
-  return {};
 }
 
 std::string utf8(const std::wstring& text) {
@@ -180,25 +167,58 @@ int wmain(int argc, wchar_t** argv) {
       return code ? code : 1;
     }
   }
-  const std::wstring bash = findBash();
+  std::wstring bash = winakase::git::findBash();
   if (bash.empty()) {
-    std::fputs("winakase needs Git for Windows, whose bash runs Omarchy's commands: winget install Git.Git\n", stderr);
-    return 127;
+    std::fputs("winakase runs Omarchy's commands in the bash of Git for Windows, which isn't installed.\n", stderr);
+    DWORD mode = 0;
+    // Asks in a terminal only: a script can't answer.
+    if (first != L"--run" && GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode) && GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &mode)) {
+      std::fputs("Install it now, for you only? [y/N] ", stderr);
+      const wint_t answer = std::getwchar();
+      if ((answer == L'y' || answer == L'Y') && winakase::git::install(false)) bash = winakase::git::findBash();
+    }
+    if (bash.empty()) {
+      std::fputs("To install it: winget install --id Git.Git\n", stderr);
+      return 127;
+    }
   }
   wchar_t pwsh[MAX_PATH] = {};
   if (!SearchPathW(nullptr, L"pwsh.exe", nullptr, MAX_PATH, pwsh, nullptr)) SearchPathW(nullptr, L"powershell.exe", nullptr, MAX_PATH, pwsh, nullptr);
 
-  SetEnvironmentVariableW(L"WINAKASE_USER_HOME", env(L"HOME").empty() ? nullptr : env(L"HOME").c_str());
+  // From the shell it is set already, and HOME is the shell's.
+  if (first != L"--run") SetEnvironmentVariableW(L"WINAKASE_USER_HOME", env(L"HOME").empty() ? nullptr : env(L"HOME").c_str());
   SetEnvironmentVariableW(L"HOME", unixPath(home).c_str());
-  SetEnvironmentVariableW(L"OMARCHY_PATH", unixPath(data + L"\\stage\\omarchy").c_str());
+  // The shell's copy, with Winakase's menu and branding; the original before its first start.
+  std::wstring omarchy = data + L"\\stage\\omarchy";
+  if (!exists(omarchy + L"\\themes")) omarchy = installed ? resources + L"\\omarchy" : resources + L"\\vendor\\omarchy";
+  SetEnvironmentVariableW(L"OMARCHY_PATH", unixPath(omarchy).c_str());
   // Only the prepared folder: /usr/bin is Git's here, not Omarchy's packages.
   SetEnvironmentVariableW(L"OMARCHY_SYSTEM_BIN_DIR", L"/nonexistent");
   SetEnvironmentVariableW(L"WINAKASE_CLI", unixPath(dir + L"\\winakase.exe").c_str());
   SetEnvironmentVariableW(L"WINAKASE_PWSH", unixPath(pwsh).c_str());
   SetEnvironmentVariableW(L"WINAKASE_SCRIPTS", unixPath(resources + L"\\windows\\bin").c_str());
-  SetEnvironmentVariableW(L"PATH", (commands + L";" + env(L"PATH")).c_str());
+  // jq and gum, which Windows lacks (tools/fetch-tools.ps1).
+#if defined(_M_ARM64)
+  const std::wstring tools = installed ? dir + L"\\tools" : resources + L"\\build-tools\\arm64";
+#else
+  const std::wstring tools = installed ? dir + L"\\tools" : resources + L"\\build-tools\\x64";
+#endif
+  SetEnvironmentVariableW(L"WINAKASE_TOOLS", unixPath(tools).c_str());
+  SetEnvironmentVariableW(L"PATH", (commands + L";" + tools + L";" + env(L"PATH")).c_str());
 
-  Strings command{bash, L"--noprofile", L"--norc", unixPath(commands + L"\\omarchy")};
-  command.insert(command.end(), args.begin(), args.end());
+  Strings command{bash, L"--noprofile", L"--norc"};
+  if (first == L"--run") {
+    if (args.size() < 2 || args[1].find_first_of(L"\\/:") != std::wstring::npos) return 2;
+    command.push_back(unixPath(commands + L"\\" + args[1]));
+    // The shell's own names for files, /C:/Users/me.
+    for (size_t i = 2; i < args.size(); i++) {
+      const std::wstring& a = args[i];
+      const bool file = a.size() > 3 && a[0] == L'/' && iswalpha(a[1]) && a[2] == L':' && a[3] == L'/';
+      command.push_back(file ? unixPath(a.substr(1)) : a);
+    }
+  } else {
+    command.push_back(unixPath(commands + L"\\omarchy"));
+    command.insert(command.end(), args.begin(), args.end());
+  }
   return run(command);
 }

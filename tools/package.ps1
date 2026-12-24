@@ -30,6 +30,12 @@ if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 New-Item -ItemType Directory -Force $app | Out-Null
 Copy-Item $exe, (Join-Path $BuildDir "winakase.exe") $app
 
+# jq and gum, which Omarchy's scripts expect, with their licences.
+& (Join-Path $PSScriptRoot "fetch-tools.ps1") -Arch $arch
+$tools = Join-Path $app "tools"
+New-Item -ItemType Directory -Force $tools | Out-Null
+Copy-Item "build-tools\$arch\jq.exe", "build-tools\$arch\gum.exe", "build-tools\$arch\gum-LICENSE.txt", packaging\licenses\jq-COPYING.txt $tools
+
 # Qt: the libraries, plugins and QML modules that Omarchy's shell and our stubs import.
 & (Join-Path $QtDir "bin\windeployqt.exe") --qmldir stubs --qmldir vendor\omarchy\shell `
   --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime `

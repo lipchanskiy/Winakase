@@ -20,7 +20,16 @@ expect 127 "Linux only. On Windows:" boot sync
 expect 127 "doesn't work on Windows yet" update time
 expect 127 "Unknown" no-such-command
 expect 0 "" cmd present ls
+expect 0 "Weather unavailable" --run omarchy-i18n weather.unavailable
+expect 0 "" --run omarchy-toggle winakase-cli-test on
+expect 0 "" --run omarchy-toggle-enabled winakase-cli-test
+expect 0 "" --run omarchy-toggle winakase-cli-test off
+expect 1 "" --run omarchy-toggle-enabled winakase-cli-test
+expect 0 "/c/" --run omarchy-theme-dir nord
+expect 2 "" --run ../omarchy
 expect 1 "" cmd present no-such-program
 expect 2 "" --in-shell
 out=$("$cli" theme list 2>&1 >/dev/null); [[ -z $out ]] && echo "ok    theme list has no errors" || { echo "FAIL  theme list: $out"; failed=1; }
+out=$(WINAKASE_BASH='C:\\none\\bash.exe' "$cli" theme list </dev/null 2>&1); [[ $? == 127 && $out == *"Git.Git"* ]] && echo "ok    says what to install without Git" || { echo "FAIL  without Git: $out"; failed=1; }
+out=$("$cli" --run omarchy-plugin-catalog 2>&1); [[ $out == *'"omarchy.'* && $out != *$'\r'* ]] && echo "ok    jq writes no CR" || { echo "FAIL  jq: ${out:0:200}"; failed=1; }
 exit $failed

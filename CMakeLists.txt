@@ -18,6 +18,7 @@ add_executable(winakase-shell
   src/bindings.cpp src/bindings.h
   src/bridge.cpp src/bridge.h src/bridge_protocol.h
   src/clicommands.cpp src/clicommands.h
+  src/gitoffer.cpp src/gitoffer.h src/git_bash.h
   src/selftest.cpp src/selftest.h
   src/stage.cpp src/stage.h
   src/log.cpp src/log.h
@@ -56,7 +57,7 @@ endif()
 
 # The command line, `winakase`: a console program beside the shell, without Qt and with
 # the runtime in it, as it starts for every command.
-add_executable(winakase src/cli/main.cpp src/bridge_protocol.h)
+add_executable(winakase src/cli/main.cpp src/bridge_protocol.h src/git_bash.h)
 target_compile_definitions(winakase PRIVATE WINAKASE_SOURCE_DIR="${CMAKE_SOURCE_DIR}" NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 set_target_properties(winakase PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 target_link_libraries(winakase PRIVATE advapi32)

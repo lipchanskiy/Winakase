@@ -104,8 +104,9 @@ winakase theme list
 winakase start            start the desktop; `winakase quit` ends it
 ```
 
-It needs [Git for Windows](https://git-scm.com/download/win), whose bash runs Omarchy's scripts. Most commands
-aren't ready yet, and say so. `windows/commands.txt` lists what each one is on Windows.
+Omarchy's scripts run in the bash of [Git for Windows](https://git-scm.com/download/win). If Git isn't installed,
+Winakase asks once whether to install it with winget. jq and gum come with Winakase. Most commands aren't ready
+yet, and say so. `windows/commands.txt` lists what each one is on Windows.
 
 ## How it works
 

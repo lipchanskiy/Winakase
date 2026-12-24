@@ -133,6 +133,7 @@ private:
   QPointer<DataStreamParser> mStderr;
   QProcess* mProcess = nullptr;
   bool mMapOutputPaths = false;
+  bool mBashPaths = false; // the command ran in Git's bash
   QByteArray mStdoutBuffer;
 };
 

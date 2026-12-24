@@ -18,6 +18,7 @@
 #include <QTimeZone>
 #include <QDateTime>
 #include <QRegularExpression>
+#include <QSet>
 
 #include <functional>
 
@@ -30,6 +31,7 @@ namespace winakase::qs {
 namespace {
 
 QString gBinDir;
+QSet<QString> gRuns; // Omarchy's scripts that run as they are
 IpcCall gIpcCall;
 
 bool omarchyShell(QStringList args, BuiltinResult& result) {
@@ -472,7 +474,14 @@ QStringList unwrapCommand(const QStringList& command) {
   }
 }
 
-void setCommandRoot(const QString& windowsBinDir) { gBinDir = windowsBinDir; }
+void setCommandRoot(const QString& windowsBinDir, const QString& commandDir) {
+  gBinDir = windowsBinDir;
+  gRuns.clear();
+  if (QFile f(commandDir + QStringLiteral("/.runs")); f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    const QStringList names = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    gRuns = QSet<QString>(names.begin(), names.end());
+  }
+}
 void setIpcCall(IpcCall call) { gIpcCall = std::move(call); }
 
 // readlink -f: the path with links followed; empty when it does not exist.
@@ -641,7 +650,12 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
   const QString name = programName(command);
   if (name.isEmpty() || gBinDir.isEmpty()) return false;
   const QString script = gBinDir + QLatin1Char('/') + name + QStringLiteral(".ps1");
-  if (!QFileInfo::exists(script)) return false;
+  if (!QFileInfo::exists(script)) {
+    if (!gRuns.contains(name)) return false;
+    program = QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe");
+    args = QStringList{QStringLiteral("--run"), name} + command.mid(1);
+    return true;
+  }
   static const QString shell = [] {
     const QString pwsh = QStandardPaths::findExecutable(QStringLiteral("pwsh"));
     return pwsh.isEmpty() ? QStringLiteral("powershell.exe") : pwsh;

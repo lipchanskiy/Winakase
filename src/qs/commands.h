@@ -5,7 +5,9 @@
 //  1. Builtins answered in-process (hyprctl, against winakase-wm).
 //  2. Windows implementations in <project>/windows/bin/<name>.ps1, with the same
 //     arguments and output contract as Omarchy's bin/<name>.
-//  3. Anything else is recorded and fails like a missing command (exit 127).
+//  3. Omarchy's own script, where windows/commands.txt says it runs as it is, through
+//     winakase.exe: the same as from a terminal.
+//  4. Anything else is recorded and fails like a missing command (exit 127).
 
 #include <QByteArray>
 #include <QString>
@@ -21,7 +23,7 @@ struct BuiltinResult {
   QByteArray err;
 };
 
-void setCommandRoot(const QString& windowsBinDir);
+void setCommandRoot(const QString& windowsBinDir, const QString& commandDir);
 
 // Strips the wrappers Omarchy puts around commands for Linux children
 // (`env -u ... cmd`, `bash -lc 'exec "$@"' bash cmd`) down to the command itself.

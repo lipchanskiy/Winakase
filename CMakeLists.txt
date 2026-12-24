@@ -24,7 +24,7 @@ add_executable(winakase-shell
   src/log.cpp src/log.h
   src/qs/register.cpp src/qs/register.h
   src/qs/core.cpp src/qs/core.h
-  src/qs/windows.cpp src/qs/windows.h
+  src/qs/windows.cpp src/qs/windows.h src/qs/keyboard.cpp src/qs/keyboard.h
   src/qs/appbar.cpp src/qs/appbar.h
   src/qs/io.cpp src/qs/io.h
   src/qs/scriptmodel.cpp src/qs/variants.cpp src/qs/scriptmodel.h

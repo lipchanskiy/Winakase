@@ -95,6 +95,7 @@ omarchy-launch-browser                 shell
 omarchy-launch-webapp                  shell
 omarchy-audio-output-volume            shell
 omarchy-menu-keybindings               shell
+omarchy-input-method                   shell
 omarchy-hyprland-workspace-layout-current shell
 omarchy-hyprland-workspace-layout-toggle  shell
 

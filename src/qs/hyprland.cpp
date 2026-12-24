@@ -1,5 +1,6 @@
 #include "hyprland.h"
 #include "apps.h"
+#include "keyboard.h"
 
 #include "wm/wm.h"
 
@@ -87,6 +88,14 @@ Hyprland::Hyprland(wm::WindowManager* wm, QObject* parent)
   connect(wm, &wm::WindowManager::rawEvent, this, [this](const QString& name, const QString& data) {
     emit rawEvent(QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("data"), data}});
   });
+  // Windows tells only the window typed in that its layout changed, so this one looks.
+  auto* layout = new QTimer(this);
+  layout->setInterval(300);
+  connect(layout, &QTimer::timeout, this, [this] {
+    if (const QString now = keyboard::changed(); !now.isEmpty())
+      emit rawEvent(QVariantMap{{QStringLiteral("name"), QStringLiteral("activelayout")}, {QStringLiteral("data"), now}});
+  });
+  layout->start();
   sync();
 }
 
@@ -455,7 +464,7 @@ QByteArray Hyprland::json(const QString& what) const {
   } else if (what == QLatin1String("activewindow")) {
     return QJsonDocument(toJson(mActiveToplevel ? mActiveToplevel->lastIpcObject() : QVariantMap{})).toJson(QJsonDocument::Compact);
   } else if (what == QLatin1String("devices")) {
-    return QByteArrayLiteral(R"({"mice":[],"keyboards":[],"tablets":[],"touch":[],"switches":[]})");
+    return R"({"mice":[],"keyboards":)" + keyboard::devicesJson() + R"(,"tablets":[],"touch":[],"switches":[]})";
   } else {
     return {};
   }

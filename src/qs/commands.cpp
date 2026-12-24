@@ -1,6 +1,7 @@
 #include "commands.h"
 #include "notifications.h"
 #include "audio.h"
+#include "keyboard.h"
 #include <QDateTime>
 #include <QImageReader>
 
@@ -174,6 +175,14 @@ bool hyprctl(QStringList args, BuiltinResult& result) {
   if (verb == QLatin1String("dispatch")) {
     const bool ok = hypr->dispatch(rest.join(QLatin1Char(' ')));
     result.out = ok ? "ok\n" : "";
+    result.exitCode = ok ? 0 : 1;
+    return true;
+  }
+  if (verb == QLatin1String("switchxkblayout")) { // [--] <keyboard> <next|prev|index>
+    rest.removeAll(QStringLiteral("--"));
+    const bool ok = rest.size() == 2 && keyboard::switchTo(rest[1]);
+    result.out = ok ? "ok\n" : "";
+    if (!ok) result.err = "layout idx out of range or no window to type in\n";
     result.exitCode = ok ? 0 : 1;
     return true;
   }
@@ -652,6 +661,15 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     QTimer::singleShot(200, QCoreApplication::instance(), [] { QCoreApplication::quit(); });
     return true;
   }
+  if (name == QLatin1String("xkbcli") && command.value(1) == QLatin1String("list")) {
+    result.out = keyboard::xkbList();
+    return true;
+  }
+  // Super + I: Windows' input languages are its layouts.
+  if (name == QLatin1String("omarchy-input-method") && command.value(1) == QLatin1String("cycle")) {
+    result.exitCode = keyboard::switchTo(command.value(2) == QLatin1String("back") ? QStringLiteral("prev") : QStringLiteral("next")) ? 0 : 1;
+    return true;
+  }
   if (name == QLatin1String("omarchy-shell")) return omarchyShell(command.mid(1), result);
   if (name == QLatin1String("omarchy-launch-browser")) return launchBrowser(command.mid(1), result);
   // A web app: a window of a Chromium browser without its bars. Every Windows has Edge.
@@ -818,7 +836,7 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
 
 bool canRun(const QStringList& command) {
   static const QSet<QString> inProcess{QStringLiteral("hyprctl"), QStringLiteral("omarchy-shell"), QStringLiteral("omarchy-launch-browser"),
-                                       QStringLiteral("omarchy-launch-webapp"), QStringLiteral("omarchy-audio-output-volume"),
+                                       QStringLiteral("omarchy-launch-webapp"), QStringLiteral("omarchy-audio-output-volume"), QStringLiteral("omarchy-input-method"),
                                        QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle")};
   QString program;
   QStringList args;

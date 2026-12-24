@@ -241,7 +241,9 @@ QString DesktopEntries::parsingNameOf(const QString& id) const {
 bool DesktopEntries::launch(const QString& id) const {
   QString key = id;
   if (key.endsWith(QLatin1String(".desktop"))) key.chop(8);
-  const QString parsing = parsingNameOf(key);
+  QString parsing = parsingNameOf(key);
+  if (parsing.isEmpty())
+    if (auto* entry = qobject_cast<DesktopEntry*>(heuristicLookup(key))) parsing = entry->parsingName;
   if (parsing.isEmpty()) {
     qWarning("apps: no app %s", qPrintable(key));
     return false;

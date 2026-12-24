@@ -3,6 +3,7 @@
 
 #include "wm/wm.h"
 
+#include <QDeadlineTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -51,9 +52,23 @@ void HyprWorkspace::activate() {
 QVariantMap HyprToplevel::lastIpcObject() const {
   DWORD pid = 0;
   GetWindowThreadProcessId(hwnd, &pid);
-  return {{QStringLiteral("address"), address()}, {QStringLiteral("class"), processName},
+  return {{QStringLiteral("address"), address()}, {QStringLiteral("class"), appId.isEmpty() ? processName : appId},
           {QStringLiteral("initialClass"), className}, {QStringLiteral("title"), title}, {QStringLiteral("pid"), int(pid)},
           {QStringLiteral("workspace"), QVariantMap{{QStringLiteral("id"), mWorkspace ? mWorkspace->id : 0}}}};
+}
+
+namespace {
+struct Terminal {
+  QString appId, title;
+  QSet<HWND> before; // the windows there were
+  QDeadlineTimer until;
+};
+QList<Terminal> gTerminals;
+} // namespace
+
+void Hyprland::expectTerminal(const QString& appId, const QString& title) {
+  const auto known = mToplevels.keys();
+  gTerminals << Terminal{appId, title, QSet<HWND>(known.begin(), known.end()), QDeadlineTimer(15000)};
 }
 
 Hyprland::Hyprland(wm::WindowManager* wm, QObject* parent)
@@ -146,6 +161,15 @@ void Hyprland::sync() {
     liveWindows.insert(w.hwnd);
     t->hwnd = w.hwnd;
     t->title = w.title;
+    // The new window of a script's terminal: known by its title, for a short while.
+    if (t->appId.isEmpty()) {
+      gTerminals.removeIf([](const Terminal& p) { return p.until.hasExpired(); });
+      for (qsizetype i = 0; i < gTerminals.size(); i++) {
+        if (gTerminals[i].before.contains(w.hwnd) || gTerminals[i].title != w.title) continue;
+        t->appId = gTerminals.takeAt(i).appId;
+        break;
+      }
+    }
     t->className = w.className;
     t->processName = w.processName;
     t->activated = w.hwnd == mWm->activeWindow();

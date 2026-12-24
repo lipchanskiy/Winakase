@@ -7,7 +7,8 @@
 #   planned  to be written; says so when it is run
 #   linux    has no meaning on Windows; the note says what does the job here
 #
-# A script in windows/bin with the command's name wins over anything here.
+# A script with the command's name in windows/tools-bin (bash) or windows/bin (PowerShell)
+# wins over anything here, in that order.
 
 # Checked on Windows
 omarchy-theme-list                     as-is
@@ -78,12 +79,21 @@ omarchy-agent-prompt                   as-is
 omarchy-launch-nautilus                as-is
 omarchy-launch-nautilus-cwd            as-is
 omarchy-notification-send              as-is
+omarchy-launch-tui                     as-is
+omarchy-launch-floating-terminal-with-presentation as-is
+omarchy-launch-or-focus                as-is
+omarchy-launch-or-focus-tui            as-is
+omarchy-launch-or-focus-webapp         as-is
+omarchy-bar                            as-is
+omarchy-restart-hyprctl                as-is
+omarchy-audio-input-mute               as-is
 
 # The running shell
 hyprctl                                shell
 omarchy-shell                          shell
-omarchy-launch-app                     shell
 omarchy-launch-browser                 shell
+omarchy-launch-webapp                  shell
+omarchy-audio-output-volume            shell
 omarchy-menu-keybindings               shell
 omarchy-hyprland-workspace-layout-current shell
 omarchy-hyprland-workspace-layout-toggle  shell

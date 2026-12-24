@@ -70,7 +70,7 @@ QByteArray quoted(const QString& text) {
 
 QByteArray stampOf(const QStringList& sources) {
   QCryptographicHash hash(QCryptographicHash::Sha1);
-  hash.addData(QByteArray("6 ") + paths().version.toUtf8()); // the format of what is written below
+  hash.addData(QByteArray("7 ") + paths().version.toUtf8()); // the format of what is written below
   for (const QString& source : sources) {
     const QFileInfo info(source);
     const QFileInfoList files = info.isDir() ? QDir(source).entryInfoList(QDir::Files, QDir::Name) : QFileInfoList{info};
@@ -120,7 +120,8 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
     const QByteArray original = readText(bin + QLatin1Char('/') + name);
     const QString script = scripts + QLatin1Char('/') + name + QStringLiteral(".ps1");
     QString status = QStringLiteral("planned"), note;
-    if (QFileInfo::exists(script)) status = QStringLiteral("windows");
+    const QString ownBash = tools + QLatin1Char('/') + name;
+    if (QFileInfo::exists(ownBash) || QFileInfo::exists(script)) status = QStringLiteral("windows");
     else {
       for (const Rule& rule : rules) {
         if (!rule.pattern.match(name).hasMatch()) continue;
@@ -134,6 +135,9 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
     QByteArray text = "#!/bin/bash\n";
     if (status == QLatin1String("as-is")) {
       text = original;
+      runs += name.toUtf8() + '\n';
+    } else if (QFileInfo::exists(ownBash)) {
+      text += header(original, false) + readText(ownBash);
       runs += name.toUtf8() + '\n';
     } else if (status == QLatin1String("windows")) {
       const QByteArray own = header(readText(script), false);

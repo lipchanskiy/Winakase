@@ -128,6 +128,7 @@ public:
   WaylandToplevel* mWayland = nullptr;
   HWND hwnd = nullptr;
   QString title, className, processName;
+  QString appId; // a terminal's, as the script that opened it named it
   bool activated = false;
   QPointer<HyprWorkspace> mWorkspace;
 signals:
@@ -148,6 +149,8 @@ class Hyprland : public QObject {
 public:
   explicit Hyprland(wm::WindowManager* wm, QObject* parent = nullptr);
   static Hyprland* instance();
+  // A script opens a terminal with this title: its window goes by the app id.
+  void expectTerminal(const QString& appId, const QString& title);
 
   ObjectList* workspaces() const { return mWorkspaceList; }
   ObjectList* monitors() const { return mMonitorList; }

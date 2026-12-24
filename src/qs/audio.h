@@ -87,6 +87,7 @@ class Pipewire : public QObject {
   Q_PROPERTY(QObject* preferredDefaultAudioSource READ defaultSource WRITE setDefaultSource NOTIFY defaultAudioSourceChanged)
 public:
   explicit Pipewire(QObject* parent = nullptr);
+  static Pipewire* instance(); // null before the shell's QML asks for sound
   ~Pipewire() override;
   void start();
   bool ready() const { return mReady; }

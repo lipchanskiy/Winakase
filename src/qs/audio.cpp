@@ -240,6 +240,8 @@ Pipewire::~Pipewire() {
   gPipewire = nullptr;
 }
 
+Pipewire* Pipewire::instance() { return gPipewire; }
+
 void Pipewire::start() {
   IMMDeviceEnumerator* enumerator = nullptr;
   if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator)))) {

@@ -1,0 +1,25 @@
+#!/bin/bash
+# xdg-terminal-exec for Windows: a new Windows Terminal window (a console window without it)
+# with a command in Omarchy's bash, or with the user's own shell.
+#   xdg-terminal-exec [--app-id=<id>] [--title=<title>] [--dir=<folder>] [[-e|--] <command> [arguments...]]
+# hyprctl names the window's class by the app id, as on Linux, so it can be found again.
+app= title= dir=
+while (($#)); do
+  case $1 in
+  --app-id=*) app=${1#*=} ;;
+  --title=*) title=${1#*=} ;;
+  --dir=*) dir=${1#*=} ;;
+  -e | --) shift; break ;;
+  -*) echo "xdg-terminal-exec: $1 is not supported on Windows" >&2; exit 2 ;;
+  *) break ;;
+  esac
+  shift
+done
+[[ -d $dir ]] || dir=$HOME
+[[ -n $title ]] || title=${app##*.}
+[[ -n $title || $# = 0 ]] || title=${1##*/}
+[[ $title == Omarchy ]] && title=Winakase
+if [[ -n $app ]]; then "$WINAKASE_CLI" --in-shell winakase-app-id "$app" "$title" 2>/dev/null; fi
+dir=$(cygpath -w -- "$dir")
+# The words as they are: Windows Terminal and Git's runtime would both read more into them.
+MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' exec "$WINAKASE_CLI" --open-terminal "$dir" "$title" "$@"

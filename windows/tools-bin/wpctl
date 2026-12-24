@@ -1,0 +1,9 @@
+#!/bin/bash
+# wpctl for Windows: the volume and mute of the default output and microphone, which the
+# running shell knows.
+#   wpctl get-volume <@DEFAULT_AUDIO_SINK@|@DEFAULT_AUDIO_SOURCE@>
+#   wpctl set-mute <the same> <1|0|toggle>
+case ${1-} in
+get-volume | set-mute) exec "$WINAKASE_CLI" --in-shell winakase-audio "$@" ;;
+*) echo "wpctl: only get-volume and set-mute work on Windows" >&2; exit 1 ;;
+esac

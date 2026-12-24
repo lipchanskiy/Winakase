@@ -1,0 +1,28 @@
+#!/bin/bash
+# Without systemd: the program on its own, in the user's own environment. A name that is no
+# program here is looked up in the Start menu.
+while (($#)); do
+  case $1 in
+  -p) shift ;;
+  --) shift; break ;;
+  -*) echo "Usage: omarchy-launch-app [-p PROPERTY=VALUE]... [--] <command> [args...]" >&2; exit 2 ;;
+  *) break ;;
+  esac
+  shift
+done
+[[ -n ${1-} ]] || { echo "omarchy-launch-app: missing command" >&2; exit 2; }
+[[ $1 == gtk-launch ]] && exec "$WINAKASE_CLI" --in-shell omarchy-launch-app -- "$@"
+
+commands=$(dirname -- "$(type -P omarchy-launch-app)")
+program=$(type -P -- "$1")
+if [[ -z $program ]]; then
+  "$WINAKASE_CLI" --in-shell omarchy-launch-app -- gtk-launch "$1" 2>/dev/null && exit
+  echo "omarchy-launch-app: $1 is not installed" >&2
+  exit 127
+fi
+shift
+[[ $program == "$commands"/* ]] && exec "$program" "$@"
+if [[ -n ${WINAKASE_USER_HOME-} ]]; then export HOME=$WINAKASE_USER_HOME; else unset HOME; fi
+unset WINAKASE_USER_HOME OMARCHY_PATH OMARCHY_SYSTEM_BIN_DIR XDG_RUNTIME_DIR XDG_STATE_HOME XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME
+export PATH=${PATH#"$commands:"}
+exec setsid -f "$program" "$@" </dev/null >/dev/null 2>&1

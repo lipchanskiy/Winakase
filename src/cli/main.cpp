@@ -6,6 +6,8 @@
 //   winakase --quit, --restore, ...   winakase-shell's own switches
 //   winakase --run <command...>       one command by its file name, for the shell itself
 //   winakase --bash <script> [args...]  a script of the shell's QML, likewise
+//   winakase --open-terminal <dir> <title> [command...]   a terminal window with a command
+//   winakase --terminal <file>        what runs in that window
 //   winakase --in-shell <command...>  ask the running shell (hyprctl, omarchy-shell)
 //
 // Plain Win32: it starts for every command, so it loads nothing it can do without.
@@ -154,6 +156,74 @@ int inShell(const Strings& command) {
   return reply.exitCode;
 }
 
+// The command travels in a file: Windows Terminal reads its own meaning into quotes and
+// semicolons. UTF-8, each word ended by a NUL.
+int openTerminal(const std::wstring& dir, std::wstring title, const Strings& command) {
+  for (auto& c : title) if (c == L';' || c == L'"' || c < L' ') c = L' ';
+  if (!env(L"WINAKASE_DRY_RUN").empty()) { // for tests
+    std::string shown = "[" + utf8(title) + "] in " + utf8(dir);
+    for (const auto& word : command) shown += "\n  <" + utf8(word) + ">";
+    std::puts(shown.c_str());
+    return 0;
+  }
+  const std::wstring self = exeDir() + L"\\winakase.exe";
+  std::wstring terminal(MAX_PATH, L'\0');
+  terminal.resize(SearchPathW(nullptr, L"wt.exe", nullptr, MAX_PATH, terminal.data(), nullptr));
+  Strings inner;
+  if (!command.empty()) {
+    wchar_t temp[MAX_PATH] = {}, file[MAX_PATH] = {};
+    if (!GetTempPathW(MAX_PATH, temp) || !GetTempFileNameW(temp, L"wnk", 0, file)) return 1;
+    std::string words;
+    for (const auto& word : command) words += utf8(word) + '\0';
+    HANDLE out = CreateFileW(file, GENERIC_WRITE, 0, nullptr, TRUNCATE_EXISTING, 0, nullptr);
+    DWORD written = 0;
+    if (out == INVALID_HANDLE_VALUE || !WriteFile(out, words.data(), DWORD(words.size()), &written, nullptr)) return 1;
+    CloseHandle(out);
+    inner = {self, L"--terminal", file};
+  }
+  if (!terminal.empty()) {
+    std::wstring at = dir; // ';' ends a command of wt's unless escaped
+    for (size_t i = 0; (i = at.find(L';', i)) != std::wstring::npos; i += 2) at.insert(i, L"\\");
+    Strings all{terminal, L"-w", L"new", L"new-tab", L"-d", at};
+    if (!command.empty()) {
+      all.insert(all.end(), {L"--title", title, L"--suppressApplicationTitle", L"--"});
+      all.insert(all.end(), inner.begin(), inner.end());
+    }
+    return run(all, false);
+  }
+  if (inner.empty()) {
+    wchar_t cmd[MAX_PATH] = {};
+    GetEnvironmentVariableW(L"ComSpec", cmd, MAX_PATH);
+    inner = {cmd};
+  }
+  std::wstring line;
+  for (const auto& arg : inner) appendArgument(line, arg);
+  STARTUPINFOW startup{sizeof(startup)};
+  startup.lpTitle = title.data();
+  PROCESS_INFORMATION process{};
+  if (!CreateProcessW(inner[0].c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, dir.c_str(), &startup, &process)) return 1;
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  return 0;
+}
+
+// The words of that file, which is gone after.
+Strings takeWords(const std::wstring& path) {
+  Strings words;
+  HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+  if (file == INVALID_HANDLE_VALUE) return words;
+  std::string text(GetFileSize(file, nullptr), '\0');
+  const bool whole = readAll(file, text.data(), DWORD(text.size()));
+  CloseHandle(file);
+  if (!whole) return words;
+  for (size_t at = 0, end; (end = text.find('\0', at)) != std::string::npos; at = end + 1) {
+    std::wstring word(size_t(MultiByteToWideChar(CP_UTF8, 0, text.data() + at, int(end - at), nullptr, 0)), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data() + at, int(end - at), word.data(), int(word.size()));
+    words.push_back(word);
+  }
+  return words;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -162,6 +232,7 @@ int wmain(int argc, wchar_t** argv) {
   const std::wstring first = args.empty() ? L"" : args[0];
 
   if (first == L"--in-shell") return args.size() > 1 ? inShell(Strings(args.begin() + 1, args.end())) : 2;
+  if (first == L"--open-terminal") return args.size() > 2 ? openTerminal(args[1], args[2], Strings(args.begin() + 3, args.end())) : 2;
   if (first == L"start" && args.size() == 1) return run({shell}, false);
   if (first == L"quit" && args.size() == 1) return run({shell, L"--quit"});
   if (first == L"--quit" || first == L"--restore") {
@@ -201,8 +272,8 @@ int wmain(int argc, wchar_t** argv) {
   wchar_t pwsh[MAX_PATH] = {};
   if (!SearchPathW(nullptr, L"pwsh.exe", nullptr, MAX_PATH, pwsh, nullptr)) SearchPathW(nullptr, L"powershell.exe", nullptr, MAX_PATH, pwsh, nullptr);
 
-  // From the shell it is set already, and HOME is the shell's.
-  if (first != L"--run" && first != L"--bash") SetEnvironmentVariableW(L"WINAKASE_USER_HOME", env(L"HOME").empty() ? nullptr : env(L"HOME").c_str());
+  // From the shell and its scripts it is set already, and HOME is the shell's.
+  if (env(L"OMARCHY_PATH").empty()) SetEnvironmentVariableW(L"WINAKASE_USER_HOME", env(L"HOME").empty() ? nullptr : env(L"HOME").c_str());
   SetEnvironmentVariableW(L"HOME", unixPath(home).c_str());
   // The shell's copy, with Winakase's menu and branding; the original before its first start.
   std::wstring omarchy = data + L"\\stage\\omarchy";
@@ -228,6 +299,17 @@ int wmain(int argc, wchar_t** argv) {
     if (args.size() < 2 || args[1].find_first_of(L"\\/:") != std::wstring::npos) return 2;
     command.push_back(unixPath(commands + L"\\" + args[1]));
     command.insert(command.end(), args.begin() + 2, args.end());
+  } else if (first == L"--terminal") {
+    const Strings words = args.size() == 2 ? takeWords(args[1]) : Strings();
+    if (words.empty()) return 2;
+    command.insert(command.end(), {L"-c", L"exec \"$@\"", L"winakase"});
+    command.insert(command.end(), words.begin(), words.end());
+    const int code = run(command);
+    if (code == 127) { // the window would close with the reason in it
+      std::fputs("\nPress Enter to close this window.", stderr);
+      std::getwchar();
+    }
+    return code;
   } else if (first == L"--bash") {
     if (args.size() < 2) return 2;
     command.push_back(L"-c");

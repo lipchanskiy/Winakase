@@ -1,0 +1,12 @@
+#!/bin/bash
+# The choice of a terminal is Windows' own here; the rest is xdg-terminal-exec's.
+options=()
+while (($#)); do
+  case $1 in
+  --pid=*) ;; # Windows doesn't tell where the focused terminal is
+  --dir=* | --app-id=* | --title=*) options+=("$1") ;;
+  *) break ;;
+  esac
+  shift
+done
+exec xdg-terminal-exec "${options[@]}" "$@"

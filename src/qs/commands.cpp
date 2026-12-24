@@ -1,5 +1,6 @@
 #include "commands.h"
 #include "notifications.h"
+#include "audio.h"
 #include <QDateTime>
 #include <QImageReader>
 
@@ -12,6 +13,8 @@
 
 #include <QCoreApplication>
 #include <QJSEngine>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QDir>
@@ -337,8 +340,64 @@ QProcessEnvironment userEnvironment() {
 // omarchy-launch-browser [--private] [url]: a new window of the browser chosen in
 // Setup > Defaults, else of the one Windows opens web links with (asked of Windows, which
 // knows where its version keeps the choice).
-bool launchBrowser(const QStringList& args, BuiltinResult& result) {
+// omarchy-audio-output-volume raise|lower|mute-toggle|+N|-N, with its OSD.
+bool outputVolume(QString action, BuiltinResult& result) {
+  auto* node = Pipewire::instance() ? qobject_cast<PwNode*>(Pipewire::instance()->defaultSink()) : nullptr;
+  auto* audio = node ? qobject_cast<PwNodeAudio*>(node->audio) : nullptr;
+  if (action == QLatin1String("raise")) action = QStringLiteral("+5");
+  else if (action == QLatin1String("lower")) action = QStringLiteral("-5");
+  static const QRegularExpression step(QStringLiteral("^[+-]\\d{1,3}$"));
+  const bool toggle = action == QLatin1String("mute-toggle");
+  if (!toggle && !step.match(action).hasMatch()) result.err = "Usage: omarchy-audio-output-volume <raise|lower|mute-toggle|+N|-N>\n";
+  else if (!audio) result.err = "No sound output found.\n";
+  if (!result.err.isEmpty()) {
+    result.exitCode = 1;
+    return true;
+  }
+  int percent = qRound(audio->volume() * 100);
+  bool muted = false;
+  if (toggle) {
+    muted = !audio->muted();
+    audio->setMuted(muted);
+  } else {
+    percent = qBound(0, percent + action.toInt(), 100);
+    audio->setVolume(percent / 100.0);
+    audio->setMuted(false);
+  }
+  const QJsonObject osd{{QStringLiteral("icon"), muted || percent == 0 ? QStringLiteral("volume-muted") : QStringLiteral("volume-high")},
+                        {QStringLiteral("message"), QString()}, {QStringLiteral("value"), QString::number(percent)},
+                        {QStringLiteral("progressText"), QStringLiteral("%1%").arg(percent)}, {QStringLiteral("max"), QStringLiteral("100")},
+                        {QStringLiteral("duration"), QString()}};
+  return omarchyShell({QStringLiteral("-q"), QStringLiteral("osd"), QStringLiteral("show"), QString::fromUtf8(QJsonDocument(osd).toJson(QJsonDocument::Compact))}, result);
+}
+
+// What wpctl (windows/tools-bin) asks: get-volume <node>, set-mute <node> 1|0|toggle.
+bool audioLevel(const QStringList& args, BuiltinResult& result) {
+  auto* pipewire = Pipewire::instance();
+  const bool source = args.value(1) == QLatin1String("@DEFAULT_AUDIO_SOURCE@");
+  auto* node = pipewire && (source || args.value(1) == QLatin1String("@DEFAULT_AUDIO_SINK@"))
+                   ? qobject_cast<PwNode*>(source ? pipewire->defaultSource() : pipewire->defaultSink()) : nullptr;
+  auto* audio = node ? qobject_cast<PwNodeAudio*>(node->audio) : nullptr;
+  if (!audio) {
+    result.err = "Translate ID error: no such device\n";
+    result.exitCode = 1;
+  } else if (args[0] == QLatin1String("get-volume") && args.size() == 2) {
+    result.out = "Volume: " + QByteArray::number(audio->volume(), 'f', 2) + (audio->muted() ? " [MUTED]\n" : "\n");
+  } else if (args[0] == QLatin1String("set-mute") && args.size() == 3) {
+    audio->setMuted(args[2] == QLatin1String("toggle") ? !audio->muted() : args[2] == QLatin1String("1"));
+  } else {
+    result.exitCode = 1;
+  }
+  return true;
+}
+
+bool launchBrowser(const QStringList& args, BuiltinResult& result, bool webApp = false) {
   QStringList rest = args;
+  if (webApp && rest.isEmpty()) {
+    result.err = "Usage: omarchy-launch-webapp <url>\n";
+    result.exitCode = 1;
+    return true;
+  }
   const bool privately = rest.removeAll(QStringLiteral("--private")) > 0;
   static const QHash<QString, QString> exes{{QStringLiteral("chrome"), QStringLiteral("chrome")}, {QStringLiteral("edge"), QStringLiteral("msedge")},
                                             {QStringLiteral("firefox"), QStringLiteral("firefox")}, {QStringLiteral("brave"), QStringLiteral("brave")},
@@ -356,9 +415,20 @@ bool launchBrowser(const QStringList& args, BuiltinResult& result) {
     result.exitCode = 1;
     return true;
   }
-  const QString name = QFileInfo(exe).completeBaseName().toLower();
+  QString name = QFileInfo(exe).completeBaseName().toLower();
+  static const QSet<QString> chromium{QStringLiteral("chrome"), QStringLiteral("msedge"), QStringLiteral("brave"), QStringLiteral("chromium"), QStringLiteral("vivaldi"), QStringLiteral("opera")};
+  if (webApp && !chromium.contains(name)) {
+    exe = programPath(QStringLiteral("chrome"));
+    if (exe.isEmpty()) exe = programPath(QStringLiteral("msedge"));
+    if (exe.isEmpty()) {
+      result.err = "omarchy-launch-webapp: web apps need a Chromium-based browser\n";
+      result.exitCode = 1;
+      return true;
+    }
+  }
   QStringList flags;
-  if (name == QLatin1String("firefox") || name == QLatin1String("zen")) {
+  if (webApp) flags << QStringLiteral("--app=") + rest.takeFirst();
+  else if (name == QLatin1String("firefox") || name == QLatin1String("zen")) {
     flags << (privately ? QStringLiteral("-private-window") : QStringLiteral("-new-window"));
   } else {
     flags << QStringLiteral("--new-window"); // Chromium browsers, Edge among them
@@ -584,6 +654,16 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   }
   if (name == QLatin1String("omarchy-shell")) return omarchyShell(command.mid(1), result);
   if (name == QLatin1String("omarchy-launch-browser")) return launchBrowser(command.mid(1), result);
+  // A web app: a window of a Chromium browser without its bars. Every Windows has Edge.
+  if (name == QLatin1String("omarchy-launch-webapp")) return launchBrowser(command.mid(1), result, true);
+  if (name == QLatin1String("winakase-app-id") && command.size() == 3) {
+    auto* hypr = Hyprland::instance();
+    if (hypr) hypr->expectTerminal(command[1], command[2]);
+    result.exitCode = hypr ? 0 : 1;
+    return true;
+  }
+  if (name == QLatin1String("omarchy-audio-output-volume")) return outputVolume(command.value(1), result);
+  if (name == QLatin1String("winakase-audio")) return audioLevel(command.mid(1), result);
   if (name == QLatin1String("omarchy-default-browser") && command.size() == 1) {
     result.out = (currentDefault(QStringLiteral("browser")) + QLatin1Char('\n')).toUtf8();
     return true;
@@ -707,7 +787,8 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
     return true;
   }
   const QString script = gBinDir + QLatin1Char('/') + name + QStringLiteral(".ps1");
-  if (!QFileInfo::exists(script)) {
+  // omarchy-launch-terminal opens a plain terminal without bash, a command's with it.
+  if (!QFileInfo::exists(script) || (command.size() > 1 && gRuns.contains(name))) {
     if (!gRuns.contains(name)) return false;
     program = QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe");
     args = QStringList{QStringLiteral("--run"), name};
@@ -727,6 +808,7 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
 
 bool canRun(const QStringList& command) {
   static const QSet<QString> inProcess{QStringLiteral("hyprctl"), QStringLiteral("omarchy-shell"), QStringLiteral("omarchy-launch-browser"),
+                                       QStringLiteral("omarchy-launch-webapp"), QStringLiteral("omarchy-audio-output-volume"),
                                        QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle")};
   QString program;
   QStringList args;

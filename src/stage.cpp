@@ -278,6 +278,22 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
   if (QFileInfo::exists(windowsOverlay) && !copyTree(windowsOverlay, out.omarchy)) qWarning("failed to apply Windows overlay");
 
   if (!prepareCommands(omarchySource, stage + QStringLiteral("/bin"))) qWarning("failed to prepare the commands");
+  // Some of Omarchy's scripts call others by path, in OMARCHY_PATH/bin: the same ones there.
+  // Not the ones that only say they don't work: the originals are read, too (the agents'
+  // usage collectors, in Python).
+  const QDir commands(stage + QStringLiteral("/bin"));
+  const auto textOf = [](const QString& path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+  };
+  if (textOf(commands.filePath(QStringLiteral(".stamp"))) != textOf(out.omarchy + QStringLiteral("/bin/.stamp"))) {
+    for (const QString& name : commands.entryList(QDir::Files | QDir::Hidden)) {
+      const QByteArray text = textOf(commands.filePath(name));
+      if (text.endsWith(">&2\nexit 127\n")) continue;
+      QFile f(out.omarchy + QStringLiteral("/bin/") + name);
+      if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(text) != text.size()) qWarning("cannot put %s in Omarchy's place", qPrintable(name));
+    }
+  }
 
   // Winakase's defaults where they differ from Omarchy's: an opaque bar (Omarchy's
   // default is none, see-through). Only the defaults: a user's own shell.json wins.

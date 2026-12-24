@@ -61,6 +61,9 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - Super + Shift + Ctrl + Space, or **Appearance › Theme** in the menu, picks one of Omarchy's themes. The shell, the
   wallpaper, Windows' light or dark mode and accent colour, Windows Terminal, VS Code and Obsidian change with it, open
   windows included. Chrome and Edge follow Windows' light or dark mode.
+- Chrome and Brave can take the theme's own colour too. They accept it only as a policy, so turning it on in
+  **Apps That Follow** asks for an administrator once, and the browser then says it is managed. Turning it off
+  removes both.
 - Claude Code, Herdr and Pi get a theme named after Omarchy, to choose in their own settings.
 - **Appearance › Apps That Follow** leaves an app out. It gets the look back that it had before its first theme.
 - **Install › Style** adds themes from their Git repositories, wallpapers and fonts. The font is the shell's and

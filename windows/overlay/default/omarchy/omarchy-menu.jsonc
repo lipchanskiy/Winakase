@@ -18,6 +18,7 @@
   "appearance.follows.windows": {"icon":"","label":"Windows","checked":"winakase-themed windows","action":"winakase-theme-app windows toggle"},
   "appearance.follows.terminal": {"icon":"","label":"Windows Terminal","checked":"winakase-themed terminal","action":"winakase-theme-app terminal toggle","when":"winakase-has wt"},
   "appearance.follows.vscode": {"icon":"","label":"VS Code","checked":"winakase-themed vscode","action":"winakase-theme-app vscode toggle","when":"winakase-has code || winakase-has codium || winakase-has cursor"},
+  "appearance.follows.chrome": {"icon":"","label":"Chrome","checked":"winakase-themed chrome","action":"winakase-theme-app chrome toggle","when":"winakase-has chrome || winakase-has brave"},
   "appearance.follows.obsidian": {"icon":"","label":"Obsidian","checked":"winakase-themed obsidian","action":"winakase-theme-app obsidian toggle","when":"winakase-installed '^Obsidian'"},
   "appearance.follows.claude": {"icon":"󰚩","label":"Claude Code","checked":"winakase-themed claude","action":"winakase-theme-app claude toggle","when":"winakase-has claude"},
   "appearance.follows.herdr-app": {"icon":"󰚩","label":"Herdr","checked":"winakase-themed herdr-app","action":"winakase-theme-app herdr-app toggle","when":"winakase-has herdr-app"},

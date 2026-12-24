@@ -58,7 +58,7 @@ items["appearance.font"] = {k: v for k, v in omarchy["appearance.font"].items() 
 row("appearance.follows", "Apps That Follow", G["brush"], description="What the theme reaches; one left out gets its own look back")
 for app, label, icon, there in [("windows", "Windows", G["windows"], None), ("terminal", "Windows Terminal", G["terminal"], "winakase-has wt"),
                                 ("vscode", "VS Code", G["code"], "winakase-has code || winakase-has codium || winakase-has cursor"),
-                                ("obsidian", "Obsidian", G["book"], "winakase-installed '^Obsidian'"), ("claude", "Claude Code", G["ai"], "winakase-has claude"),
+                                ("chrome", "Chrome", G["browser"], "winakase-has chrome || winakase-has brave"), ("obsidian", "Obsidian", G["book"], "winakase-installed '^Obsidian'"), ("claude", "Claude Code", G["ai"], "winakase-has claude"),
                                 ("herdr-app", "Herdr", G["ai"], "winakase-has herdr-app"), ("pi", "Pi", G["ai"], "winakase-has pi")]:
     row("appearance.follows." + app, label, icon, checked="winakase-themed " + app, action="winakase-theme-app %s toggle" % app, **({"when": there} if there else {}))
 settings("appearance.personalization", "Windows Personalization", "ms-settings:personalization", G["brush"])

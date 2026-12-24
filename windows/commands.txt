@@ -266,7 +266,7 @@ omarchy-theme-set-obsidian             shell
 omarchy-theme-set-glass                nothing Hyprland's blur
 omarchy-restart-terminal               shell
 omarchy-theme-set-vscode               shell
-omarchy-theme-set-browser              nothing Chrome and Edge follow Windows' light or dark mode
+omarchy-theme-set-browser              shell
 omarchy-theme-set-foot                 nothing Windows Terminal
 omarchy-theme-set-tmux                 nothing tmux has no Windows version
 omarchy-restart-btop                   nothing Windows has no signals: btop shows it at its next start

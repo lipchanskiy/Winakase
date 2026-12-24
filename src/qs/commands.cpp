@@ -769,7 +769,8 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   static const QHash<QString, QString> themed{{QStringLiteral("omarchy-theme-set-gnome"), QStringLiteral("windows")},
                                               {QStringLiteral("omarchy-restart-terminal"), QStringLiteral("terminal")},
                                               {QStringLiteral("omarchy-theme-set-vscode"), QStringLiteral("vscode")},
-                                              {QStringLiteral("omarchy-theme-set-obsidian"), QStringLiteral("obsidian")}};
+                                              {QStringLiteral("omarchy-theme-set-obsidian"), QStringLiteral("obsidian")},
+                                              {QStringLiteral("omarchy-theme-set-browser"), QStringLiteral("chrome")}};
   if (themed.contains(name) || name == QLatin1String("winakase-theme-app")) {
     const QString app = themed.value(name, command.value(1)), how = themed.contains(name) ? QString() : command.value(2);
     QString error;
@@ -934,7 +935,7 @@ bool needsConsent(const QStringList& wrapped) {
   const QString name = programName(command);
   static const QRegularExpression names(QStringLiteral(
       "^(bash|sh|omarchy-launch-(app|or-focus.*|tui|floating-.*)|omarchy-pkg-(add|drop|install|remove|aur-).*|winakase-(pkg|system|run-in-terminal)|"
-      "omarchy-plugin-(add|enable|update|remove)|omarchy-hook.*|omarchy-(default-)?agent.*|omarchy-install-.*|omarchy-system.*|omarchy-remove-.*)$"));
+      "omarchy-plugin-(add|enable|update|remove)|omarchy-hook.*|winakase-(browser-theme|theme-app)|omarchy-(default-)?agent.*|omarchy-install-.*|omarchy-system.*|omarchy-remove-.*)$"));
   if (name == QLatin1String("omarchy-launch-terminal")) return command.size() > 1;
   return names.match(name).hasMatch();
 }
@@ -980,7 +981,7 @@ bool canRun(const QStringList& command) {
                                        QStringLiteral("omarchy-hyprland-window-transparency-toggle"), QStringLiteral("omarchy-font-current"),
                                        QStringLiteral("omarchy-font-list"), QStringLiteral("omarchy-font-set"), QStringLiteral("winakase-theme-app"),
                                        QStringLiteral("omarchy-theme-set-gnome"), QStringLiteral("omarchy-theme-set-vscode"), QStringLiteral("omarchy-restart-terminal"),
-                                       QStringLiteral("omarchy-theme-set-obsidian")};
+                                       QStringLiteral("omarchy-theme-set-obsidian"), QStringLiteral("omarchy-theme-set-browser")};
   QString program;
   QStringList args;
   return !command.isEmpty() && (inProcess.contains(command.first()) || resolveScript(command, program, args));

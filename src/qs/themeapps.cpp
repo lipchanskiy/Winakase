@@ -5,6 +5,7 @@
 #include "commands.h"
 #include "io.h"
 
+#include <QColor>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -390,8 +391,20 @@ struct App {
   bool (*apply)(const Theme&, QString&);
   bool (*restore)(QString&);
 };
+// ---------------------------------------------------------------- Chrome and Brave
+
+// Their colour is a policy: the script asks an administrator once, so it is off until asked for.
+bool applyChrome(const Theme& theme, QString&) {
+  QString color = theme.colors.value(QStringLiteral("background"));
+  // Chrome makes a theme from the colour, and a trace of yellow in a light one (#fffcf0)
+  // comes out as bright yellow. Less of it gives the tint that was meant.
+  if (const QColor light(color); theme.light() && light.hslSaturationF() > 0.4f) color = QColor::fromHslF(light.hslHueF(), 0.4f, light.lightnessF()).name();
+  if (!testing() && !color.isEmpty()) launchDetached({QStringLiteral("winakase-browser-theme"), QStringLiteral("apply"), color});
+  return true;
+}
+
 constexpr App kApps[] = {{"windows", applyWindows, restoreWindows}, {"terminal", applyTerminal, restoreTerminal}, {"vscode", applyEditors, restoreEditors},
-                         {"obsidian", applyObsidian, restoreObsidian}, {"claude", nullptr, nullptr}, {"herdr-app", nullptr, nullptr}, {"pi", nullptr, nullptr}, {"t3code", nullptr, nullptr}};
+                         {"obsidian", applyObsidian, restoreObsidian}, {"chrome", applyChrome, nullptr}, {"claude", nullptr, nullptr}, {"herdr-app", nullptr, nullptr}, {"pi", nullptr, nullptr}, {"t3code", nullptr, nullptr}};
 const App* find(const QString& name) {
   for (const App& app : kApps)
     if (name == QLatin1String(app.name)) return &app;
@@ -406,7 +419,10 @@ QStringList names() {
   return all;
 }
 
-bool included(const QString& app) { return !QFileInfo::exists(flag(app)); }
+bool included(const QString& app) {
+  if (app == QLatin1String("chrome")) return QFileInfo::exists(state(QStringLiteral("toggles/follow-chrome-theme-changes")));
+  return !QFileInfo::exists(flag(app));
+}
 
 bool apply(const QString& name, QString& error) {
   const App* app = find(name);
@@ -433,6 +449,10 @@ bool terminalFont(const QString& family, QString& error) {
 }
 
 bool include(const QString& app, bool on, QString& error) {
+  if (app == QLatin1String("chrome")) {
+    if (!testing()) launchDetached({QStringLiteral("winakase-browser-theme"), on ? QStringLiteral("setup") : QStringLiteral("remove")});
+    return true;
+  }
   if (on) {
     QFile::remove(flag(app));
     return apply(app, error);

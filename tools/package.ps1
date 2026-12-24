@@ -25,6 +25,9 @@ function Get-ExeArch([string]$path) {
   switch ($machine) { 0x8664 { "x64" } 0xAA64 { "arm64" } default { throw ("unknown machine 0x{0:x} in $path" -f $machine) } }
 }
 $arch = Get-ExeArch $exe
+# No package without a way out of the shell in its menu.
+$menu = Get-Content windows\overlay\default\omarchy\omarchy-menu.jsonc -Raw
+if ($menu -notmatch '"system\.quit": \{[^\r\n]*"action":"winakase-quit"') { throw "Quit Winakase is missing from the menu (windows\menu\build-menu.py)" }
 $app = Join-Path $Out "Winakase"
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 New-Item -ItemType Directory -Force $app | Out-Null

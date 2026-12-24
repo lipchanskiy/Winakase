@@ -284,12 +284,8 @@ int wmain(int argc, wchar_t** argv) {
   SetEnvironmentVariableW(L"WINAKASE_CLI", unixPath(dir + L"\\winakase.exe").c_str());
   SetEnvironmentVariableW(L"WINAKASE_PWSH", unixPath(pwsh).c_str());
   SetEnvironmentVariableW(L"WINAKASE_SCRIPTS", unixPath(resources + L"\\windows\\bin").c_str());
-  // jq and gum, which Windows lacks (tools/fetch-tools.ps1).
-#if defined(_M_ARM64)
-  const std::wstring tools = installed ? dir + L"\\tools" : resources + L"\\build-tools\\arm64";
-#else
-  const std::wstring tools = installed ? dir + L"\\tools" : resources + L"\\build-tools\\x64";
-#endif
+  // jq and gum, which Windows lacks: the shell's copies (src/clicommands.cpp).
+  const std::wstring tools = data + L"\\stage\\tools";
   SetEnvironmentVariableW(L"WINAKASE_TOOLS", unixPath(tools).c_str());
   SetEnvironmentVariableW(L"PATH", (commands + L";" + tools + L";" + env(L"PATH")).c_str());
 

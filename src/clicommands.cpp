@@ -2,6 +2,7 @@
 
 #include "paths.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -70,7 +71,7 @@ QByteArray quoted(const QString& text) {
 
 QByteArray stampOf(const QStringList& sources) {
   QCryptographicHash hash(QCryptographicHash::Sha1);
-  hash.addData(QByteArray("7 ") + paths().version.toUtf8()); // the format of what is written below
+  hash.addData(QByteArray("8 ") + paths().version.toUtf8()); // the format of what is written below
   for (const QString& source : sources) {
     const QFileInfo info(source);
     const QFileInfoList files = info.isDir() ? QDir(source).entryInfoList(QDir::Files, QDir::Name) : QFileInfoList{info};
@@ -78,6 +79,29 @@ QByteArray stampOf(const QStringList& sources) {
       hash.addData((f.fileName() + QLatin1Char(' ') + QString::number(f.size()) + QLatin1Char(' ') + QString::number(f.lastModified().toMSecsSinceEpoch())).toUtf8());
   }
   return hash.result().toHex();
+}
+
+// jq and gum, copied out: Windows runs a program in an installed package's folder only for
+// the package itself, and "Permission denied" is what the scripts got.
+bool prepareTools(const QString& target) {
+#if defined(_M_ARM64)
+  const QString arch = QStringLiteral("arm64");
+#else
+  const QString arch = QStringLiteral("x64");
+#endif
+  const QString from = paths().installed ? QCoreApplication::applicationDirPath() + QStringLiteral("/tools")
+                                         : paths().resources + QStringLiteral("/build-tools/") + arch;
+  if (!QDir().mkpath(target)) return false;
+  bool ok = true;
+  for (const QString& name : {QStringLiteral("jq.exe"), QStringLiteral("gum.exe")}) {
+    const QFileInfo source(from + QLatin1Char('/') + name), copy(target + QLatin1Char('/') + name);
+    if (!source.exists() || (copy.exists() && copy.size() == source.size() && copy.lastModified() == source.lastModified())) continue;
+    QFile::remove(copy.filePath());
+    if (QFile::copy(source.filePath(), copy.filePath())) continue;
+    qWarning("commands: cannot copy %s", qPrintable(name)); // in use: the old one stays
+    ok = ok && copy.exists();
+  }
+  return ok;
 }
 
 } // namespace
@@ -88,6 +112,7 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
   const QString table = paths().resources + QStringLiteral("/windows/commands.txt");
   const QString stampFile = target + QStringLiteral("/.stamp");
   const QString tools = paths().resources + QStringLiteral("/windows/tools-bin");
+  if (!prepareTools(QFileInfo(target).path() + QStringLiteral("/tools"))) return false;
   const QByteArray stamp = stampOf({bin, scripts, table, tools});
   if (readText(stampFile) == stamp) return true;
 

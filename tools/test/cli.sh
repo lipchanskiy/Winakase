@@ -32,4 +32,5 @@ expect 2 "" --in-shell
 out=$("$cli" theme list 2>&1 >/dev/null); [[ -z $out ]] && echo "ok    theme list has no errors" || { echo "FAIL  theme list: $out"; failed=1; }
 out=$(WINAKASE_BASH='C:\\none\\bash.exe' "$cli" theme list </dev/null 2>&1); [[ $? == 127 && $out == *"Git.Git"* ]] && echo "ok    says what to install without Git" || { echo "FAIL  without Git: $out"; failed=1; }
 out=$("$cli" --run omarchy-plugin-catalog 2>&1); [[ $out == *'"omarchy.'* && $out != *$'\r'* ]] && echo "ok    jq writes no CR" || { echo "FAIL  jq: ${out:0:200}"; failed=1; }
+out=$("$cli" --bash 'gum --version; type -p gum' 2>&1); [[ $out == *"gum version"* && $out == */stage/tools/gum* ]] && echo "ok    gum runs, from the state folder" || { echo "FAIL  gum: ${out:0:200}"; failed=1; }
 exit $failed

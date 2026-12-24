@@ -18,5 +18,7 @@ bool apply(const QString& app, QString& error);                 // does nothing 
 bool terminalFont(const QString& family, QString& error);         // Windows Terminal's, unless it is left out
 bool include(const QString& app, bool on, QString& error);
 
+QStringList restoreAll(); // every look from before, for good; what went wrong
+
 } // namespace themeapps
 } // namespace winakase::qs

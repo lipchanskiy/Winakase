@@ -199,6 +199,8 @@ row("install.package", "Package", G["search"], action="winakase-pkg install",
     description="Search winget (or scoop, Chocolatey) and install")
 row("install.store", "Microsoft Store", G["store"], action="winakase-open ms-windows-store:")
 row("remove.package", "Package", G["search"], action="winakase-pkg remove", description="Pick an installed package and remove it")
+row("remove.winakase", "Winakase", G["trash"], action="omarchy-launch-floating-terminal-with-presentation '\"$WINAKASE_CLI\" uninstall'",
+    description="Can put back how Windows and your apps looked before")
 row("remove.apps", "Installed Apps", G["apps"], action="winakase-open ms-settings:appsfeatures")
 for (cid, clabel, cicon), entries in CATALOG.items():
     row("install." + cid, clabel, G[cicon])

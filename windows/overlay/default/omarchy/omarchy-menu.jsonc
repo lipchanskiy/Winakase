@@ -114,6 +114,7 @@
   "install.package": {"icon":"","label":"Package","action":"winakase-pkg install","description":"Search winget (or scoop, Chocolatey) and install"},
   "install.store": {"icon":"","label":"Microsoft Store","action":"winakase-open ms-windows-store:"},
   "remove.package": {"icon":"","label":"Package","action":"winakase-pkg remove","description":"Pick an installed package and remove it"},
+  "remove.winakase": {"icon":"","label":"Winakase","action":"omarchy-launch-floating-terminal-with-presentation '\"$WINAKASE_CLI\" uninstall'","description":"Can put back how Windows and your apps looked before"},
   "remove.apps": {"icon":"","label":"Apps"},
   "install.browser": {"icon":"","label":"Browser"},
   "remove.browser": {"icon":"","label":"Browser"},

@@ -235,13 +235,22 @@ int wmain(int argc, wchar_t** argv) {
   if (first == L"--open-terminal") return args.size() > 2 ? openTerminal(args[1], args[2], Strings(args.begin() + 3, args.end())) : 2;
   if (first == L"start" && args.size() == 1) return run({shell}, false);
   if (first == L"quit" && args.size() == 1) return run({shell, L"--quit"});
-  if (first == L"--quit" || first == L"--restore" || first == L"--image") {
+  if (first == L"--quit" || first == L"--restore" || first == L"--image" || first == L"--restore-looks") {
     args.insert(args.begin(), shell);
     return run(args);
   }
 
   // The same folders as src/paths.cpp.
   const bool installed = exists(dir + L"\\share\\winakase\\stubs");
+  if (first == L"uninstall") {
+    wchar_t found[MAX_PATH] = {};
+    if (!SearchPathW(nullptr, L"pwsh.exe", nullptr, MAX_PATH, found, nullptr)) SearchPathW(nullptr, L"powershell.exe", nullptr, MAX_PATH, found, nullptr);
+    SetEnvironmentVariableW(L"WINAKASE_EXE", (dir + L"\\winakase.exe").c_str());
+    args[0] = (installed ? dir + L"\\share\\winakase" : std::wstring(TEXT(WINAKASE_SOURCE_DIR))) + L"\\windows\\bin\\winakase-uninstall.ps1";
+    const Strings start{found, L"-NoLogo", L"-NoProfile", L"-ExecutionPolicy", L"Bypass", L"-File"};
+    args.insert(args.begin(), start.begin(), start.end());
+    return run(args);
+  }
   std::wstring data = env(L"WINAKASE_DATA"), home = env(L"WINAKASE_HOME");
   const std::wstring resources = installed ? dir + L"\\share\\winakase" : std::wstring(TEXT(WINAKASE_SOURCE_DIR));
   if (data.empty()) data = installed ? env(L"LOCALAPPDATA") + L"\\Winakase" : resources + L"\\.sandbox";

@@ -64,6 +64,9 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - Chrome and Brave can take the theme's own colour too. They accept it only as a policy, so turning it on in
   **Apps That Follow** asks for an administrator once, and the browser then says it is managed. Turning it off
   removes both.
+- `winakase uninstall`, or **Remove › Winakase** in the menu, asks whether to put back how Windows and your apps looked
+  before, then removes Winakase. Removed in Windows Settings, it can't ask: Chrome's colour goes at the next sign-in,
+  the other apps keep the last theme.
 - Claude Code, Herdr and Pi get a theme named after Omarchy, to choose in their own settings.
 - **Appearance › Apps That Follow** leaves an app out. It gets the look back that it had before its first theme.
 - **Install › Style** adds themes from their Git repositories, wallpapers and fonts. The font is the shell's and

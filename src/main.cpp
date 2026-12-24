@@ -14,6 +14,7 @@
 #include "qs/appbar.h"
 #include "qs/commands.h"
 #include "qs/fonts.h"
+#include "qs/themeapps.h"
 #include "qs/hyprland.h"
 #include "qs/io.h"
 #include "qs/register.h"
@@ -161,6 +162,16 @@ int main(int argc, char* argv[]) {
     if (words.size() == 3 && words[0] == QLatin1String("background")) return drawBackground(words[1], words[2]) ? 0 : 1;
     if (words.size() == 5 && words[0] == QLatin1String("thumbnail")) return drawThumbnail(words[1], words[2], QSize(words[3].toInt(), words[4].toInt())) ? 0 : 1;
     return 2;
+  }
+  // For `winakase uninstall`: Windows and the apps as they were before the first theme.
+  if (argc > 1 && !std::strcmp(argv[1], "--restore-looks")) {
+    QGuiApplication app(argc, argv);
+    initPaths({});
+    qputenv("HOME", qs::posixPath(paths().home).toUtf8());
+    qs::fonts::useMonospace();
+    const QStringList errors = qs::themeapps::restoreAll();
+    for (const QString& e : errors) std::fprintf(__acrt_iob_func(2), "%s\n", qPrintable(e));
+    return errors.isEmpty() ? 0 : 1;
   }
   // A GUI build run from a terminal (--restore, --icon-test): print to that terminal.
   if (!GetConsoleWindow() && GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN && AttachConsole(ATTACH_PARENT_PROCESS)) {

@@ -122,10 +122,12 @@ bool setPreference(const ColorPreference& p) {
   return set && SUCCEEDED(set(&p, TRUE));
 }
 
-void tellWindows() {
-  std::thread([] { // a window that hangs must not hold the shell
+void tellWindows(bool wait = false) {
+  std::thread teller([] { // a window that hangs must not hold the shell
     SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, reinterpret_cast<LPARAM>(L"ImmersiveColorSet"), SMTO_ABORTIFHUNG, 1000, nullptr);
-  }).detach();
+  });
+  if (wait) teller.join();
+  else teller.detach();
 }
 
 bool applyWindows(const Theme& theme, QString& error) {
@@ -461,6 +463,18 @@ bool include(const QString& app, bool on, QString& error) {
   if (known && known->restore && !known->restore(error)) return false;
   qInfo("theme: %s has its own look again", qPrintable(app));
   return save(app, QJsonValue(QJsonValue::Undefined)) && write(flag(app), {});
+}
+
+QStringList restoreAll() {
+  QStringList errors;
+  for (const App& app : kApps) {
+    QString error;
+    if (!app.restore) continue;
+    if (!app.restore(error)) errors << QStringLiteral("%1: %2").arg(QLatin1String(app.name), error);
+    else save(QLatin1String(app.name), QJsonValue(QJsonValue::Undefined));
+  }
+  if (!testing()) tellWindows(true); // before this process ends
+  return errors;
 }
 
 } // namespace winakase::qs::themeapps

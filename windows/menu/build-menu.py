@@ -76,7 +76,7 @@ for id in ["", ".stop", ".no-audio", ".desktop-audio", ".microphone"]:
     items["trigger.capture.screenrecord" + id] = dict(omarchy["trigger.capture.screenrecord" + id])
 for id in ["", ".set", ".show", ".clear"]:
     items["trigger.reminder" + id] = dict(omarchy["trigger.reminder" + id])
-for id in ["", ".idle-lock-on", ".idle-lock-off", ".notifications-on", ".notifications-off"]:
+for id in ["", ".idle-lock-on", ".idle-lock-off", ".notifications-on", ".notifications-off", ".nightlight-on", ".nightlight-off"]:
     items["trigger.toggle" + id] = dict(omarchy["trigger.toggle" + id])
 row("trigger.emoji", "Emoji", G["smile"], action=omarchy["trigger.emoji"]["action"])
 row("trigger.clipboard-history", "Clipboard History", G["clipboard"], action=omarchy["trigger.clipboard-history"]["action"])

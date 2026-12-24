@@ -24,9 +24,8 @@ bool apply(bool force) {
 }
 
 void set(double factor) {
-  static const bool ready = MagInitialize();
   gFactor = qBound(1.0, factor, 10.0);
-  if (!ready || !apply(true)) {
+  if (!magnifier() || !apply(true)) {
     qWarning("zoom: Windows refused (%lu)", GetLastError());
     gFactor = 1;
   }
@@ -40,6 +39,11 @@ void set(double factor) {
 }
 
 } // namespace
+
+bool magnifier() {
+  static const bool ready = MagInitialize();
+  return ready;
+}
 
 void zoomBy(double add) { set(gFactor + add); }
 void zoomReset() {

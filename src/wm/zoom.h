@@ -7,4 +7,6 @@ namespace winakase::wm {
 void zoomBy(double add);
 void zoomReset();
 
+bool magnifier(); // Windows' interface for it, made ready
+
 } // namespace winakase::wm

@@ -1,6 +1,7 @@
 #include "commands.h"
 
 #include "battery.h"
+#include "display.h"
 #include "power.h"
 #include "themeapps.h"
 #include "../stage.h"
@@ -39,6 +40,7 @@
 #include <functional>
 
 #include <windows.h>
+#include <shellapi.h>
 #include <shlwapi.h>
 #include <QStandardPaths>
 #include <QSettings>
@@ -190,6 +192,14 @@ bool hyprctl(QStringList args, BuiltinResult& result) {
   if (verb == QLatin1String("reload")) {
     if (auto* wm = wm::WindowManager::instance()) wm->reloadConfig();
     result.out = "ok\n";
+    return true;
+  }
+  if (verb == QLatin1String("hyprsunset")) { // temperature [kelvin] | identity
+    bool number = true;
+    const int kelvin = rest.value(0) == QLatin1String("identity") ? 6500 : rest.value(1).toInt(&number);
+    if (rest.value(0) == QLatin1String("temperature") && rest.size() == 1) result.out = QByteArray::number(display::temperature()) + '\n';
+    else if (number && display::setTemperature(kelvin)) result.out = "ok\n";
+    else result.exitCode = 1;
     return true;
   }
   if (verb == QLatin1String("switchxkblayout")) { // [--] <keyboard> <next|prev|index>
@@ -423,6 +433,55 @@ bool outputVolume(QString action, BuiltinResult& result) {
                         {QStringLiteral("progressText"), QStringLiteral("%1%").arg(percent)}, {QStringLiteral("max"), QStringLiteral("100")},
                         {QStringLiteral("duration"), QString()}};
   return omarchyShell({QStringLiteral("-q"), QStringLiteral("osd"), QStringLiteral("show"), QString::fromUtf8(QJsonDocument(osd).toJson(QJsonDocument::Compact))}, result);
+}
+
+// omarchy-brightness-display [--no-osd] [--monitor <name>] [+5%|5%-|N%], and without a step
+// the level it has.
+bool screenBrightness(QStringList args, BuiltinResult& result) {
+  bool quiet = false;
+  auto* hypr = Hyprland::instance();
+  const auto* focused = hypr ? qobject_cast<HyprMonitor*>(hypr->focusedMonitor()) : nullptr;
+  QString screen = focused ? focused->name : QString();
+  while (args.value(0).startsWith(QLatin1String("--"))) {
+    const QString option = args.takeFirst();
+    if (option == QLatin1String("--no-osd")) quiet = true;
+    else if (option == QLatin1String("--monitor") && !args.isEmpty()) screen = args.takeFirst();
+  }
+  const int now = display::brightness(screen);
+  static const QRegularExpression step(QStringLiteral(R"(^(\+?)(\d{1,3})%(-?)$)"));
+  const auto m = step.match(args.value(0));
+  if (now < 0 || (!args.isEmpty() && !m.hasMatch())) {
+    result.err = now < 0 ? "This display has no brightness to set.\n" : "Usage: omarchy-brightness-display [--no-osd] [--monitor NAME] [+N%|N%-|N%]\n";
+    result.exitCode = 1;
+    return true;
+  }
+  if (args.isEmpty()) {
+    display::readAgain();
+    result.out = QByteArray::number(now) + '\n';
+    return true;
+  }
+  int by = m.captured(2).toInt();
+  const bool up = !m.captured(1).isEmpty(), down = !m.captured(3).isEmpty();
+  if (by == 5 && (up ? now < 5 : down && now <= 5)) by = 1; // finer steps in the dark, as Omarchy's
+  const int level = qBound(1, up ? now + by : down ? now - by : by, 100);
+  display::setBrightness(screen, level);
+  if (quiet) return true;
+  const QJsonObject osd{{QStringLiteral("icon"), QStringLiteral("brightness")}, {QStringLiteral("message"), QString()}, {QStringLiteral("value"), QString::number(level)},
+                        {QStringLiteral("progressText"), QStringLiteral("%1%").arg(level)}, {QStringLiteral("max"), QStringLiteral("100")}, {QStringLiteral("duration"), QString()}};
+  return omarchyShell({QStringLiteral("-q"), QStringLiteral("osd"), QStringLiteral("show"), QString::fromUtf8(QJsonDocument(osd).toJson(QJsonDocument::Compact))}, result);
+}
+
+// omarchy-toggle-nightlight [--status]
+bool toggleNightlight(bool status, BuiltinResult& result) {
+  const bool on = display::temperature() < 6000;
+  if (status) {
+    result.out = QStringLiteral("{\"enabled\":%1,\"temperature\":%2}\n").arg(on ? QStringLiteral("true") : QStringLiteral("false")).arg(display::temperature()).toUtf8();
+    return true;
+  }
+  if (!display::setTemperature(on ? 6500 : 4000)) result.exitCode = 1;
+  BuiltinResult told;
+  omarchyShell({QStringLiteral("-q"), QStringLiteral("nightlight"), QStringLiteral("refresh")}, told);
+  return true;
 }
 
 // omarchy-audio-output-switch: the next output becomes the default one, with its OSD.
@@ -718,6 +777,26 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   const QStringList command = unwrapCommand(wrapped);
   const QString name = programName(command);
   if (name == QLatin1String("hyprctl")) return hyprctl(command.mid(1), result);
+  // The night light's own line of bash (Service.qml): what it does, without the bash.
+  static const QRegularExpression night(QStringLiteral(R"(^omarchy-runs-hyprsunset \|\| .*hyprctl hyprsunset temperature (\d+))"));
+  if (name == QLatin1String("bash"))
+    if (const auto m = night.match(command.value(2)); m.hasMatch())
+      return hyprctl({QStringLiteral("hyprsunset"), QStringLiteral("temperature"), m.captured(1)}, result);
+  if (name == QLatin1String("omarchy-runs-hyprsunset")) return true; // it is the shell's own
+  if (name == QLatin1String("omarchy-toggle-nightlight")) return toggleNightlight(command.value(1) == QLatin1String("--status"), result);
+  if (name == QLatin1String("omarchy-brightness-display")) return screenBrightness(command.mid(1), result);
+  if (name == QLatin1String("omarchy-monitor-state")) {
+    result.out = display::state();
+    return true;
+  }
+  // Until Winakase arranges screens itself, Windows' page for it.
+  static const QSet<QString> arrange{QStringLiteral("omarchy-hyprland-monitor-layout"), QStringLiteral("omarchy-hyprland-monitor-resolution"),
+                                     QStringLiteral("omarchy-hyprland-monitor-rotate"), QStringLiteral("omarchy-hyprland-monitor-scaling"),
+                                     QStringLiteral("omarchy-hyprland-monitor-internal-mirror")};
+  if (arrange.contains(name)) {
+    ShellExecuteW(nullptr, L"open", L"ms-settings:display", nullptr, nullptr, SW_SHOWNORMAL);
+    return true;
+  }
   if (menuGuards(command, result)) return true;
   if (name.startsWith(QLatin1String("omarchy-capture-"))) {
     QString error;
@@ -1015,7 +1094,8 @@ bool canRun(const QStringList& command) {
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),
                                        QStringLiteral("omarchy-capture-color"), QStringLiteral("omarchy-capture-screenrecording"),
                                        QStringLiteral("omarchy-audio-output-switch"), QStringLiteral("omarchy-battery-status"), QStringLiteral("omarchy-dictation"),
-                                       QStringLiteral("omarchy-battery-present"), QStringLiteral("omarchy-powerprofiles-list"), QStringLiteral("omarchy-powerprofiles-set"),
+                                       QStringLiteral("omarchy-battery-present"), QStringLiteral("omarchy-brightness-display"), QStringLiteral("omarchy-monitor-state"),
+                                       QStringLiteral("omarchy-toggle-nightlight"), QStringLiteral("omarchy-runs-hyprsunset"), QStringLiteral("omarchy-powerprofiles-list"), QStringLiteral("omarchy-powerprofiles-set"),
                                        QStringLiteral("omarchy-hyprland-window-transparency-toggle"), QStringLiteral("omarchy-font-current"),
                                        QStringLiteral("omarchy-font-list"), QStringLiteral("omarchy-font-set"), QStringLiteral("winakase-theme-app"),
                                        QStringLiteral("omarchy-theme-set-gnome"), QStringLiteral("omarchy-theme-set-vscode"), QStringLiteral("omarchy-restart-terminal"),

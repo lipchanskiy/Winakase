@@ -115,6 +115,16 @@ omarchy-battery-status                 shell
 omarchy-battery-present                shell
 omarchy-powerprofiles-list             shell
 omarchy-powerprofiles-set              shell
+omarchy-brightness-display             shell
+omarchy-toggle-nightlight              shell
+omarchy-runs-hyprsunset                shell
+omarchy-monitor-state                  shell
+omarchy-hyprland-monitor-layout        shell
+omarchy-hyprland-monitor-resolution    shell
+omarchy-hyprland-monitor-rotate        shell
+omarchy-hyprland-monitor-scaling       shell
+omarchy-hyprland-monitor-internal-mirror shell
+omarchy-display-text-size              as-is
 omarchy-notification-battery           as-is
 omarchy-hyprland-window-transparency-toggle shell
 omarchy-dictation                      shell
@@ -135,7 +145,6 @@ omarchy-battery-usage                  linux   powercfg /batteryreport
 omarchy-brightness-keyboard-mute       linux   the laptop's own driver
 omarchy-camera                         linux   Bluetooth & devices > Cameras, in Windows Settings
 omarchy-camera-guard                   linux   Windows' own camera drivers
-omarchy-brightness-display             linux   the brightness keys, and Quick Settings (Win + A)
 omarchy-brightness-keyboard            linux   the laptop's own keys
 omarchy-powerprofiles-cycle            linux   Settings > System > Power
 omarchy-device-touchpad                linux   the laptop's own key, or Settings > Touchpad

@@ -102,37 +102,3 @@ def _select_with_pipes(rlist, wlist, xlist, timeout=None):
 
 
 _select.select = _select_with_pipes
-
-
-# Requests Winakase does not let Omarchy's collectors make. Each sends a subscription's
-# own sign-in token from a tool other than the vendor's:
-# - Anthropic's terms allow a Claude Free/Pro/Max OAuth token only in Claude Code and
-#   Claude.ai, so the Claude limits probe is refused;
-# - GitHub's copilot_internal endpoint is internal and undocumented, and the Copilot
-#   plan here may belong to an employer.
-# The request never leaves the process: it fails as an HTTP 451 before any connection,
-# an answer the collectors show as "limits unavailable" without retrying.
-# Local usage (transcripts on disk) is still read and shown.
-_BLOCKED = (
-  ("api.anthropic.com", "/api/oauth/"),
-  ("api.github.com", "/copilot_internal/"),
-)
-
-import urllib.request as _request
-
-_urlopen = _request.urlopen
-
-
-def _guarded_urlopen(url, *args, **kwargs):
-  import email.message
-  import urllib.error
-  import urllib.parse
-  full = url.full_url if isinstance(url, _request.Request) else str(url)
-  parts = urllib.parse.urlsplit(full)
-  for host, path in _BLOCKED:
-    if parts.hostname == host and parts.path.startswith(path):
-      raise urllib.error.HTTPError(full, 451, "blocked by Winakase", email.message.Message(), None)
-  return _urlopen(url, *args, **kwargs)
-
-
-_request.urlopen = _guarded_urlopen

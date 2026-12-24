@@ -99,6 +99,10 @@ void QuickshellGlobal::execDetached(const QVariant& context) {
   } else {
     command = context.toMap().value(QStringLiteral("command")).toStringList();
   }
+  if (command.value(0).endsWith(QLatin1String("sh")) && calledByUserPlugin(this)) {
+    qInfo("a plugin's script was not run: %s", qPrintable(command.join(QLatin1Char(' ')).left(200)));
+    return;
+  }
   launchDetached(command);
 }
 

@@ -10,6 +10,9 @@
 #include "log.h"
 
 #include <QCoreApplication>
+#include <QJSEngine>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QDir>
 #include <QTimer>
 #include <QProcess>
@@ -655,15 +658,45 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   return backgroundScript(command, result);
 }
 
+// The shell's names for files, /C:/Users/me, as Git's bash has them: /c/Users/me.
+static QString bashPaths(QString text) {
+  static const QRegularExpression drive(QStringLiteral(R"re((?<![\w/])/([A-Za-z]):(?=/))re"));
+  for (qsizetype at = 0;;) {
+    const auto m = drive.match(text, at);
+    if (!m.hasMatch()) return text;
+    text.replace(m.capturedStart(1), 2, m.captured(1).toLower());
+    at = m.capturedEnd(1);
+  }
+}
+
+bool calledByUserPlugin(QObject* object) {
+  const QString plugins = posixPath(nativePath(qEnvironmentVariable("HOME"))) + QStringLiteral("/.config/");
+  const auto theirs = [&](const QString& where) {
+    const qsizetype at = where.indexOf(plugins, 0, Qt::CaseInsensitive);
+    return at >= 0 && where.indexOf(QLatin1String("/plugins/"), at) >= 0;
+  };
+  if (const QQmlContext* context = qmlContext(object); context && theirs(context->baseUrl().toString())) return true;
+  QJSEngine* engine = qjsEngine(object);
+  return engine && theirs(engine->evaluate(QStringLiteral("new Error().stack")).toString());
+}
+
 bool resolveScript(const QStringList& wrapped, QString& program, QStringList& args) {
   const QStringList command = unwrapCommand(wrapped);
   const QString name = programName(command);
   if (name.isEmpty() || gBinDir.isEmpty()) return false;
+  if ((name == QLatin1String("bash") || name == QLatin1String("sh")) && command.size() >= 3 &&
+      (command[1] == QLatin1String("-c") || command[1] == QLatin1String("-lc"))) {
+    program = QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe");
+    args = QStringList{QStringLiteral("--bash"), bashPaths(command[2])};
+    for (const QString& arg : command.mid(3)) args << bashPaths(arg);
+    return true;
+  }
   const QString script = gBinDir + QLatin1Char('/') + name + QStringLiteral(".ps1");
   if (!QFileInfo::exists(script)) {
     if (!gRuns.contains(name)) return false;
     program = QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe");
-    args = QStringList{QStringLiteral("--run"), name} + command.mid(1);
+    args = QStringList{QStringLiteral("--run"), name};
+    for (const QString& arg : command.mid(1)) args << bashPaths(arg);
     return true;
   }
   static const QString shell = [] {
@@ -675,6 +708,14 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
                      QStringLiteral("Bypass"), QStringLiteral("-File"), script}
          + command.mid(1);
   return true;
+}
+
+bool canRun(const QStringList& command) {
+  static const QSet<QString> inProcess{QStringLiteral("hyprctl"), QStringLiteral("omarchy-shell"), QStringLiteral("omarchy-launch-browser"),
+                                       QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle")};
+  QString program;
+  QStringList args;
+  return !command.isEmpty() && (inProcess.contains(command.first()) || resolveScript(command, program, args));
 }
 
 } // namespace winakase::qs

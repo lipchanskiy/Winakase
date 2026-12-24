@@ -255,6 +255,16 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
       return false;
     }
     synthesizeQmldirs(out.shell);
+    // A checkout on Windows has CR LF; bash takes the CR for a part of the line.
+    for (QDirIterator it(out.omarchy, {QStringLiteral("*.sh")}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
+      QFile f(it.next());
+      if (!f.open(QIODevice::ReadWrite)) continue;
+      QByteArray text = f.readAll();
+      if (!text.contains("\r\n")) continue;
+      text.replace("\r\n", "\n");
+      f.resize(0);
+      f.write(text);
+    }
     if (QFile f(stampFile); f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write((stamp + QLatin1Char('\n')).toUtf8());
   }
 

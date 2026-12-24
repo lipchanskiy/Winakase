@@ -21,7 +21,10 @@ constexpr DWORD kMaxRequest = 1024 * 1024;
 inline std::wstring pipeName() {
   DWORD session = 0;
   ProcessIdToSessionId(GetCurrentProcessId(), &session);
-  return L"\\\\.\\pipe\\Winakase.Shell." + std::to_wstring(session);
+  // WINAKASE_INSTANCE: a test shell beside the user's (tools/test/headless.sh).
+  wchar_t instance[64] = {};
+  GetEnvironmentVariableW(L"WINAKASE_INSTANCE", instance, 64);
+  return L"\\\\.\\pipe\\Winakase.Shell." + std::to_wstring(session) + instance;
 }
 
 } // namespace winakase::bridge

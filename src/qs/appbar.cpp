@@ -1,5 +1,7 @@
 #include "appbar.h"
 
+#include <QGuiApplication>
+
 #include <algorithm>
 
 #include "wm/wm.h"
@@ -106,6 +108,7 @@ void AppBar::stepDown(bool down) {
 }
 
 void AppBar::sinkToDesktop(quintptr id, bool background) {
+  if (QGuiApplication::platformName() == QLatin1String("offscreen")) return;
   // Background-layer windows first (lowest), then bottom-layer ones.
   static QList<QPair<HWND, bool>> windows;
   const auto hwnd = reinterpret_cast<HWND>(id);
@@ -222,6 +225,7 @@ void AppBar::fitToWorkArea(quintptr id) {
 
 
 QRect AppBar::reserve(Edge edge, const QRect& rect, QScreen* screen) {
+  if (QGuiApplication::platformName() == QLatin1String("offscreen")) return rect; // a test shell: no real windows
   APPBARDATA abd{};
   abd.cbSize = sizeof(abd);
   abd.hWnd = reinterpret_cast<HWND>(mWindow->winId());

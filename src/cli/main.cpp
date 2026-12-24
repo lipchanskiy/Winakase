@@ -5,6 +5,7 @@
 //   winakase start             start the desktop
 //   winakase --quit, --restore, ...   winakase-shell's own switches
 //   winakase --run <command...>       one command by its file name, for the shell itself
+//   winakase --bash <script> [args...]  a script of the shell's QML, likewise
 //   winakase --in-shell <command...>  ask the running shell (hyprctl, omarchy-shell)
 //
 // Plain Win32: it starts for every command, so it loads nothing it can do without.
@@ -64,20 +65,35 @@ void appendArgument(std::wstring& line, const std::wstring& arg) {
   line += L'"';
 }
 
-int run(const Strings& command, bool wait = true) {
+// With `together`, ending this process ends the child too: the shell stops a command by
+// stopping what it started. What a script leaves running when it ends by itself stays.
+int run(const Strings& command, bool wait = true, bool together = false) {
   std::wstring line;
   for (const auto& arg : command) appendArgument(line, arg);
   STARTUPINFOW startup{sizeof(startup)};
   PROCESS_INFORMATION process{};
   // Ctrl+C is the child's to handle; this process waits for what it makes of it.
   if (wait) SetConsoleCtrlHandler([](DWORD event) -> BOOL { return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT; }, TRUE);
-  if (!CreateProcessW(command[0].c_str(), line.data(), nullptr, nullptr, wait, wait ? 0 : DETACHED_PROCESS, nullptr, nullptr, &startup, &process)) {
+  if (!CreateProcessW(command[0].c_str(), line.data(), nullptr, nullptr, wait, (wait ? 0 : DETACHED_PROCESS) | (together ? CREATE_SUSPENDED : 0), nullptr, nullptr, &startup, &process)) {
     std::fwprintf(stderr, L"winakase: cannot start %ls (error %lu)\n", command[0].c_str(), GetLastError());
     return 126;
   }
   DWORD code = 0;
+  HANDLE job = nullptr;
+  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+  if (together) {
+    job = CreateJobObjectW(nullptr, nullptr);
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+    AssignProcessToJobObject(job, process.hProcess);
+    ResumeThread(process.hThread);
+  }
   if (wait) {
     WaitForSingleObject(process.hProcess, INFINITE);
+    if (job) {
+      limits.BasicLimitInformation.LimitFlags = 0;
+      SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits));
+    }
     GetExitCodeProcess(process.hProcess, &code);
   }
   CloseHandle(process.hThread);
@@ -172,7 +188,7 @@ int wmain(int argc, wchar_t** argv) {
     std::fputs("winakase runs Omarchy's commands in the bash of Git for Windows, which isn't installed.\n", stderr);
     DWORD mode = 0;
     // Asks in a terminal only: a script can't answer.
-    if (first != L"--run" && GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode) && GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &mode)) {
+    if (first != L"--run" && first != L"--bash" && GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode) && GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &mode)) {
       std::fputs("Install it now, for you only? [y/N] ", stderr);
       const wint_t answer = std::getwchar();
       if ((answer == L'y' || answer == L'Y') && winakase::git::install(false)) bash = winakase::git::findBash();
@@ -186,7 +202,7 @@ int wmain(int argc, wchar_t** argv) {
   if (!SearchPathW(nullptr, L"pwsh.exe", nullptr, MAX_PATH, pwsh, nullptr)) SearchPathW(nullptr, L"powershell.exe", nullptr, MAX_PATH, pwsh, nullptr);
 
   // From the shell it is set already, and HOME is the shell's.
-  if (first != L"--run") SetEnvironmentVariableW(L"WINAKASE_USER_HOME", env(L"HOME").empty() ? nullptr : env(L"HOME").c_str());
+  if (first != L"--run" && first != L"--bash") SetEnvironmentVariableW(L"WINAKASE_USER_HOME", env(L"HOME").empty() ? nullptr : env(L"HOME").c_str());
   SetEnvironmentVariableW(L"HOME", unixPath(home).c_str());
   // The shell's copy, with Winakase's menu and branding; the original before its first start.
   std::wstring omarchy = data + L"\\stage\\omarchy";
@@ -207,18 +223,18 @@ int wmain(int argc, wchar_t** argv) {
   SetEnvironmentVariableW(L"PATH", (commands + L";" + tools + L";" + env(L"PATH")).c_str());
 
   Strings command{bash, L"--noprofile", L"--norc"};
+  const bool forShell = first == L"--run" || first == L"--bash";
   if (first == L"--run") {
     if (args.size() < 2 || args[1].find_first_of(L"\\/:") != std::wstring::npos) return 2;
     command.push_back(unixPath(commands + L"\\" + args[1]));
-    // The shell's own names for files, /C:/Users/me.
-    for (size_t i = 2; i < args.size(); i++) {
-      const std::wstring& a = args[i];
-      const bool file = a.size() > 3 && a[0] == L'/' && iswalpha(a[1]) && a[2] == L':' && a[3] == L'/';
-      command.push_back(file ? unixPath(a.substr(1)) : a);
-    }
+    command.insert(command.end(), args.begin() + 2, args.end());
+  } else if (first == L"--bash") {
+    if (args.size() < 2) return 2;
+    command.push_back(L"-c");
+    command.insert(command.end(), args.begin() + 1, args.end());
   } else {
     command.push_back(unixPath(commands + L"\\omarchy"));
     command.insert(command.end(), args.begin(), args.end());
   }
-  return run(command);
+  return run(command, true, forShell);
 }

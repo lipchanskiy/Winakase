@@ -7,13 +7,17 @@
 //     arguments and output contract as Omarchy's bin/<name>.
 //  3. Omarchy's own script, where windows/commands.txt says it runs as it is, through
 //     winakase.exe: the same as from a terminal.
-//  4. Anything else is recorded and fails like a missing command (exit 127).
+//  4. The small bash scripts in the shell's QML (bash -c "..."), in Git's bash. What they
+//     call that Windows lacks isn't found, as on a Linux without it.
+//  5. Anything else is recorded and fails like a missing command (exit 127).
 
 #include <QByteArray>
 #include <QString>
 #include <QStringList>
 
 #include <functional>
+
+class QObject;
 
 namespace winakase::qs {
 
@@ -40,5 +44,12 @@ void setIpcCall(IpcCall call);
 void launchDetached(const QStringList& command);
 
 bool resolveScript(const QStringList& command, QString& program, QStringList& args);
+
+// Whether the command has an answer here: in-process, a Windows script or Omarchy's own.
+bool canRun(const QStringList& command);
+
+// Whether a plugin that isn't Omarchy's or Winakase's own is running the JavaScript that
+// called: its scripts don't run until the user can agree to them.
+bool calledByUserPlugin(QObject* object);
 
 } // namespace winakase::qs

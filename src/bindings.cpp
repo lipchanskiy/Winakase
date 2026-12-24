@@ -107,47 +107,47 @@ void setupBindings(wm::Hotkeys& hotkeys, wm::WindowManager& wm, const QString& o
   }
   qInfo("bindings: %d window hotkeys from Omarchy's bindings", dispatchers);
 
-  // Command bindings, o.bind("<chord>", "<description>", "<command line>"), for the
-  // commands that have a Windows implementation; the others would only swallow the keys.
-  static const QRegularExpression commandBind(
-      QStringLiteral(R"re(o\.bind\(\s*"([^"]+)"\s*,\s*"([^"]*)"\s*,\s*"([^"]+)"\s*\))re"));
-  int commands = 0;
+  // Bindings that run a command: written out, o.bind("<chord>", "<description>", "<line>"),
+  // or short for one of Omarchy's (helpers.lua): { omarchy = "browser" }, { tui = "btop" },
+  // o.bind_toggle(..., "bar"), o.launch_terminal(). A key is taken only when its command
+  // runs here; the others would only swallow it.
+  static const QRegularExpression commandBind(QStringLiteral(
+      R"re(o\.(bind|bind_toggle)\(\s*"([^"]+)"\s*,\s*"([^"]*)"\s*,\s*(?:"([^"]+)"|(o\.launch_terminal\(\))|\{\s*(omarchy|tui|audio|brightness)\s*=\s*"([^"]+)"(\s*,\s*focus\s*=\s*true)?\s*\})\s*[,)])re"));
+  // Key names looked up for the keyboard's layout: Windows' virtual keys are by name.
+  static const QRegularExpression keyLookup(QStringLiteral(R"re("\s*\.\.\s*keyboard\.key\("(\w+)"\))re"));
+  int commands = 0, missing = 0;
   for (const auto& name : dir.entryList({QStringLiteral("*.lua")}, QDir::Files)) {
     QFile file(dir.filePath(name));
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
-    const QString text = QString::fromUtf8(file.readAll());
+    const QString text = QString::fromUtf8(file.readAll()).replace(keyLookup, QStringLiteral("\\1\""));
     for (auto it = commandBind.globalMatch(text); it.hasNext();) {
       const auto m = it.next();
-      const QStringList argv = QProcess::splitCommand(m.captured(3));
-      QString program;
-      QStringList args;
-      // A script of ours, or a command the shell runs in-process.
-      static const QStringList inProcess{QStringLiteral("omarchy-hyprland-workspace-layout-toggle")};
-      if (argv.isEmpty() || (!qs::resolveScript(argv, program, args) && !inProcess.contains(argv.first()))) continue;
-      commands += hotkeys.bind(m.captured(1), m.captured(2), [argv] { qs::launchDetached(argv); });
+      const QString kind = m.captured(6), value = m.captured(7);
+      QString line = m.captured(4);
+      if (m.captured(1) == QLatin1String("bind_toggle")) line = QStringLiteral("omarchy-toggle-") + line;
+      else if (!m.captured(5).isEmpty()) line = QStringLiteral("omarchy-launch-terminal");
+      else if (kind == QLatin1String("omarchy")) line = QStringLiteral("omarchy-launch-") + value;
+      else if (kind == QLatin1String("audio")) line = QStringLiteral("omarchy-audio-output-volume ") + value;
+      else if (kind == QLatin1String("brightness")) line = QStringLiteral("omarchy-brightness-display ") + (value == QLatin1String("raise") ? QStringLiteral("+5%") : QStringLiteral("5%-"));
+      else if (kind == QLatin1String("tui")) line = (m.captured(8).isEmpty() ? QStringLiteral("omarchy-launch-tui ") : QStringLiteral("omarchy-launch-or-focus-tui ")) + value;
+      QStringList argv = QProcess::splitCommand(line);
+      if (!qs::canRun(argv)) {
+        missing++;
+        continue;
+      }
+      if (line.contains(QLatin1String("||")) || line.contains(QLatin1String("&&")) || line.contains(QLatin1Char('|')))
+        argv = {QStringLiteral("bash"), QStringLiteral("-c"), line};
+      commands += hotkeys.bind(m.captured(2), m.captured(3), [argv] { qs::launchDetached(argv); });
     }
   }
-  // Omarchy's own launchers, o.bind(..., { omarchy = "browser" }) for omarchy-launch-browser,
-  // and o.launch_terminal() for omarchy-launch-terminal: the ones with a Windows script.
-  static const QRegularExpression launcherBind(
-      QStringLiteral(R"re(o\.bind\(\s*"([^"]+)"\s*,\s*"([^"]*)"\s*,\s*(?:\{\s*omarchy\s*=\s*"([^"]+)"\s*\}|o\.launch_terminal\(\))\s*[,)])re"));
-  for (const auto& name : dir.entryList({QStringLiteral("*.lua")}, QDir::Files)) {
-    QFile file(dir.filePath(name));
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
-    const QString text = QString::fromUtf8(file.readAll());
-    for (auto it = launcherBind.globalMatch(text); it.hasNext();) {
-      const auto m = it.next();
-      const QString what = m.captured(3).isEmpty() ? QStringLiteral("terminal") : m.captured(3);
-      const QStringList argv = QProcess::splitCommand(QStringLiteral("omarchy-launch-") + what);
-      QString program;
-      QStringList args;
-      // A script of ours, or a launcher the shell runs in-process.
-      static const QStringList inProcess{QStringLiteral("omarchy-launch-browser")};
-      if (argv.isEmpty() || (!qs::resolveScript(argv, program, args) && !inProcess.contains(argv.first()))) continue;
-      commands += hotkeys.bind(m.captured(1), m.captured(2), [argv] { qs::launchDetached(argv); });
-    }
+  qInfo("bindings: %d command hotkeys, %d more whose command doesn't run on Windows yet", commands, missing);
+
+  // utilities.lua binds these in a loop: SUPER + CTRL + 1..9 open the bar's panels in order.
+  for (int panel = 1; panel <= 9; panel++) {
+    hotkeys.bind(QStringLiteral("SUPER + CTRL + code:%1").arg(panel + 9), QStringLiteral("Bar panel %1").arg(panel), [panel] {
+      qs::launchDetached({QStringLiteral("omarchy-shell"), QStringLiteral("-q"), QStringLiteral("shell"), QStringLiteral("togglePanelAt"), QStringLiteral("right"), QString::number(panel)});
+    });
   }
-  qInfo("bindings: %d command hotkeys with a Windows implementation", commands);
 
   // Shell calls, o.bind(..., { ipc = "<target>.<function>" }): Omarchy runs
   // `omarchy-shell <target> <function>`; here the hotkey calls the shell's IpcHandler.

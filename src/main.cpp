@@ -156,7 +156,7 @@ int main(int argc, char* argv[]) {
   // threads and 100 MB and more.
   if (!qEnvironmentVariableIsSet("QSG_RENDER_LOOP") && qEnvironmentVariable("WINAKASE_SHARED_DEVICE") != QLatin1String("0"))
     qputenv("QSG_RENDER_LOOP", "basic");
-  QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
+  QQuickWindow::setGraphicsApi(qEnvironmentVariable("QT_QPA_PLATFORM") == QLatin1String("offscreen") ? QSGRendererInterface::Software : QSGRendererInterface::Direct3D11);
   QGuiApplication app(argc, argv);
   app.setApplicationName(QStringLiteral("winakase-shell"));
   app.setQuitOnLastWindowClosed(false);
@@ -232,8 +232,11 @@ int main(int argc, char* argv[]) {
   }
   // One shell per user session: a second one would fight the first for the windows, the
   // hotkeys and the taskbar. The mutex is held until the process ends, a crash included.
-  constexpr const wchar_t* kInstanceMutex = L"Local\\Winakase.Shell";
-  constexpr const wchar_t* kQuitEvent = L"Local\\Winakase.Quit";
+  // Except a test one without a screen (tools/test/headless.sh), which takes neither.
+  const std::wstring instance = QGuiApplication::platformName() == QLatin1String("offscreen") ? qEnvironmentVariable("WINAKASE_INSTANCE").toStdWString() : std::wstring();
+  const std::wstring instanceMutex = L"Local\\Winakase.Shell" + instance, quitEvent = L"Local\\Winakase.Quit" + instance;
+  const wchar_t* kInstanceMutex = instanceMutex.c_str();
+  const wchar_t* kQuitEvent = quitEvent.c_str();
   if (cli.isSet(QStringLiteral("quit"))) {
     HANDLE quit = OpenEventW(EVENT_MODIFY_STATE, FALSE, kQuitEvent);
     HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, kInstanceMutex);
@@ -329,7 +332,7 @@ int main(int argc, char* argv[]) {
 
   wm::WindowManager windowManager(gJournal);
   wm::Hotkeys hotkeys;
-  const bool manageWindows = !cli.isSet(QStringLiteral("no-wm"));
+  const bool manageWindows = !cli.isSet(QStringLiteral("no-wm")) && QGuiApplication::platformName() != QLatin1String("offscreen");
   if (manageWindows) windowManager.start();
   qs::Hyprland hyprland(&windowManager);
   qs::registerHyprland(&hyprland);
@@ -418,11 +421,12 @@ int main(int argc, char* argv[]) {
     });
   }
 
-  if (manageWindows) {
+  // A test shell without a screen has the bindings too, to list and run, but not the keys.
+  if (manageWindows || QGuiApplication::platformName() == QLatin1String("offscreen")) {
     setupBindings(hotkeys, windowManager, paths.omarchy, [&engine]() -> QObject* {
       return engine.rootObjects().isEmpty() ? nullptr : engine.rootObjects().first();
     });
-    hotkeys.start();
+    if (manageWindows) hotkeys.start();
     if (qEnvironmentVariableIsSet("WINAKASE_SELFTEST")) QTimer::singleShot(3000, &app, runSelfTest);
   }
   // Testing aid: run one command (a JSON argv) through Quickshell.execDetached's path.

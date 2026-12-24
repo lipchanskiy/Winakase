@@ -642,6 +642,16 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     result.out = posixPath(path).toUtf8() + '\n';
     return true;
   }
+  // bash -c '[[ -f $HOME/... ]] && echo yes || echo no': the shell's flags, such as the
+  // hidden bar's.
+  if (name == QLatin1String("bash") && command.size() == 3 && command[1] == QLatin1String("-c")) {
+    static const QRegularExpression flag(QStringLiteral(R"re(^\[\[ -f "?\$HOME/([\w./-]+)"? \]\] && echo yes \|\| echo no$)re"));
+    if (const auto m = flag.match(command[2].trimmed()); m.hasMatch()) {
+      const QFileInfo file(nativePath(qEnvironmentVariable("HOME")) + QLatin1Char('/') + m.captured(1));
+      result.out = file.isFile() ? "yes\n" : "no\n";
+      return true;
+    }
+  }
   return backgroundScript(command, result);
 }
 

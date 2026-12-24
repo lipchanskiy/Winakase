@@ -17,7 +17,7 @@ add_executable(winakase-shell
   src/paths.cpp src/paths.h
   src/bindings.cpp src/bindings.h
   src/bridge.cpp src/bridge.h src/bridge_protocol.h
-  src/clicommands.cpp src/clicommands.h src/userkeys.cpp src/userkeys.h
+  src/clicommands.cpp src/clicommands.h src/userkeys.cpp src/userkeys.h src/record.cpp src/record.h
   src/gitoffer.cpp src/gitoffer.h src/git_bash.h
   src/selftest.cpp src/selftest.h
   src/stage.cpp src/stage.h
@@ -65,4 +65,5 @@ target_compile_definitions(winakase PRIVATE WINAKASE_SOURCE_DIR="${CMAKE_SOURCE_
 set_target_properties(winakase PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 target_link_libraries(winakase PRIVATE advapi32)
 
-target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 shlwapi d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp advapi32 magnification)
+target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 shlwapi d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp advapi32 magnification
+  mfplat mfreadwrite mf mfuuid strmiids dxgi winmm windowscodecs)

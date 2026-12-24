@@ -5,6 +5,7 @@
 // API, and records every external command the shell runs.
 
 #include "bindings.h"
+#include "record.h"
 #include "userkeys.h"
 #include "bridge.h"
 #include "clicommands.h"
@@ -58,6 +59,8 @@
 #include <cstdio>
 #include <windows.h>
 #include <psapi.h>
+#include <shellapi.h>
+#include <cstring>
 #include <tlhelp32.h>
 
 using namespace winakase;
@@ -144,6 +147,11 @@ void captureWindows(const QString& dir) {
 } // namespace
 
 int main(int argc, char* argv[]) {
+  if (argc > 1 && !std::strcmp(argv[1], "--record")) {
+    int count = 0;
+    wchar_t** words = CommandLineToArgvW(GetCommandLineW(), &count);
+    return recordMain(count, words);
+  }
   // A GUI build run from a terminal (--restore, --icon-test): print to that terminal.
   if (!GetConsoleWindow() && GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN && AttachConsole(ATTACH_PARENT_PROCESS)) {
     // stdout/stderr are #undef-ed by qs/io.h (Quickshell names); the CRT streams directly.

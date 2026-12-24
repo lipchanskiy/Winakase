@@ -108,6 +108,7 @@ hyprctl                                shell
 omarchy-capture-screenshot             shell
 omarchy-capture-text                   shell
 omarchy-capture-color                  shell
+omarchy-capture-screenrecording        shell
 omarchy-shell                          shell
 omarchy-launch-browser                 shell
 omarchy-launch-webapp                  shell

@@ -655,7 +655,7 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   if (menuGuards(command, result)) return true;
   if (name.startsWith(QLatin1String("omarchy-capture-"))) {
     QString error;
-    if (capture::run(QStringList{name} + command.mid(1), error)) {
+    if (capture::run(QStringList{name} + command.mid(1), result.exitCode, error)) {
       if (!error.isEmpty()) {
         qWarning("capture: %s", qPrintable(error));
         result.err = "winakase: " + error.toUtf8() + '\n';
@@ -869,7 +869,7 @@ bool canRun(const QStringList& command) {
                                        QStringLiteral("omarchy-launch-webapp"), QStringLiteral("omarchy-audio-output-volume"), QStringLiteral("omarchy-input-method"),
                                        QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle"),
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),
-                                       QStringLiteral("omarchy-capture-color")};
+                                       QStringLiteral("omarchy-capture-color"), QStringLiteral("omarchy-capture-screenrecording")};
   QString program;
   QStringList args;
   return !command.isEmpty() && (inProcess.contains(command.first()) || resolveScript(command, program, args));

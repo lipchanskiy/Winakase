@@ -65,8 +65,8 @@ row("appearance.workspace-layout.floating", "Floating", G["float"], action="omar
 row("trigger.capture", "Capture", G["camera"])
 for id in ["screenshot", "text", "color"]:
     row("trigger.capture." + id, omarchy["trigger.capture." + id]["label"], action=omarchy["trigger.capture." + id]["action"])
-row("trigger.capture.screenrecord", "Screenrecord", G["video"], description="Snipping Tool",
-    action="winakase-open app Microsoft.ScreenSketch_8wekyb3d8bbwe!App")
+for id in ["", ".stop", ".no-audio", ".desktop-audio", ".microphone"]:
+    items["trigger.capture.screenrecord" + id] = dict(omarchy["trigger.capture.screenrecord" + id])
 for id in ["", ".set", ".show", ".clear"]:
     items["trigger.reminder" + id] = dict(omarchy["trigger.reminder" + id])
 for id in ["", ".idle-lock-on", ".idle-lock-off", ".notifications-on", ".notifications-off"]:

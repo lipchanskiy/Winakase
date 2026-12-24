@@ -19,18 +19,24 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QLocale>
 #include <QPointer>
+#include <QProcess>
 #include <QRasterWindow>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QStandardPaths>
 
 #include <functional>
+#include <memory>
 #include <thread>
 
 #include <windows.h>
@@ -50,6 +56,7 @@ struct Picked {
   QImage image;
   QString app;
   QColor color;
+  QRect rect; // physical pixels of the desktop
 };
 using Done = std::function<void(const Picked&)>;
 
@@ -220,6 +227,7 @@ private:
     Picked picked;
     picked.image = mFrozen.copy(rect);
     picked.app = app;
+    picked.rect = rect.translated(mPhysical.topLeft());
     gSession->finish(picked);
   }
   void label(QPainter& p, qreal scale, const QString& text, QPoint at) {
@@ -411,10 +419,97 @@ void keep(const Picked& picked, bool copy, bool save) {
                   QStringLiteral("--action"), QStringLiteral("Edit"), QStringLiteral("winakase-open"), QStringLiteral("edit"), path});
 }
 
+// ---------------------------------------------------------------- recording
+
+QPointer<QProcess> gRecorder;
+
+void refreshIndicator() { launchDetached({QStringLiteral("omarchy-shell"), QStringLiteral("-q"), QStringLiteral("omarchy.indicators"), QStringLiteral("refresh")}); }
+
+void recordPart(const QRect& rect, const QStringList& sounds) {
+  if (gRecorder || rect.isEmpty()) return;
+  QString dir = nativePath(qEnvironmentVariable("OMARCHY_SCREENRECORD_DIR"));
+  if (dir.isEmpty()) dir = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+  const QString file = QStringLiteral("%1/screenrecording-%2.mp4").arg(dir, QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd_HH-mm-ss")));
+  const QString thumbnail = nativePath(qEnvironmentVariable("XDG_RUNTIME_DIR")) + QStringLiteral("/recording.png");
+  const auto failed = [](const QString& why) {
+    qWarning("capture: recording failed: %s", qPrintable(why));
+    launchDetached({QStringLiteral("omarchy-notification-send"), QStringLiteral("-u"), QStringLiteral("critical"), QStringLiteral("Screen recording failed"), why});
+  };
+  if (!QDir().mkpath(dir)) return failed(QDir::toNativeSeparators(dir));
+  QFile::remove(thumbnail);
+  auto* process = new QProcess(qApp);
+  gRecorder = process;
+  process->setProgram(QCoreApplication::applicationFilePath());
+  process->setArguments(QStringList{QStringLiteral("--record"), QDir::toNativeSeparators(file), QDir::toNativeSeparators(thumbnail), QString::number(rect.x()),
+                                    QString::number(rect.y()), QString::number(rect.width()), QString::number(rect.height())} + sounds);
+  auto clock = std::make_shared<QElapsedTimer>();
+  QObject::connect(process, &QProcess::readyReadStandardOutput, process, [clock] {
+    if (!clock->isValid()) clock->start(); // "recording"
+  });
+  QObject::connect(process, &QProcess::finished, process, [process, clock, file, thumbnail, failed](int code, QProcess::ExitStatus status) {
+    gRecorder = nullptr;
+    process->deleteLater();
+    refreshIndicator();
+    const QString said = QString::fromLocal8Bit(process->readAllStandardError()).trimmed();
+    if (!said.isEmpty()) qInfo("capture: recorder: %s", qPrintable(said));
+    if (code || status != QProcess::NormalExit) {
+      if (!clock->isValid()) QFile::remove(file); // nothing in it
+      return failed(said);
+    }
+    const qint64 seconds = clock->isValid() ? clock->elapsed() / 1000 : 0;
+    const QString details = QStringLiteral("%1:%2, %3").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0')).arg(QLocale::c().formattedDataSize(QFileInfo(file).size(), 1, QLocale::DataSizeSIFormat));
+    launchDetached({QStringLiteral("omarchy-notification-send"), QStringLiteral("-t"), QStringLiteral("10000"), QStringLiteral("--image"), posixPath(thumbnail),
+                    QStringLiteral("Screen recording saved"), details, QStringLiteral("--action"), QStringLiteral("Open"), QStringLiteral("winakase-open"), QDir::toNativeSeparators(file)});
+  });
+  QObject::connect(process, &QProcess::errorOccurred, process, [process, failed](QProcess::ProcessError error) {
+    if (error != QProcess::FailedToStart) return;
+    gRecorder = nullptr;
+    process->deleteLater();
+    failed(process->errorString());
+  });
+  // The shell going away ends the recording properly, not in the middle of the file.
+  QObject::connect(qApp, &QCoreApplication::aboutToQuit, process, [process] {
+    process->disconnect();
+    process->closeWriteChannel();
+    process->waitForFinished(8000);
+  });
+  process->start();
+  refreshIndicator();
+}
+
 } // namespace
 
-bool run(const QStringList& command, QString& error) {
+bool run(const QStringList& command, int& exitCode, QString& error) {
   const QString name = command.value(0);
+  if (name == QLatin1String("omarchy-capture-screenrecording")) {
+    const bool stop = command.contains(QStringLiteral("--stop-recording"));
+    if (command.contains(QStringLiteral("--status")) || (stop && !gRecorder)) {
+      exitCode = gRecorder ? 0 : 1;
+      return true;
+    }
+    if (gRecorder) {
+      gRecorder->write("\n");
+      return true;
+    }
+    if (gSession) {
+      gSession->finish({});
+      return true;
+    }
+    QStringList sounds;
+    for (const QString& arg : command.mid(1)) {
+      if (arg == QLatin1String("--with-desktop-audio")) sounds << QStringLiteral("desktop");
+      else if (arg == QLatin1String("--with-microphone-audio")) sounds << QStringLiteral("microphone");
+      else if (arg != QLatin1String("--fullscreen")) error = arg + QStringLiteral(" is not supported on Windows");
+    }
+    if (!error.isEmpty()) return true;
+    if (command.contains(QStringLiteral("--fullscreen"))) {
+      auto* wm = wm::WindowManager::instance();
+      if (wm && !wm->monitors().isEmpty()) recordPart(monitorRects().value(wm->monitors()[wm->focusedMonitor()].name), sounds);
+      return true;
+    }
+    pick(false, [sounds](const Picked& p) { recordPart(p.rect, sounds); }, error);
+    return true;
+  }
   const bool shot = name == QLatin1String("omarchy-capture-screenshot"), text = name == QLatin1String("omarchy-capture-text");
   if (!shot && !text && name != QLatin1String("omarchy-capture-color")) return false;
   if (gSession) {

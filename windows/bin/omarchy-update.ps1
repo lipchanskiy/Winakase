@@ -88,7 +88,8 @@ try {
 } catch { Write-Host 'Windows Update gives no answer' -ForegroundColor Yellow; $failed.Add('Windows') }
 
 Write-Step 'Winakase'
-& (Join-Path $PSScriptRoot 'omarchy-update-available.ps1')
+& (Join-Path $PSScriptRoot 'winakase-release.ps1') check
+if (-not $LASTEXITCODE) { Invoke-Step 'Its new version' { & (Join-Path $PSScriptRoot 'winakase-release.ps1') install } }
 
 ''
 if ($failed.Count) { Write-Host "Not everything was updated: $($failed -join ', '). See above." -ForegroundColor Yellow }

@@ -1,0 +1,7 @@
+#!/bin/bash
+# omarchy:summary=Quit Winakase and start it again, in its new version if one is waiting
+"$WINAKASE_CLI" quit || exit 1
+# An installed one through Windows: a new version waiting for this start registers then.
+app=$("$WINAKASE_PWSH" -NoLogo -NoProfile -Command '$e = $env:WINAKASE_EXE; Get-AppxPackage -Name Winakase | Where-Object { $e.StartsWith($_.InstallLocation, "OrdinalIgnoreCase") } | ForEach-Object PackageFamilyName' | tr -d '\r')
+if [[ -n $app ]]; then explorer.exe "shell:AppsFolder\\$app!Winakase"; else "$WINAKASE_CLI" start; fi
+exit 0

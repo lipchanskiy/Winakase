@@ -245,6 +245,12 @@ row("remove.wallpapers", "Omarchy's Wallpapers", omarchy["install.style.backgrou
 
 # ---------------------------------------------------------------- update
 row("update.everything", "Everything", G["package"], action="omarchy-launch-floating-terminal-with-presentation omarchy-update", description="Apps, the Store, themes, Windows and Winakase")
+row("update.winakase", "Winakase", G["package"], action="omarchy-launch-floating-terminal-with-presentation 'winakase-release install'", description="Its newest version")
+row("update.automatic", "New Versions of Winakase", G["gear"])
+row("update.automatic.on", "Install by Themselves", checked="winakase-updates on", action="omarchy-autoupdate on")
+row("update.automatic.ask", "Tell Me", checked="winakase-updates ask", action="omarchy-autoupdate ask")
+row("update.automatic.off", "Don't Look", checked="winakase-updates off", action="omarchy-autoupdate off")
+row("update.rollback", "Go Back a Version", G["package"], action="omarchy-launch-floating-terminal-with-presentation omarchy-rollback", description="The Winakase before this one")
 settings("update.windows", "Windows Update", "ms-settings:windowsupdate", G["windows"])
 row("update.packages", "Packages", G["package"], action="winakase-pkg upgrade", description="winget, scoop and Chocolatey upgrades")
 settings("update.store", "Store Apps", "ms-windows-store://downloadsandupdates", G["store"])

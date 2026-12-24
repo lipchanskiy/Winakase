@@ -1,0 +1,3 @@
+#!/bin/bash
+# omarchy:summary=Go back to the version of Winakase before this one
+exec "$WINAKASE_PWSH" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$WINAKASE_SCRIPTS/winakase-release.ps1" rollback

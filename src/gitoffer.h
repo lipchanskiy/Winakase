@@ -8,4 +8,8 @@ void offerGit();
 // Omarchy's wallpapers, the same way. Not before Git is there, which themes need.
 void offerWallpapers();
 
+// The same without asking, in the background; with `wallpapers` those after it.
+void installGit(bool wallpapers);
+void fetchWallpapers();
+
 } // namespace winakase

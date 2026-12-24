@@ -73,7 +73,7 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
   the other apps keep the last theme.
 - Claude Code, Herdr and Pi get a theme named after Omarchy, to choose in their own settings.
 - **Appearance › Apps That Follow** leaves an app out. It gets the look back that it had before its first theme.
-- Every theme can have Omarchy's own wallpapers. Winakase asks once whether to download them, about 80 MB from
+- Every theme can have Omarchy's own wallpapers. The first start offers to download them, about 80 MB from
   [Omarchy's repository](https://github.com/omacom/omarchy-themes-backgrounds) (MIT licence), and checks them against
   the sum in Omarchy's package. Without them themes have a plain one drawn in their colours. Later:
   **Install › Style › Omarchy's Wallpapers**, and **Remove** to drop them.
@@ -105,11 +105,20 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
   an administrator) and shows a QR code for a phone to join. Networks that sign in with a user name open Windows
   Settings. Speed tests for the network, against Omarchy's own server, and for the disk.
 - One update for winget and the Store, scoop, Chocolatey, mise, extra themes, Omarchy's wallpapers and Windows:
-  `winakase update`, or **Update › Everything**. `winakase update --check` only lists what there is; a new Winakase
-  is only announced.
+  `winakase update`, or **Update › Everything**. `winakase update --check` only lists what there is.
 - Clipboard history and emoji in Omarchy's panels. The history is a file in your profile; copies that
   password managers mark as secret stay out of it.
 - Reminders, screen zoom, and dictation through Windows' voice typing.
+
+**Coming and going**
+- The first start says what changes and how to leave, before anything changes. It asks there about Git, the wallpapers,
+  starting at sign-in and updates.
+- Winakase looks for its own new version on GitHub once a day, installs it in the background when it is signed by the
+  same maker, and runs it from its next start (`winakase restart winakase`). `winakase autoupdate ask` only tells you, `off`
+  doesn't look; **Update › New Versions of Winakase** is the same.
+- `winakase rollback` goes back to the version you updated from. The one you left doesn't install by itself again.
+- `winakase uninstall` also removes what Winakase keeps outside its package: its data, its agents' skills and its links.
+  It asks before deleting your settings and clipboard history (`--purge`).
 
 **Safe by design.** Hidden workspaces use Windows' own cloaking, the mechanism virtual desktops use, so
 apps keep running normally. Everything the shell changes is journaled and undone on any exit, a crash
@@ -187,7 +196,7 @@ winakase start            start the desktop; `winakase quit` ends it
 ```
 
 Omarchy's scripts run in the bash of [Git for Windows](https://git-scm.com/download/win). If Git isn't installed,
-Winakase asks once whether to install it with winget. jq and gum come with Winakase. Most commands aren't ready
+Winakase offers to install it with winget. jq and gum come with Winakase. Most commands aren't ready
 yet, and say so. `windows/commands.txt` lists what each one is on Windows.
 
 ## How it works

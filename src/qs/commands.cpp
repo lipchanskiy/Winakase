@@ -326,6 +326,7 @@ bool find(const QStringList& args, BuiltinResult& result) {
 //   winakase-has <program>         a program on PATH or in App Paths
 //   winakase-has-wallpapers        Omarchy's, downloaded
 //   winakase-dns <provider>        the DNS servers, as omarchy-dns names them
+//   winakase-updates on|ask|off    whether its own new versions install by themselves
 //   winakase-pkg-manager <name>    winget, scoop or choco is there
 //   winakase-can hibernate|sleep   the power state is available
 //   winakase-default <kind> <name> the default browser or editor is <name>, as
@@ -773,6 +774,10 @@ int guardTerm(QString term, const QStringList& installed) {
     value = currentDefault(arg) == words[2] ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-has-wallpapers")) {
     value = QFileInfo::exists(qEnvironmentVariable("WINAKASE_WALLPAPERS") + QStringLiteral("/version")) ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-updates") && !arg.isEmpty()) { // its own: on, ask, off
+    QFile file(paths().data + QStringLiteral("/updates/mode"));
+    const QString mode = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readLine()).trimmed() : QStringLiteral("on");
+    value = arg == mode ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-dns") && !arg.isEmpty()) {
     value = arg == QLatin1String(dnsProvider()) ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-themed") && themeapps::names().contains(arg)) {

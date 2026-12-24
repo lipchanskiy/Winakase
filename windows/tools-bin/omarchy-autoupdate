@@ -1,0 +1,4 @@
+#!/bin/bash
+# omarchy:summary=Whether new versions of Winakase install by themselves
+# omarchy:args=[on|ask|off]
+exec "$WINAKASE_PWSH" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$WINAKASE_SCRIPTS/winakase-release.ps1" auto "$@"

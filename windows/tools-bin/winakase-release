@@ -1,0 +1,3 @@
+#!/bin/bash
+# Winakase's own versions: windows/bin/winakase-release.ps1.
+exec "$WINAKASE_PWSH" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "$WINAKASE_SCRIPTS/winakase-release.ps1" "$@"

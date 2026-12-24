@@ -13,6 +13,19 @@
 
 namespace winakase {
 
+void fetchWallpapers() { qs::launchDetached({QStringLiteral("winakase-wallpapers"), QStringLiteral("install"), QStringLiteral("--quiet")}); }
+
+static void installGitNow(bool wallpapers) {
+  if (git::install(true) && !git::findBash().empty()) {
+    if (wallpapers) QMetaObject::invokeMethod(QCoreApplication::instance(), fetchWallpapers, Qt::QueuedConnection);
+    return;
+  }
+  if (MessageBoxW(nullptr, L"Git couldn't be installed. Open its download page?", L"Winakase", MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES)
+    ShellExecuteW(nullptr, L"open", git::kDownloadPage, nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void installGit(bool wallpapers) { std::thread([wallpapers] { installGitNow(wallpapers); }).detach(); }
+
 void offerGit() {
   if (!git::findBash().empty()) return;
   const QString asked = paths().data + QStringLiteral("/run/git-asked");
@@ -29,9 +42,7 @@ void offerGit() {
                                    L"Without it the desktop works, but some keys and menu items don't.",
                                    L"Winakase", MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND);
     if (answer != IDYES) return;
-    if (git::install(true) && !git::findBash().empty()) return;
-    if (MessageBoxW(nullptr, L"Git couldn't be installed. Open its download page?", L"Winakase", MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND) == IDYES)
-      ShellExecuteW(nullptr, L"open", git::kDownloadPage, nullptr, nullptr, SW_SHOWNORMAL);
+    installGitNow(false);
   }).detach();
 }
 
@@ -48,9 +59,7 @@ void offerWallpapers() {
                                    L"You can get them later: Install > Style > Omarchy's Wallpapers.",
                                    L"Winakase", MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND);
     if (answer != IDYES) return;
-    QMetaObject::invokeMethod(QCoreApplication::instance(), [] {
-      qs::launchDetached({QStringLiteral("winakase-wallpapers"), QStringLiteral("install"), QStringLiteral("--quiet")});
-    }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(QCoreApplication::instance(), fetchWallpapers, Qt::QueuedConnection);
   }).detach();
 }
 

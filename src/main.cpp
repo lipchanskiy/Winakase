@@ -35,6 +35,7 @@
 #include <QFileSystemWatcher>
 #include <QJSValue>
 #include "selftest.h"
+#include "welcome.h"
 #include "stage.h"
 #include "wm/hotkeys.h"
 #include "wm/wm.h"
@@ -372,6 +373,10 @@ int main(int argc, char* argv[]) {
   wm::WindowManager windowManager(gJournal);
   wm::Hotkeys hotkeys;
   const bool manageWindows = !cli.isSet(QStringLiteral("no-wm")) && QGuiApplication::platformName() != QLatin1String("offscreen");
+  // Before anything on the desktop changes.
+  if (manageWindows || qEnvironmentVariableIsSet("WINAKASE_DEBUG_WELCOME")) {
+    if (!welcome()) return 0;
+  }
   // Window rules: Omarchy's for the apps of Windows, then the user's, read again when saved.
   const QString hyprDir = paths.home + QStringLiteral("/.config/hypr");
   const QStringList ruleFiles{winakase::paths().resources + QStringLiteral("/windows/hypr/windows.lua"), hyprDir + QStringLiteral("/looknfeel.lua"),
@@ -387,6 +392,7 @@ int main(int argc, char* argv[]) {
   startBridge();
   offerGit();
   offerWallpapers();
+  if (manageWindows) followReleases();
   // The notification area: with the taskbar gone the bar's tray shows it.
   qs::Pipewire audio;
   qs::registerAudio(&audio);

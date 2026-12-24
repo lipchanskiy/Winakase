@@ -87,6 +87,12 @@ omarchy-launch-or-focus-webapp         as-is
 omarchy-bar                            as-is
 omarchy-restart-hyprctl                as-is
 omarchy-audio-input-mute               as-is
+omarchy-hyprland-toggle                as-is
+omarchy-hyprland-window-pop            as-is
+omarchy-hyprland-window-minimize       as-is
+omarchy-hyprland-window-width          as-is
+omarchy-hyprland-window-gaps-toggle    as-is
+omarchy-hyprland-window-single-square-aspect-toggle as-is
 
 # The running shell
 hyprctl                                shell

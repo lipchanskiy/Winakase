@@ -152,6 +152,7 @@ bool hyprctl(QStringList args, BuiltinResult& result) {
     else if (a == QLatin1String("--batch")) batch = true;
     else rest << a;
   }
+  if (rest.value(0) == QLatin1String("--instance") || rest.value(0) == QLatin1String("-i")) rest.remove(0, qMin(2, int(rest.size())));
   Q_UNUSED(json); // our answers are always JSON
   if (rest.isEmpty()) return false;
 
@@ -176,6 +177,11 @@ bool hyprctl(QStringList args, BuiltinResult& result) {
     const bool ok = hypr->dispatch(rest.join(QLatin1Char(' ')));
     result.out = ok ? "ok\n" : "";
     result.exitCode = ok ? 0 : 1;
+    return true;
+  }
+  if (verb == QLatin1String("reload")) {
+    if (auto* wm = wm::WindowManager::instance()) wm->reloadConfig();
+    result.out = "ok\n";
     return true;
   }
   if (verb == QLatin1String("switchxkblayout")) { // [--] <keyboard> <next|prev|index>

@@ -4,6 +4,7 @@
 
 #include <QMetaObject>
 #include <QStringList>
+#include <QTimer>
 
 namespace winakase::wm {
 namespace {
@@ -70,6 +71,8 @@ DWORD parseKey(const QString& name) {
       {QStringLiteral("UP"), VK_UP},       {QStringLiteral("DOWN"), VK_DOWN},     {QStringLiteral("COMMA"), VK_OEM_COMMA},
       {QStringLiteral("PERIOD"), VK_OEM_PERIOD}, {QStringLiteral("MINUS"), VK_OEM_MINUS}, {QStringLiteral("EQUAL"), VK_OEM_PLUS},
       {QStringLiteral("BACKSPACE"), VK_BACK}, {QStringLiteral("DELETE"), VK_DELETE}, {QStringLiteral("SLASH"), VK_OEM_2},
+      {QStringLiteral("XF86AUDIORAISEVOLUME"), VK_VOLUME_UP}, {QStringLiteral("XF86AUDIOLOWERVOLUME"), VK_VOLUME_DOWN},
+      {QStringLiteral("XF86AUDIOMUTE"), VK_VOLUME_MUTE},
       {QStringLiteral("HOME"), VK_HOME},       {QStringLiteral("END"), VK_END},
   };
   if (auto it = named.constFind(k); it != named.cend()) return *it;
@@ -154,6 +157,57 @@ bool Hotkeys::run(const QString& chord) const {
   return false;
 }
 
+bool Hotkeys::bindOnce(const QString& chord, const QString& description, std::function<void()> action) {
+  if (!bind(chord, description, std::move(action))) return false;
+  mBindings[mOrder.last()].once = true;
+  return true;
+}
+
+void Hotkeys::sendCtrl(DWORD vk, bool shift) {
+  QList<INPUT> inputs;
+  auto add = [&inputs](DWORD key, bool up) {
+    INPUT in{};
+    in.type = INPUT_KEYBOARD;
+    in.ki.wVk = WORD(key);
+    in.ki.wScan = WORD(MapVirtualKeyW(key, MAPVK_VK_TO_VSC));
+    in.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (key == VK_LWIN || key == VK_RWIN ? KEYEVENTF_EXTENDEDKEY : 0);
+    in.ki.dwExtraInfo = kOwnInput;
+    inputs << in;
+  };
+  auto tap = [&add](DWORD key) {
+    add(key, false);
+    add(key, true);
+  };
+  // With Win down the app would get Win + Ctrl + key: let go of it meanwhile. The mask
+  // key keeps Start shut both times.
+  const DWORD held = mSuperHeld;
+  if (held) {
+    tap(kMaskKey);
+    add(held, true);
+  }
+  add(VK_CONTROL, false);
+  if (shift) add(VK_SHIFT, false);
+  tap(vk);
+  if (shift) add(VK_SHIFT, true);
+  add(VK_CONTROL, true);
+  if (held) {
+    add(held, false);
+    tap(kMaskKey);
+  }
+  SendInput(UINT(inputs.size()), inputs.data(), sizeof(INPUT));
+  // Let go on the keyboard in that very moment, it would stay down.
+  if (held) QTimer::singleShot(60, this, [this, held] {
+    if (mSuperHeld || !(GetAsyncKeyState(int(held)) & 0x8000)) return;
+    tapMaskKey();
+    INPUT up{};
+    up.type = INPUT_KEYBOARD;
+    up.ki.wVk = WORD(held);
+    up.ki.dwFlags = KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY;
+    up.ki.dwExtraInfo = kOwnInput;
+    SendInput(1, &up, sizeof(INPUT));
+  });
+}
+
 bool Hotkeys::start() {
   mHook = SetWindowsHookExW(WH_KEYBOARD_LL, hookProc, GetModuleHandleW(nullptr), 0);
   if (!mHook) qWarning("hotkeys: SetWindowsHookEx failed (%lu)", GetLastError());
@@ -183,6 +237,7 @@ void Hotkeys::superUsed() {
 bool Hotkeys::onKey(DWORD vk, bool down, bool injected) {
   Q_UNUSED(injected);
   if (vk == VK_LWIN || vk == VK_RWIN) {
+    mSuperHeld = down ? vk : 0;
     if (!down && mSuperUsed) {
       mSuperUsed = false;
       tapMaskKey(); // Win released after one of our chords: don't open Start
@@ -196,12 +251,19 @@ bool Hotkeys::onKey(DWORD vk, bool down, bool injected) {
     }
     return false;
   }
-  if (!down) return false;
+  if (!down) {
+    if (vk == mOnceHeld) mOnceHeld = 0;
+    return false;
+  }
   const quint8 mods = currentMods();
   auto it = mBindings.constFind(key(mods, vk));
   if (it == mBindings.cend()) return false;
   if (mods & Super) superUsed();
   if (mods & Alt) mAltUsed = true;
+  if (it->once) {
+    if (mOnceHeld == vk) return true;
+    mOnceHeld = vk;
+  }
   // Never run actions inside the hook: Windows drops hooks that take too long.
   auto action = it->action;
   QMetaObject::invokeMethod(this, [action] { action(); }, Qt::QueuedConnection);

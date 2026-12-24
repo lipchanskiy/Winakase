@@ -15,6 +15,9 @@
 
 #include <algorithm>
 
+#include <windows.h>
+#include <dwmapi.h>
+
 namespace winakase::qs {
 namespace {
 Hyprland* gInstance = nullptr;
@@ -53,9 +56,18 @@ void HyprWorkspace::activate() {
 QVariantMap HyprToplevel::lastIpcObject() const {
   DWORD pid = 0;
   GetWindowThreadProcessId(hwnd, &pid);
-  return {{QStringLiteral("address"), address()}, {QStringLiteral("class"), appId.isEmpty() ? processName : appId},
+  // Its visible bounds as they are now, in logical pixels.
+  RECT r{};
+  if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r)))) GetWindowRect(hwnd, &r);
+  const qreal scale = qMax(1u, GetDpiForWindow(hwnd)) / 96.0;
+  return {{QStringLiteral("at"), QVariantList{qRound(r.left / scale), qRound(r.top / scale)}},
+          {QStringLiteral("size"), QVariantList{qRound((r.right - r.left) / scale), qRound((r.bottom - r.top) / scale)}},
+          {QStringLiteral("floating"), floating}, {QStringLiteral("pinned"), pinned}, {QStringLiteral("fullscreen"), fullscreen},
+          {QStringLiteral("tags"), tags},
+          {QStringLiteral("address"), address()}, {QStringLiteral("class"), appId.isEmpty() ? processName : appId},
           {QStringLiteral("initialClass"), className}, {QStringLiteral("title"), title}, {QStringLiteral("pid"), int(pid)},
-          {QStringLiteral("workspace"), QVariantMap{{QStringLiteral("id"), mWorkspace ? mWorkspace->id : 0}}}};
+          {QStringLiteral("workspace"), QVariantMap{{QStringLiteral("id"), mWorkspace ? mWorkspace->id : 0},
+                                                    {QStringLiteral("name"), mWorkspace ? mWorkspace->name : QString()}}}};
 }
 
 namespace {
@@ -103,7 +115,10 @@ Hyprland* Hyprland::instance() { return gInstance; }
 
 HyprWorkspace* Hyprland::workspaceFor(int id) {
   auto*& ws = mWorkspaces[id];
-  if (!ws) ws = new HyprWorkspace(id, this);
+  if (!ws) {
+    ws = new HyprWorkspace(id, this);
+    if (id < 0) ws->name = QStringLiteral("special:") + mWm->specialName(id);
+  }
   return ws;
 }
 
@@ -182,6 +197,10 @@ void Hyprland::sync() {
     t->className = w.className;
     t->processName = w.processName;
     t->activated = w.hwnd == mWm->activeWindow();
+    t->floating = !w.tiled;
+    t->pinned = w.pinned;
+    t->fullscreen = w.fullscreen == 1 ? 2 : w.fullscreen == 2 ? 1 : 0; // Hyprland's numbers
+    t->tags = w.tags;
     t->mWayland->title = w.title;
     t->mWayland->activated = t->activated;
     emit t->mWayland->changed();
@@ -283,6 +302,32 @@ std::function<void()> Hyprland::parseDispatch(const QString& request) const {
     if (l == QLatin1String("d") || l == QLatin1String("down") || l == QLatin1String("b")) return QLatin1Char('d');
     return {};
   };
+
+  // hl.dsp.window.<what>({ window = "address:0x...", ... }): the same command, on that window.
+  if (matches(R"re(^(hl\.dsp\.window\.\w+\(\s*\{.*?),?\s*\bwindow\s*=\s*"address:0x([0-9a-fA-F]+)"\s*,?\s*(.*)$)re")) {
+    const auto hwnd = reinterpret_cast<HWND>(m.captured(2).toULongLong(nullptr, 16));
+    const QString head = m.captured(1), tail = m.captured(3);
+    const bool middle = !head.trimmed().endsWith(QLatin1Char('{')) && !tail.startsWith(QLatin1Char('}'));
+    QString rest = head.trimmed() + (middle ? QStringLiteral(", ") : QStringLiteral(" ")) + tail;
+    static const QRegularExpression empty(QStringLiteral(R"(\(\s*\{\s*\}\s*\)$)"));
+    rest.replace(empty, QStringLiteral("()"));
+    auto action = parseDispatch(rest);
+    if (!action) return {};
+    return [wm, hwnd, action] { wm->withTarget(hwnd, action); };
+  }
+  if (matches(R"re(^hl\.dsp\.window\.pin\(\s*\)$)re")) return [wm] { wm->togglePin(); };
+  if (matches(R"re(^hl\.dsp\.window\.center\(\s*\)$)re")) return [wm] { wm->centerWindow(); };
+  if (matches(R"re(^hl\.dsp\.window\.tag\(\s*\{\s*tag\s*=\s*"([^"]+)"\s*\}\s*\)$)re")) {
+    const QString tag = m.captured(1);
+    return [wm, tag] { wm->tagWindow(tag); };
+  }
+  if (matches(R"re(^hl\.dsp\.window\.(move|resize)\(\s*\{\s*x\s*=\s*(-?\d+)\s*,\s*y\s*=\s*(-?\d+)\s*\}\s*\)$)re")) {
+    const bool move = m.captured(1) == QLatin1String("move");
+    const int x = m.captured(2).toInt(), y = m.captured(3).toInt();
+    return [wm, move, x, y] { move ? wm->moveWindowTo(x, y) : wm->resizeWindowTo(x, y); };
+  }
+  // The dock turns a window's animation off around a restore; Windows has none here.
+  if (matches(R"re(^hl\.dsp\.window\.set_prop\(.*"no_anim".*\)$)re")) return [] {};
 
   // Omarchy's Lua helpers (default/hypr/monitor-workspaces.lua).
   if (matches(R"re(^o\.workspaces\.focus\(\s*(\d+)\s*(?:,\s*"([^"]*)")?\s*\)$)re")) {

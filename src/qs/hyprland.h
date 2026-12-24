@@ -129,7 +129,9 @@ public:
   HWND hwnd = nullptr;
   QString title, className, processName;
   QString appId; // a terminal's, as the script that opened it named it
-  bool activated = false;
+  bool activated = false, floating = false, pinned = false;
+  int fullscreen = 0;
+  QStringList tags;
   QPointer<HyprWorkspace> mWorkspace;
 signals:
   void changed();

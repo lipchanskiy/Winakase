@@ -215,6 +215,7 @@ void WindowManager::start() {
   if (const int n = restoreFromJournal(mJournalPath)) qWarning("wm: restored %d windows hidden by a previous run", n);
   rebuildMonitors();
   if (!qEnvironmentVariableIsSet("WINAKASE_KEEP_TASKBAR")) hideTaskbar();
+  readToggles();
   reloadTheme();
   scanWindows();
   updateActive(GetForegroundWindow());
@@ -553,7 +554,18 @@ void WindowManager::restoreAll() {
 // The window a command acts on: the one Windows has in the foreground right now (what the
 // user clicked or typed into), or the managed window that owns it (a dialog of it).
 // Not a remembered one: that goes stale whenever an event is missed.
+void WindowManager::withTarget(HWND hwnd, const std::function<void()>& command) {
+  const HWND outer = mTarget;
+  const bool was = mTargeted;
+  mTarget = hwnd;
+  mTargeted = true;
+  command();
+  mTarget = outer;
+  mTargeted = was;
+}
+
 HWND WindowManager::target() {
+  if (mTargeted) return mWindows.contains(mTarget) && IsWindow(mTarget) ? mTarget : nullptr;
   HWND fg = GetForegroundWindow();
   if (!fg) return nullptr;
   if (!mWindows.contains(fg)) {
@@ -649,6 +661,8 @@ void WindowManager::focusWorkspace(int id) {
     if (mSpecialShown) hideSpecial(); // hide_special_on_workspace_change
     mSwitching = true;
     const int old = m.activeWorkspace;
+    for (auto& w : mWindows)
+      if (w.pinned && w.workspace == old) w.workspace = id; // comes along
     // Lay it out while still hidden, then show the new workspace before hiding the old
     // one, so the screen is never empty in between.
     relayout(id);
@@ -668,7 +682,7 @@ void WindowManager::focusWorkspace(int id) {
   }
   HWND target = nullptr;
   for (HWND hwnd : std::as_const(mFocusOrder)) {
-    if (workspaceOf(hwnd) == id) {
+    if (workspaceOf(hwnd) == id && !mWindows.value(hwnd).pinned) {
       target = hwnd;
       break;
     }
@@ -737,7 +751,9 @@ void WindowManager::moveActiveToWorkspace(int id, bool follow) {
   const bool wasTiled = w.tiled;
   untile(w);
   w.workspace = id;
-  if (wasTiled || (isTiled(layoutOf(id)) && shouldTile(w.hwnd))) tile(w);
+  // From the dock it comes back as it was: tiled or floating.
+  const bool fromDock = fromWorkspace < 0 && mSpecialIds.key(fromWorkspace) == QLatin1String("minimized");
+  if (wasTiled || (!fromDock && isTiled(layoutOf(id)) && shouldTile(w.hwnd))) tile(w);
   if (wasTiled) relayout(fromWorkspace);
   relayout(id);
   if (follow) {
@@ -967,7 +983,8 @@ void WindowManager::moveActiveToSpecial(const QString& name, bool follow) {
   untile(w);
   w.fullscreen = 0;
   w.workspace = id;
-  if (shouldTile(w.hwnd)) tile(w);
+  // Minimized, it stays what it was, to come back the same.
+  if (name == QLatin1String("minimized") ? wasTiled : shouldTile(w.hwnd)) tile(w);
   if (wasTiled) relayout(from);
   if (mSpecialShown == id) {
     relayout(id);
@@ -998,7 +1015,10 @@ void WindowManager::updateActive(HWND hwnd) {
   // follow it, like Hyprland's focus_on_activate.
   if (!mSwitching && it->workspace < 0 && it->workspace != mSpecialShown) {
     const QString name = mSpecialIds.key(it->workspace);
-    if (!name.isEmpty()) toggleSpecial(name);
+    if (name == QLatin1String("minimized")) {
+      // Its app or a notification brought it up: back to the workspace in front.
+      QTimer::singleShot(0, this, [this, hwnd] { withTarget(hwnd, [this] { moveActiveToWorkspace(activeWorkspace(), true); }); });
+    } else if (!name.isEmpty()) toggleSpecial(name);
   } else if (!mSwitching && it->workspace > 0 && it->workspace != activeOn(monitorOfWorkspace(it->workspace))) {
     focusWorkspace(it->workspace);
   }
@@ -1261,9 +1281,9 @@ QRect WindowManager::tilingArea(int workspace, int* gap) const {
   QRect work;
   if (!monitorRects(mon, nullptr, &work)) return {};
   const qreal scale = scaleOf(mon);
-  const int out = qRound(kGapsOut * scale);
+  const int out = mNoGaps ? 0 : qRound(kGapsOut * scale);
   // Hyprland's gaps_in pads every window, so two neighbours sit 2 * gaps_in apart.
-  if (gap) *gap = 2 * qRound(kGapsIn * scale);
+  if (gap) *gap = mNoGaps ? 0 : 2 * qRound(kGapsIn * scale);
   // A special workspace lies over the monitor's own, a margin in from it.
   if (workspace < 0) return work.adjusted(work.width() / 12, work.height() / 12, -work.width() / 12, -work.height() / 12);
   return work.adjusted(out, out, -out, -out);
@@ -1408,7 +1428,14 @@ void WindowManager::relayout(int workspace, int attempt) {
   bool again = false;
   auto it = mTrees.find(workspace);
   if (it != mTrees.end()) {
-    for (const auto& [hwnd, rect] : it->second->layout(area, gap)) {
+    auto places = it->second->layout(area, gap);
+    // Omarchy's single_window_aspect_ratio = 1:1: one window alone isn't stretched wide.
+    if (mSquareSingle && places.size() == 1 && it->second->bounded() && area.width() > area.height()) {
+      QRect square(0, 0, area.height(), area.height());
+      square.moveCenter(area.center());
+      places = it->second->layout(square, gap);
+    }
+    for (const auto& [hwnd, rect] : places) {
       auto w = mWindows.find(hwnd);
       if (w == mWindows.end() || w->fullscreen) continue;
       if (!it->second->bounded()) {
@@ -1800,7 +1827,7 @@ void WindowManager::cycleLayout(bool back) {
 void WindowManager::closeActive() {
   // The window the user is in: a managed one, or any ordinary window of another app.
   HWND hwnd = target();
-  if (!hwnd) {
+  if (!hwnd && !mTargeted) {
     HWND fg = GetForegroundWindow();
     DWORD pid = 0;
     GetWindowThreadProcessId(fg, &pid);
@@ -1818,6 +1845,7 @@ void WindowManager::toggleFloating() {
   if (it == mWindows.end()) return;
   Window& w = *it;
   w.userFloating = w.tiled;
+  w.askedAt = 0;
   if (w.tiled) {
     untile(w);
     // Float where it was before it tiled, or centred at two thirds of the area.
@@ -1839,6 +1867,72 @@ void WindowManager::toggleFloating() {
     tile(w);
   }
   relayout(w.workspace);
+}
+
+void WindowManager::togglePin() {
+  auto it = mWindows.find(target());
+  if (it == mWindows.end() || (it->tiled && !it->pinned)) return; // Hyprland pins floating windows only
+  it->pinned = !it->pinned;
+  emit windowsChanged();
+}
+
+void WindowManager::tagWindow(const QString& tag) {
+  auto it = mWindows.find(target());
+  const bool add = tag.startsWith(QLatin1Char('+')), remove = tag.startsWith(QLatin1Char('-'));
+  const QString name = add || remove ? tag.mid(1) : tag;
+  if (it == mWindows.end() || name.isEmpty()) return;
+  const bool has = it->tags.contains(name);
+  if (has && !add) it->tags.removeAll(name);
+  else if (!has && !remove) it->tags << name;
+  emit windowsChanged();
+}
+
+// Floating windows, by their visible bounds. A window gets to a size on its own time, so
+// what follows a resize goes by the size asked for.
+void WindowManager::resizeWindowTo(int width, int height) {
+  auto it = mWindows.find(target());
+  if (it == mWindows.end() || it->tiled || it->fullscreen) return;
+  const QRect area = tilingArea(it->workspace, nullptr);
+  const qreal scale = scaleOf(monitorOfWorkspace(it->workspace));
+  it->askedSize = QSize(qRound(width * scale), qRound(height * scale)).boundedTo(area.size());
+  it->askedAt = QDateTime::currentMSecsSinceEpoch();
+  placeVisible(it->hwnd, QRect(visibleRect(it->hwnd).topLeft(), it->askedSize));
+}
+
+void WindowManager::centerWindow() {
+  auto it = mWindows.find(target());
+  if (it == mWindows.end() || it->tiled || it->fullscreen) return;
+  QRect r = visibleRect(it->hwnd);
+  if (QDateTime::currentMSecsSinceEpoch() - it->askedAt < 1000) r.setSize(it->askedSize);
+  r.moveCenter(tilingArea(it->workspace, nullptr).center());
+  placeVisible(it->hwnd, r);
+}
+
+void WindowManager::moveWindowTo(int x, int y) {
+  auto it = mWindows.find(target());
+  if (it == mWindows.end() || it->tiled || it->fullscreen) return;
+  const int mon = monitorOfWorkspace(it->workspace);
+  QRect full;
+  if (!monitorRects(mon, &full, nullptr)) return;
+  QRect r = visibleRect(it->hwnd);
+  if (QDateTime::currentMSecsSinceEpoch() - it->askedAt < 1000) r.setSize(it->askedSize);
+  r.moveTo(full.left() + qRound(x * scaleOf(mon)), full.top() + qRound(y * scaleOf(mon)));
+  placeVisible(it->hwnd, r);
+}
+
+void WindowManager::readToggles() {
+  QString home = qEnvironmentVariable("HOME");
+  if (home.size() > 2 && home[0] == QLatin1Char('/') && home[2] == QLatin1Char(':')) home.remove(0, 1); // "/C:/..." (posix style)
+  const QString dir = home + QStringLiteral("/.local/state/omarchy/toggles/hypr/");
+  mNoGaps = QFileInfo::exists(dir + QStringLiteral("window-no-gaps.lua"));
+  mSquareSingle = QFileInfo::exists(dir + QStringLiteral("single-window-aspect-ratio.lua"));
+}
+
+void WindowManager::reloadConfig() {
+  readToggles();
+  relayoutShown();
+  refreshBorder();
+  emit rawEvent(QStringLiteral("configreloaded"), QString());
 }
 
 void WindowManager::toggleFullscreen(int mode) {
@@ -2164,7 +2258,7 @@ void WindowManager::refreshBorder() {
   // Omarchy's border_size = 2 (logical pixels). None on a full-screen window, a hidden
   // or minimized one, or one being dragged by its own title bar (it follows anyway).
   auto it = mWindows.constFind(mActive);
-  if (it == mWindows.cend() || it->hiddenByUs || it->fullscreen == 1 || !IsWindowVisible(mActive) || IsIconic(mActive) ||
+  if (it == mWindows.cend() || mNoGaps || it->hiddenByUs || it->fullscreen == 1 || !IsWindowVisible(mActive) || IsIconic(mActive) ||
       isCloaked(mActive)) {
     mBorder.hide();
     return;

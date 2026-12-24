@@ -19,6 +19,7 @@ struct Binding {
   QString chord; // as shown: "SUPER + SHIFT + 3"
   QString description;
   std::function<void()> action;
+  bool once = false; // not again while the key is held
 };
 
 class Hotkeys : public QObject {
@@ -32,6 +33,10 @@ public:
 
   // `chord` uses Omarchy's notation: "SUPER + SHIFT + 3", "SUPER + TAB", "SUPER + code:10".
   bool bind(const QString& chord, const QString& description, std::function<void()> action);
+  // The same, once per press however long the key is held.
+  bool bindOnce(const QString& chord, const QString& description, std::function<void()> action);
+  // Presses Ctrl (+ Shift) + key in the focused window, also with Super held down.
+  void sendCtrl(DWORD vk, bool shift);
   bool start();
   // What is bound, in binding order, as Omarchy's keybindings list shows it:
   // "<chord> → <description>\twinakase\t<chord>" (selecting one runs it).
@@ -69,6 +74,8 @@ private:
   QHash<quint32, Binding> mBindings;
   QList<quint32> mOrder;
   void superUsed();
+  DWORD mSuperHeld = 0; // the Win key held down on the keyboard, else 0
+  DWORD mOnceHeld = 0;  // the key of a bindOnce chord, until it is let go
   bool mSuperUsed = false; // a Super chord fired while Super was held
   bool mAltUsed = false;   // an Alt chord (Alt+Tab) fired while Alt was held
 };

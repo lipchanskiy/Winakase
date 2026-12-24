@@ -56,6 +56,10 @@ struct Window {
   bool savedMaximized = false;
   bool savedMinimized = false; // then savedRect is its restored placement (GetWindowPlacement)
   RECT savedRect{};            // physical pixels, GetWindowRect
+  bool pinned = false;         // floating, on every workspace of its monitor (Super+O)
+  QStringList tags;            // Omarchy's scripts keep notes on a window in them
+  QSize askedSize;             // the size last asked for: it gets there on its own time
+  qint64 askedAt = 0;
   QString title;
   QString className;
   QString processName;
@@ -136,6 +140,16 @@ public:
   // Hyprland's focuswindow: shows the window's workspace if hidden, then activates it.
   void focusWindow(HWND hwnd);
   HWND target();
+  // Runs a command on this window instead of the active one (Hyprland's window = "address:...").
+  void withTarget(HWND hwnd, const std::function<void()>& command);
+  void togglePin();
+  void tagWindow(const QString& tag); // "+name", "-name" or "name" to toggle
+  void centerWindow();
+  void moveWindowTo(int x, int y);        // logical pixels, on its monitor
+  void resizeWindowTo(int width, int height);
+  QString specialName(int id) const { return mSpecialIds.key(id); }
+  // Omarchy's window toggles (~/.local/state/omarchy/toggles/hypr): what `hyprctl reload` re-reads.
+  void reloadConfig();
 
   // Super + mouse: move (or resize) the window under the cursor. begin runs inside the
   // mouse hook: it only decides and records.
@@ -248,6 +262,10 @@ private:
   QList<HWND> mFocusOrder; // most recent first
   int mFocusedMonitor = 0;
   HWND mActive = nullptr;
+  HWND mTarget = nullptr; // see withTarget
+  bool mTargeted = false;
+  bool mNoGaps = false, mSquareSingle = false;
+  void readToggles();
   HWINEVENTHOOK mHooks[6] = {};
   ActiveBorder mBorder;
   // The layout owns where a tile is. A tile that moved, resized or maximized on its

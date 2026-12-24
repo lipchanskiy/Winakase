@@ -1,0 +1,6 @@
+#!/bin/bash
+# A wallpaper for a theme that has none: Winakase's mark in the theme's colours. Its name is
+# the colours', or the shell takes it for the last theme's, which it still has in memory.
+theme=${1:?Usage: omarchy-theme-bg-generate <theme-dir>}
+sum=$(cksum <"$theme/colors.toml") || exit 1
+exec "$WINAKASE_CLI" --image background "$(cygpath -m "$theme")" "$(cygpath -m "$theme")/backgrounds/winakase-${sum%% *}.png"

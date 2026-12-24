@@ -15,7 +15,7 @@ builtin = set(re.findall(r'QLatin1String\("([\w.-]+)"\)', text(ROOT, "src", "qs"
 def works(name):
     if any(os.path.exists(os.path.join(ROOT, "windows", *p)) for p in (("tools-bin", name), ("bin", name + ".ps1"))): return True
     for glob, status, *_ in table:
-        if re.fullmatch(re.escape(glob).replace(r"\*", ".*"), name): return status in ("as-is", "shell", "no")
+        if re.fullmatch(re.escape(glob).replace(r"\*", ".*"), name): return status in ("as-is", "shell", "no", "nothing")
     return name in builtin
 
 bad = []

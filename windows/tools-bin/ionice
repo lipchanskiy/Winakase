@@ -1,0 +1,9 @@
+#!/bin/bash
+# ionice for Windows: runs the program as it is; nice has already put it behind the others.
+while [[ ${1-} == -* ]]; do
+  case $1 in
+  -c | -n | --class | --classdata) shift 2 ;;
+  *) shift ;;
+  esac
+done
+exec "$@"

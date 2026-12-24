@@ -57,6 +57,15 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - **Pop out and minimize.** Super + O floats a window and keeps it on every workspace. Super + M puts it in
   the dock.
 
+**Themes that reach your apps**
+- Super + Shift + Ctrl + Space, or **Appearance › Theme** in the menu, picks one of Omarchy's themes. The shell, the
+  wallpaper, Windows' light or dark mode and accent colour, Windows Terminal, VS Code and Obsidian change with it, open
+  windows included. Chrome and Edge follow Windows' light or dark mode.
+- Claude Code, Herdr and Pi get a theme named after Omarchy, to choose in their own settings.
+- **Appearance › Apps That Follow** leaves an app out. It gets the look back that it had before its first theme.
+- **Install › Style** adds themes from their Git repositories, wallpapers and fonts. The font is the shell's and
+  Windows Terminal's.
+
 **Omarchy's tools, on Windows' own engines**
 - Screenshots of a part of the screen, a window or a monitor. Text from the screen through Windows' text
   recognition. A color picker.
@@ -125,7 +134,7 @@ Windows: it locks the screen before any app can see it.
 
 ```
 winakase                  what there is
-winakase theme list
+winakase theme set nord
 winakase start            start the desktop; `winakase quit` ends it
 ```
 

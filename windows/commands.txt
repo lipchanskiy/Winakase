@@ -5,6 +5,7 @@
 #   shell    answered by the running shell
 #   no       a question (is this a ThinkPad?) whose answer on Windows is always no
 #   planned  to be written; says so when it is run
+#   nothing  has nothing to do on Windows, and ends well; the note says why
 #   linux    has no meaning on Windows; the note says what does the job here
 #
 # A script with the command's name in windows/tools-bin (bash) or windows/bin (PowerShell)
@@ -181,7 +182,6 @@ omarchy-region-formats                 linux   Language & region, in Windows Set
 omarchy-menu-region-formats            linux   Language & region, in Windows Settings
 omarchy-region-set                     linux   Language & region, in Windows Settings
 omarchy-restart-xcompose               linux   Windows' own input methods
-omarchy-theme-set-fcitx5               linux   Windows' own input methods
 omarchy-setup-hostname                 linux   Rename this PC, in Windows Settings
 omarchy-update-time                    linux   Date & time, in Windows Settings
 omarchy-security-password              linux   Accounts, in Windows Settings
@@ -213,13 +213,9 @@ omarchy-reinstall                      linux   Winakase's installer
 omarchy-reinstall-configs              linux   Winakase's installer
 omarchy-reinstall-pkgs                 linux   Winakase's installer
 omarchy-restart-trackpad               linux   Device Manager
-omarchy-theme-set-splash               linux   Windows' own boot
 omarchy-theme-set-splash-colors        linux   Windows' own boot
 omarchy-theme-set-splash-icon          linux   Windows' own boot
 omarchy-theme-logo-colors              linux   Windows' own boot
-omarchy-theme-set-foot                 linux   Windows Terminal
-omarchy-theme-set-qt                   linux   the apps' own icons
-omarchy-theme-set-tiny                 linux   Windows' own services
 omarchy-theme-set-keyboard-asus-rog    linux   Dynamic Lighting, in Windows Settings
 omarchy-theme-set-keyboard-f16         linux   Dynamic Lighting, in Windows Settings
 omarchy-theme-set-keyboard-razer       linux   Dynamic Lighting, in Windows Settings
@@ -256,6 +252,50 @@ omarchy-snapshot                       linux   System Restore
 omarchy-hibernation-*                  linux   powercfg /hibernate
 omarchy-hw-aarch64                     as-is
 omarchy-hw-x86                         as-is
+# Themes. omarchy-theme-set runs these one after another and counts a failure of each, so
+# what has nothing to do here says so by ending well.
+omarchy-theme-set                      as-is
+omarchy-theme-set-templates            as-is
+omarchy-theme-set-icons                as-is
+omarchy-theme-set-claude               as-is
+omarchy-theme-set-pi                   as-is
+omarchy-theme-set-t3code               as-is
+omarchy-theme-set-herdr-app            as-is
+omarchy-theme-set-gnome                shell
+omarchy-theme-set-obsidian             shell
+omarchy-theme-set-glass                nothing Hyprland's blur
+omarchy-restart-terminal               shell
+omarchy-theme-set-vscode               shell
+omarchy-theme-set-browser              nothing Chrome and Edge follow Windows' light or dark mode
+omarchy-theme-set-foot                 nothing Windows Terminal
+omarchy-theme-set-tmux                 nothing tmux has no Windows version
+omarchy-restart-btop                   nothing Windows has no signals: btop shows it at its next start
+omarchy-restart-opencode               nothing Windows has no signals: opencode shows it at its next start
+omarchy-restart-helix                  nothing Windows has no signals: helix shows it at its next start
+omarchy-theme-set-hunk                 nothing Windows has no signals: hunk shows it at its next start
+omarchy-theme-set-tiny                 nothing Windows' own services
+omarchy-theme-set-qt                   nothing the apps' own icons
+omarchy-theme-set-hermes               nothing Hermes has no Windows version
+omarchy-theme-set-splash               nothing Windows' own boot
+omarchy-theme-set-retroarch            nothing not yet
+omarchy-theme-set-keyboard             nothing Dynamic Lighting, in Windows Settings
+omarchy-theme-set-fcitx5               nothing Windows' own input methods
+omarchy-theme-set-herdr-machines       nothing not yet
+omarchy-theme-refresh                  as-is
+omarchy-theme-switcher                 as-is
+omarchy-theme-install                  as-is
+omarchy-theme-remove                   as-is
+omarchy-theme-bg-set                   as-is
+omarchy-theme-bg-install               as-is
+omarchy-theme-bg-next                  as-is
+omarchy-theme-bg-switcher              as-is
+omarchy-theme-bg-cache                 as-is
+omarchy-theme-bg-boot-intro            as-is
+omarchy-menu-images                    as-is
+omarchy-font-current                   shell
+omarchy-font-list                      shell
+omarchy-font-set                       shell
+
 omarchy-hw-laptop*                     planned
 omarchy-hw-display                     planned
 omarchy-hw-external-monitors           planned

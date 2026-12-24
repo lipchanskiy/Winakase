@@ -1,6 +1,9 @@
 #include "commands.h"
 
 #include "battery.h"
+#include "themeapps.h"
+#include "../stage.h"
+#include "fonts.h"
 #include "notifications.h"
 #include "audio.h"
 #include "capture.h"
@@ -351,7 +354,7 @@ QProcessEnvironment userEnvironment() {
   else env.insert(QStringLiteral("HOME"), home);
   for (const char* name : {"WINAKASE_USER_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
                            "OMARCHY_PATH", "OMARCHY_SESSION_ID", "OMARCHY_STARTUP_NO_INTRO", "QT_QUICK_CONTROLS_STYLE", "WINAKASE_WM_FILTER",
-                           "WINAKASE_SELFTEST", "LC_MEASUREMENT", "WINAKASE_MONOSPACE"})
+                           "WINAKASE_SELFTEST", "LC_MEASUREMENT"})
     env.remove(QString::fromLatin1(name));
   return env;
 }
@@ -510,6 +513,8 @@ int guardTerm(QString term, const QStringList& installed) {
     value = hasProgram(arg) ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-default") && words.size() == 3) {
     value = currentDefault(arg) == words[2] ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-themed") && themeapps::names().contains(arg)) {
+    value = themeapps::included(arg) ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-agent") && !arg.isEmpty()) { // the default one, or how it works
     const auto line = [](const char* name) {
       QFile file(nativePath(qEnvironmentVariable("HOME")) + QStringLiteral("/.config/omarchy/defaults/") + QLatin1String(name));
@@ -729,7 +734,15 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     result.exitCode = keyboard::switchTo(command.value(2) == QLatin1String("back") ? QStringLiteral("prev") : QStringLiteral("next")) ? 0 : 1;
     return true;
   }
-  if (name == QLatin1String("omarchy-shell")) return omarchyShell(command.mid(1), result);
+  if (name == QLatin1String("omarchy-shell")) {
+    // Git's bash turns /c/Users into C:/Users on the way to a Windows program; the shell's
+    // own files are /C:/Users.
+    QStringList words = command.mid(1);
+    static const QRegularExpression drive(QStringLiteral("^[A-Za-z]:[/\\\\]"));
+    for (QString& word : words)
+      if (drive.match(word).hasMatch()) word = posixPath(QDir::fromNativeSeparators(word));
+    return omarchyShell(words, result);
+  }
   if (name == QLatin1String("omarchy-launch-browser")) return launchBrowser(command.mid(1), result);
   // A web app: a window of a Chromium browser without its bars. Every Windows has Edge.
   if (name == QLatin1String("omarchy-launch-webapp")) return launchBrowser(command.mid(1), result, true);
@@ -750,6 +763,22 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     auto* wm = wm::WindowManager::instance();
     if (!wm) return false;
     wm->toggleTransparency();
+    return true;
+  }
+  // omarchy-theme-set calls one command for each app a theme reaches.
+  static const QHash<QString, QString> themed{{QStringLiteral("omarchy-theme-set-gnome"), QStringLiteral("windows")},
+                                              {QStringLiteral("omarchy-restart-terminal"), QStringLiteral("terminal")},
+                                              {QStringLiteral("omarchy-theme-set-vscode"), QStringLiteral("vscode")},
+                                              {QStringLiteral("omarchy-theme-set-obsidian"), QStringLiteral("obsidian")}};
+  if (themed.contains(name) || name == QLatin1String("winakase-theme-app")) {
+    const QString app = themed.value(name, command.value(1)), how = themed.contains(name) ? QString() : command.value(2);
+    QString error;
+    bool ok = themeapps::names().contains(app) && (how.isEmpty() || how == QLatin1String("on") || how == QLatin1String("off") || how == QLatin1String("toggle"));
+    if (!ok) error = QStringLiteral("Usage: winakase-theme-app <%1> [on|off|toggle]").arg(themeapps::names().join(QLatin1Char('|')));
+    else if (how.isEmpty()) ok = themeapps::apply(app, error);
+    else ok = themeapps::include(app, how == QLatin1String("toggle") ? !themeapps::included(app) : how == QLatin1String("on"), error);
+    if (!error.isEmpty()) result.err = (error + QLatin1Char('\n')).toUtf8();
+    result.exitCode = ok ? 0 : 1;
     return true;
   }
   if (name == QLatin1String("winakase-console-agent")) {
@@ -828,12 +857,32 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     result.exitCode = 78;
     return true;
   }
+  // The wallpaper the shell has changed to, for the scripts and the next start.
+  if (name == QLatin1String("ln") && command.size() == 5 && command[1] == QLatin1String("-nsf") && command[2] == QLatin1String("--")) {
+    const QString target = nativePath(command[3]), link = nativePath(command[4]);
+    if (!link.endsWith(QLatin1String("/.local/state/omarchy/current/background"))) return false;
+    if (!QFileInfo(target).isFile() || !linkWallpaper(link, target)) result.exitCode = 1;
+    return true;
+  }
   if (name == QLatin1String("find")) return find(command.mid(1), result);
   // What "monospace" stands for (see main): fc-match's answer on Linux.
   if (name == QLatin1String("fc-match") && command.contains(QLatin1String("monospace"))) {
-    const QByteArray family = qgetenv("WINAKASE_MONOSPACE");
-    if (family.isEmpty()) return false;
-    result.out = family;
+    if (fonts::monospace().isEmpty()) return false;
+    result.out = fonts::monospace().toUtf8();
+    return true;
+  }
+  if (name == QLatin1String("omarchy-font-current") || name == QLatin1String("omarchy-font-list")) {
+    const QStringList names = name.endsWith(QLatin1String("list")) ? fonts::list() : QStringList{fonts::monospace()};
+    result.out = (names.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8();
+    return true;
+  }
+  if (name == QLatin1String("omarchy-font-set")) {
+    QString error;
+    if (command.size() != 2 || command[1].startsWith(QLatin1Char('-'))) error = QStringLiteral("Usage: omarchy-font-set <font-name>");
+    else fonts::set(command[1], error);
+    if (!error.isEmpty()) result.err = (error + QLatin1Char('\n')).toUtf8();
+    else launchDetached({QStringLiteral("omarchy-hook"), QStringLiteral("font-set"), command[1]});
+    result.exitCode = error.isEmpty() ? 0 : 1;
     return true;
   }
   if (name == QLatin1String("readlink") && command.size() == 3 && command[1] == QLatin1String("-f")) {
@@ -928,7 +977,10 @@ bool canRun(const QStringList& command) {
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),
                                        QStringLiteral("omarchy-capture-color"), QStringLiteral("omarchy-capture-screenrecording"),
                                        QStringLiteral("omarchy-audio-output-switch"), QStringLiteral("omarchy-battery-status"), QStringLiteral("omarchy-dictation"),
-                                       QStringLiteral("omarchy-hyprland-window-transparency-toggle")};
+                                       QStringLiteral("omarchy-hyprland-window-transparency-toggle"), QStringLiteral("omarchy-font-current"),
+                                       QStringLiteral("omarchy-font-list"), QStringLiteral("omarchy-font-set"), QStringLiteral("winakase-theme-app"),
+                                       QStringLiteral("omarchy-theme-set-gnome"), QStringLiteral("omarchy-theme-set-vscode"), QStringLiteral("omarchy-restart-terminal"),
+                                       QStringLiteral("omarchy-theme-set-obsidian")};
   QString program;
   QStringList args;
   return !command.isEmpty() && (inProcess.contains(command.first()) || resolveScript(command, program, args));

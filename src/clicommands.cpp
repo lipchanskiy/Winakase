@@ -113,7 +113,7 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
   const QString stampFile = target + QStringLiteral("/.stamp");
   const QString tools = paths().resources + QStringLiteral("/windows/tools-bin");
   if (!prepareTools(QFileInfo(target).path() + QStringLiteral("/tools"))) return false;
-  const QByteArray stamp = stampOf({bin, scripts, table, tools});
+  const QByteArray stamp = stampOf({bin, scripts, table, tools, QCoreApplication::applicationFilePath()});
   if (readText(stampFile) == stamp) return true;
 
   QDir(target).removeRecursively();
@@ -160,6 +160,26 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
     QByteArray text = "#!/bin/bash\n";
     if (status == QLatin1String("as-is")) {
       text = original;
+      const auto prelude = [&text](const QByteArray& lines) { text.insert(text.indexOf('\n') + 1, lines); };
+      // Git's own ln copies instead of linking. A symbolic link of Windows' own takes an
+      // account that may make them (developer mode); a hard link names the same file, too.
+      if (text.contains(" ln -s") || text.contains(" ln -nsf"))
+        prelude("ln() { MSYS=winsymlinks:nativestrict command ln \"$@\" 2>/dev/null || command ln -f \"${@: -2}\" 2>/dev/null || command ln \"$@\"; }\n");
+      // An app the user has left out of the theme, as Omarchy's own editors have it.
+      static const QRegularExpression themed(QStringLiteral("^omarchy-theme-set-(claude|pi|t3code|herdr-app)$"));
+      if (const auto m = themed.match(name); m.hasMatch())
+        prelude("[[ $# == 0 && -f $HOME/.local/state/omarchy/toggles/skip-" + m.captured(1).toUtf8() + "-theme-changes ]] && exit 0\n");
+      // These compare a wallpaper's path with what realpath makes of it: the folders' own
+      // names, not those of Omarchy's that lead to them.
+      if (name == QLatin1String("omarchy-theme-set") || name == QLatin1String("omarchy-theme-bg-next") || name == QLatin1String("omarchy-theme-bg-switcher"))
+        text.replace("/.local/state/omarchy/", "/.local/state/winakase/").replace("/.config/omarchy/", "/.config/winakase/");
+      // The shell knows it as /C:/... or C:/...
+      if (name == QLatin1String("omarchy-theme-bg-next"))
+        text.replace("  INDEX=-1\n", "  [[ $CURRENT_BACKGROUND != /[A-Za-z]:* ]] || CURRENT_BACKGROUND=${CURRENT_BACKGROUND#/}\n"
+                                     "  [[ -z $CURRENT_BACKGROUND ]] || CURRENT_BACKGROUND=$(cygpath -u \"$CURRENT_BACKGROUND\")\n  INDEX=-1\n");
+      // Git for Windows ends the lines of what it fetches with CR LF, which bash takes for a
+      // part of them. The clone keeps the setting.
+      text.replace("git clone --", "git clone -c core.autocrlf=false --");
       runs += name.toUtf8() + '\n';
     } else if (QFileInfo::exists(ownBash)) {
       text += header(original, false) + readText(ownBash);
@@ -172,6 +192,9 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
       text += header(original, false) + "exec \"$WINAKASE_CLI\" --in-shell " + name.toUtf8() + " \"$@\"\n";
     } else if (status == QLatin1String("no")) {
       text += header(original, true) + "exit 1\n";
+    } else if (status == QLatin1String("nothing")) {
+      text += header(original, true) + "exit 0\n";
+      runs += name.toUtf8() + '\n';
     } else {
       const QString why = status == QLatin1String("linux") ? QStringLiteral("%1 is for Linux only. On Windows: %2.").arg(name, note)
                                                          : QStringLiteral("%1 doesn't work on Windows yet.").arg(name);

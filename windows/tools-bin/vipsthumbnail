@@ -1,0 +1,15 @@
+#!/bin/bash
+# vipsthumbnail as Omarchy's image picker calls it, drawn by Winakase:
+#   vipsthumbnail <image> --size <width>x<height> [--smartcrop=centre] --path <file.jpg>[options]
+image="" size=1536x864 out=""
+while (($#)); do
+  case $1 in
+  --size) size=$2; shift ;;
+  --path) out=${2%%\[*}; shift ;;
+  -*) ;;
+  *) image=$1 ;;
+  esac
+  shift
+done
+[[ -n $image && -n $out ]] || { echo "usage: vipsthumbnail <image> --size <width>x<height> --path <file.jpg>" >&2; exit 1; }
+exec "$WINAKASE_CLI" --image thumbnail "$(cygpath -m "$image")" "$(cygpath -m "$out")" "${size%x*}" "${size#*x}"

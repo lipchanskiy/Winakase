@@ -222,6 +222,22 @@ void installAgentSkills(const QString& source, const QString& home) {
 
 } // namespace
 
+bool linkWallpaper(const QString& link, const QString& target) { return linkBackground(link, target); }
+
+bool drawBackground(const QString& themeDir, const QString& target) { return generateBackground(themeDir, target); }
+
+bool drawThumbnail(const QString& image, const QString& target, const QSize& size) {
+  QImageReader reader(image);
+  reader.setDecideFormatFromContent(true); // whatever the name says
+  reader.setAutoTransform(true);
+  const QImage whole = reader.read();
+  if (whole.isNull() || size.isEmpty()) return false;
+  const QImage scaled = whole.scaled(size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+  return scaled.copy(QRect(QPoint((scaled.width() - size.width()) / 2, (scaled.height() - size.height()) / 2), size))
+      .convertToFormat(QImage::Format_RGB32)
+      .save(target, "JPG", 82);
+}
+
 bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
   out.sandbox = paths().data;
   const QString stage = out.sandbox + QStringLiteral("/stage");
@@ -256,7 +272,7 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
     }
     synthesizeQmldirs(out.shell);
     // A checkout on Windows has CR LF; bash takes the CR for a part of the line.
-    for (QDirIterator it(out.omarchy, {QStringLiteral("*.sh")}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
+    for (QDirIterator it(out.omarchy, {QStringLiteral("*.sh"), QStringLiteral("*.toml"), QStringLiteral("*.tpl")}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
       QFile f(it.next());
       if (!f.open(QIODevice::ReadWrite)) continue;
       QByteArray text = f.readAll();
@@ -336,13 +352,13 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
   {
     const QString link = out.home + QStringLiteral("/.local/state/omarchy/current/background");
     const QString current = QFileInfo(link).canonicalFilePath();
-    const bool ours = current.isEmpty() || current.endsWith(QLatin1String("/winakase.png")) || current.contains(QLatin1String("/windows-wallpaper."));
+    const bool ours = current.isEmpty() || current.contains(QLatin1String("/windows-wallpaper."));
     QString themeName = QStringLiteral("tokyo-night");
     if (QFile f(out.home + QStringLiteral("/.local/state/winakase/current/theme.name")); f.open(QIODevice::ReadOnly)) {
       const QString n = QString::fromUtf8(f.readAll()).trimmed();
       if (!n.isEmpty()) themeName = n;
     }
-    QString image = copyWindowsWallpaper(out.home + QStringLiteral("/.config/omarchy/backgrounds/") + themeName);
+    QString image = ours ? copyWindowsWallpaper(out.home + QStringLiteral("/.config/omarchy/backgrounds/") + themeName) : current;
     if (image.isEmpty()) {
       const QStringList images = QDir(themeDir + QStringLiteral("/backgrounds"))
                                      .entryList({QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.png")}, QDir::Files, QDir::Name);

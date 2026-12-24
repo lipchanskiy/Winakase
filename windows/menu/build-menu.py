@@ -5,7 +5,7 @@ Omarchy's own). The structure is Omarchy's; the content is Windows': packages th
 winget / scoop / choco, Setup through Windows Settings, power through Windows' own calls.
 Run: python windows/menu/build-menu.py
 """
-import json, os, re
+import json, os, re, shlex
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OMARCHY_MENU = os.path.join(ROOT, "vendor", "omarchy", "default", "omarchy", "omarchy-menu.jsonc")
@@ -54,6 +54,13 @@ items["system"]["aliases"] = ["power-menu"]
 # ---------------------------------------------------------------- appearance
 row("appearance.theme", "Theme", action=omarchy["appearance.theme"]["action"])
 row("appearance.background", "Background", action=omarchy["appearance.background"]["action"])
+items["appearance.font"] = {k: v for k, v in omarchy["appearance.font"].items() if k in ("icon", "iconFont", "label", "provider")}
+row("appearance.follows", "Apps That Follow", G["brush"], description="What the theme reaches; one left out gets its own look back")
+for app, label, icon, there in [("windows", "Windows", G["windows"], None), ("terminal", "Windows Terminal", G["terminal"], "winakase-has wt"),
+                                ("vscode", "VS Code", G["code"], "winakase-has code || winakase-has codium || winakase-has cursor"),
+                                ("obsidian", "Obsidian", G["book"], "winakase-installed '^Obsidian'"), ("claude", "Claude Code", G["ai"], "winakase-has claude"),
+                                ("herdr-app", "Herdr", G["ai"], "winakase-has herdr-app"), ("pi", "Pi", G["ai"], "winakase-has pi")]:
+    row("appearance.follows." + app, label, icon, checked="winakase-themed " + app, action="winakase-theme-app %s toggle" % app, **({"when": there} if there else {}))
 settings("appearance.personalization", "Windows Personalization", "ms-settings:personalization", G["brush"])
 settings("appearance.colors", "Colors & Dark Mode", "ms-settings:colors", G["brush"])
 settings("appearance.nightlight", "Night Light", "ms-settings:nightlight", G["moon"])
@@ -202,6 +209,14 @@ for (cid, clabel, cicon), entries in CATALOG.items():
         # Installed software reads as installed in Install (dimmed, ✓) and is what Remove lists.
         row("install.%s.%s" % (cid, slug(label)), label, G[cicon], action="winakase-pkg install " + args, disabled=installed)
         row("remove.%s.%s" % (cid, slug(label)), label, G[cicon], action="winakase-pkg remove " + args, when=installed)
+
+row("install.style", omarchy["install.style"]["label"])
+for id in [i for i in omarchy if i.startswith("install.style.") and (i in ("install.style.theme", "install.style.background") or i.startswith("install.style.font"))]:
+    entry = {k: v for k, v in omarchy[id].items() if k in ("icon", "iconFont", "label", "action", "disabled")}
+    entry.pop("disabled", None) # asks pacman; an installed font is only chosen again
+    if entry.get("action", "").startswith("omarchy-install-font"): entry["action"] = "omarchy-launch-floating-terminal-with-presentation " + shlex.quote(entry["action"])
+    items[id] = entry
+for id in ("remove.theme", "update.themes"): items[id] = dict(omarchy[id])
 
 # ---------------------------------------------------------------- update
 settings("update.windows", "Windows Update", "ms-settings:windowsupdate", G["windows"])

@@ -1989,6 +1989,7 @@ void WindowManager::readToggles() {
 
 void WindowManager::reloadConfig() {
   readToggles();
+  reloadTheme();
   relayoutShown();
   refreshBorder();
   emit rawEvent(QStringLiteral("configreloaded"), QString());

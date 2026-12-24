@@ -1,7 +1,7 @@
 ---
 name: winakase-make-theme
 description: >
-  Make a theme for Winakase, the Omarchy desktop on Windows: a colors.toml palette in Omarchy's theme format and two to four downloaded wallpapers, in ~/.config/winakase/themes/<slug>/, checked by hand and applied by putting it in place and restarting Winakase. Use when asked to make, create or design a theme or colour scheme for the bar and desktop. Triggers: make a theme, new theme, custom theme, color scheme, palette, theme inspired by.
+  Make a theme for Winakase, the Omarchy desktop on Windows: a colors.toml palette in Omarchy's theme format and two to four downloaded wallpapers, in ~/.config/winakase/themes/<slug>/, checked by hand and applied with `winakase theme set`. Use when asked to make, create or design a theme or colour scheme for the bar and desktop. Triggers: make a theme, new theme, custom theme, color scheme, palette, theme inspired by.
 ---
 
 # Making a Winakase Theme
@@ -18,7 +18,7 @@ Its commands are Linux ones. On Windows:
 
 `~/.config/winakase/themes/<slug>/`, holding `colors.toml` and `backgrounds/` with `1-<name>.jpg`, `2-<name>.jpg` and so on. Start from the `colors.toml` of a stock theme with the same `mode`, from `$env:LOCALAPPDATA\Winakase\stage\omarchy\themes\`.
 
-On Windows the theme colours Winakase's bar, menu, panels and notifications, and the border of the active window. It does not recolour Windows itself or other apps; don't write files for terminals or editors unless the user asks.
+From `colors.toml` Winakase colours its bar, menu, panels and window borders, Windows' light or dark mode and accent, Windows Terminal, VS Code and Obsidian, except the apps the user has left out. Don't write files for terminals or editors.
 
 ## Wallpapers
 
@@ -49,19 +49,10 @@ Get-ChildItem backgrounds | ForEach-Object { $i = [System.Drawing.Image]::FromFi
 
 ## Applying It
 
-Winakase can't switch themes from its menu yet, so apply it by hand, with the user's agreement:
+With the user's agreement, as it changes the shell, the wallpaper, Windows' colours and the apps that follow:
 
 ```powershell
-$slug = '<slug>'
-$state = "$HOME\.local\state\winakase\current"
-Remove-Item -Recurse -Force "$state\theme"
-Copy-Item -Recurse "$HOME\.config\winakase\themes\$slug" "$state\theme"
-Set-Content "$state\theme.name" $slug
-# The wallpaper: remove the old one first (it may be a link), then copy the theme's.
-Remove-Item -Force "$state\background" -ErrorAction SilentlyContinue
-Copy-Item (Get-ChildItem "$state\theme\backgrounds" | Select-Object -First 1).FullName "$state\background"
-winakase --quit
-winakase start
+winakase theme set <slug>
 ```
 
-The bar, the window borders and the wallpaper change with the restart. Look at a screenshot afterwards and fix what clashes.
+It applies at once, without a restart; `winakase theme set <the old one>` goes back. Look at a screenshot afterwards and fix what clashes, then set the theme again.

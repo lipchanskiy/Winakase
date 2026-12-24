@@ -29,8 +29,8 @@ This machine runs Windows. Use PowerShell, Windows paths and Windows tools. Omar
 
 - `shell.json` and `omarchy-menu.jsonc` apply when saved.
 - Apps added to or removed from the Start menu appear in the launcher and dock within seconds.
-- Window border colours follow the current theme's `colors.toml` when it changes.
-- Everything else (a new or changed plugin, a theme's colours in the bar) needs a restart of Winakase:
+- `winakase theme set <name>`, `winakase theme bg set <picture>` and `winakase font set <name>` apply at once.
+- Everything else (a new or changed plugin) needs a restart of Winakase:
 
 ```powershell
 winakase --quit          # waits until it has quit and put every window back
@@ -48,6 +48,10 @@ Only one Winakase runs at a time; starting a second one prints that it is alread
 ```
 
 To add, move or remove a widget, edit that list. Read the file first, keep the user's other settings, and keep it valid JSON. The `omarchy bar ...` commands do not exist on Windows. `bar.position` (`top`, `bottom`, `left`, `right`) and `bar.background` (`opaque`, `glassy`, `none`) are in the same file.
+
+## Themes and Apps
+
+`winakase theme set <name>` changes the shell, the wallpaper, Windows' light or dark mode and accent, Windows Terminal, VS Code and Obsidian. To leave one out, or in again: Appearance › Apps That Follow in the menu. It then gets the look back that it had before. Don't edit the `Winakase` colour scheme or the `winakase.theme` extension: the next theme writes them anew.
 
 ## Hotkeys and Windows
 

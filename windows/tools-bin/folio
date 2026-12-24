@@ -1,0 +1,3 @@
+#!/bin/bash
+# folio, Omarchy's file manager, is the Explorer here.
+exec xdg-open "${1:-$HOME}"

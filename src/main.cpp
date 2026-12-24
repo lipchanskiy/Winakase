@@ -13,6 +13,7 @@
 #include "log.h"
 #include "qs/appbar.h"
 #include "qs/commands.h"
+#include "qs/fonts.h"
 #include "qs/hyprland.h"
 #include "qs/io.h"
 #include "qs/register.h"
@@ -152,6 +153,15 @@ int main(int argc, char* argv[]) {
     wchar_t** words = CommandLineToArgvW(GetCommandLineW(), &count);
     return recordMain(count, words);
   }
+  // Pictures for Omarchy's scripts, in a process of their own: large ones take a while.
+  if (argc > 1 && !std::strcmp(argv[1], "--image")) {
+    QCoreApplication app(argc, argv); // no windows: images need no more
+    initPaths({});
+    const QStringList words = app.arguments().mid(2);
+    if (words.size() == 3 && words[0] == QLatin1String("background")) return drawBackground(words[1], words[2]) ? 0 : 1;
+    if (words.size() == 5 && words[0] == QLatin1String("thumbnail")) return drawThumbnail(words[1], words[2], QSize(words[3].toInt(), words[4].toInt())) ? 0 : 1;
+    return 2;
+  }
   // A GUI build run from a terminal (--restore, --icon-test): print to that terminal.
   if (!GetConsoleWindow() && GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN && AttachConsole(ATTACH_PARENT_PROCESS)) {
     // stdout/stderr are #undef-ed by qs/io.h (Quickshell names); the CRT streams directly.
@@ -181,15 +191,9 @@ int main(int argc, char* argv[]) {
   const int brandFont = QFontDatabase::addApplicationFont(paths().resources + QStringLiteral("/branding/fonts/winakase-symbols.ttf"));
   if (brandFont >= 0) QFont::insertSubstitution(QStringLiteral("omarchy"), QFontDatabase::applicationFontFamilies(brandFont).value(0));
 
-  // Omarchy draws with "monospace", which fontconfig resolves to JetBrainsMono Nerd
-  // Font; its icons are that font's. Windows has no such alias: point it at the Nerd
-  // Font when one is installed, or the icons come out as other fonts' letters.
-  for (const char* family : {"JetBrainsMono Nerd Font", "JetBrainsMono NF", "JetBrainsMonoNL Nerd Font", "JetBrainsMonoNL NF"}) {
-    if (!QFontDatabase::hasFamily(QString::fromLatin1(family))) continue;
-    QFont::insertSubstitution(QStringLiteral("monospace"), QString::fromLatin1(family));
-    qputenv("WINAKASE_MONOSPACE", family);
-    break;
-  }
+  // Omarchy draws with "monospace", which fontconfig resolves on Linux. Windows has no such
+  // alias, and without one the icons come out as other fonts' letters.
+  qs::fonts::useMonospace();
 
   QCommandLineParser cli;
   cli.addHelpOption();

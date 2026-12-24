@@ -106,6 +106,17 @@ for id, label, uri, icon in [
     ("storage", "Storage", "ms-settings:storagesense", "disk"), ("devices", "Device Manager", "devmgmt.msc", "tools"),
     ("control-panel", "Control Panel", "control.exe", "tools")]:
     settings("setup." + id, label, uri, G[icon])
+row("setup.dns", "DNS", omarchy["setup.network.dns"]["icon"], aliases=["dns"], title="DNS Servers")
+for key, name in [("dhcp", "DHCP"), ("cloudflare", "Cloudflare"), ("google", "Google"), ("custom", "Custom")]:
+    source = omarchy["setup.network.dns." + key]
+    row("setup.dns." + key, name, source.get("icon"), checked="winakase-dns " + name, action=source["action"],
+        description="The network's own" if key == "dhcp" else None)
+    if key != "dhcp": del items["setup.dns." + key]["description"]
+row("setup.wifi-qr", "Wi-Fi QR Code", omarchy["setup.network.qr"]["icon"], aliases=["wifi-qr"], action=omarchy["setup.network.qr"]["action"],
+    description="For a phone to join the network")
+row("trigger.tests", omarchy["trigger.tests"]["label"], omarchy["trigger.tests"].get("icon"))
+for test in ("network", "disk"):
+    items["trigger.tests.%s-speedtest" % test] = dict(omarchy["trigger.tests.%s-speedtest" % test])
 # Omarchy's Setup > Defaults, for what Winakase launches: the browser of Super+Shift+B and
 # the editor of Super+Shift+N. Windows lets no program change its own default browser.
 row("setup.default", "Defaults", description="Agent, browser and editor for Winakase's hotkeys")

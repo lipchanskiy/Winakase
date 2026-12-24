@@ -1,3 +1,5 @@
+#include "own_commands.h"
+
 #include "clicommands.h"
 
 #include "paths.h"
@@ -146,7 +148,8 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
     const QString script = scripts + QLatin1Char('/') + name + QStringLiteral(".ps1");
     QString status = QStringLiteral("planned"), note;
     const QString ownBash = tools + QLatin1Char('/') + name;
-    if (QFileInfo::exists(ownBash) || QFileInfo::exists(script)) status = QStringLiteral("windows");
+    const bool own = std::any_of(std::begin(kOwnCommands), std::end(kOwnCommands), [&](const char* c) { return name == QLatin1String(c); });
+    if (own || QFileInfo::exists(ownBash) || QFileInfo::exists(script)) status = QStringLiteral("windows");
     else {
       for (const Rule& rule : rules) {
         if (!rule.pattern.match(name).hasMatch()) continue;
@@ -183,6 +186,8 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
       // part of them. The clone keeps the setting.
       text.replace("git clone --", "git clone -c core.autocrlf=false --");
       runs += name.toUtf8() + '\n';
+    } else if (own) {
+      text += header(original, false) + "exec \"$WINAKASE_CLI\" --own " + name.toUtf8() + " \"$@\"\n";
     } else if (QFileInfo::exists(ownBash)) {
       text += header(original, false) + readText(ownBash);
       runs += name.toUtf8() + '\n';

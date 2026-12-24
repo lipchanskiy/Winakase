@@ -32,6 +32,7 @@ public:
   int security = 0;
 signals:
   void changed();
+  void connectionFailed(int reason); // never: the command that connects says why
 };
 
 class NetworkDevice : public QObject {

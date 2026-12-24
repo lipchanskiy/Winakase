@@ -83,6 +83,9 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - Panels that run the real thing: what plays, sound, Wi-Fi, Bluetooth, the battery and Windows' power mode, the
   screen's brightness and a night light. A remote session has no brightness to set. Scale and resolution still
   open Windows Settings.
+- The network panel joins and forgets Wi-Fi networks, shows ping and traffic, sets the DNS servers (Windows asks for
+  an administrator) and shows a QR code for a phone to join. Networks that sign in with a user name open Windows
+  Settings. Speed tests for the network, against Omarchy's own server, and for the disk.
 - One update for winget and the Store, scoop, Chocolatey, mise, extra themes, Omarchy's wallpapers and Windows:
   `winakase update`, or **Update › Everything**. `winakase update --check` only lists what there is; a new Winakase
   is only announced.

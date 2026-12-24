@@ -12,7 +12,10 @@ rows = json.loads("\n".join(l for l in text(ROOT, "windows", "overlay", "default
 table = [l.split(None, 2) for l in text(ROOT, "windows", "commands.txt").split("\n") if l.strip() and not l.startswith("#")]
 builtin = set(re.findall(r'QLatin1String\("([\w.-]+)"\)', text(ROOT, "src", "qs", "commands.cpp") + text(ROOT, "src", "qs", "capture.cpp")))
 
+own = set(re.findall(r'"(omarchy-[\w-]+)"', text(ROOT, "src", "own_commands.h")))
+
 def works(name):
+    if name in own: return True
     if any(os.path.exists(os.path.join(ROOT, "windows", *p)) for p in (("tools-bin", name), ("bin", name + ".ps1"))): return True
     for glob, status, *_ in table:
         if re.fullmatch(re.escape(glob).replace(r"\*", ".*"), name): return status in ("as-is", "shell", "no", "nothing")

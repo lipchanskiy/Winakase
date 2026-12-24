@@ -1,6 +1,7 @@
 #include "networking.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QMetaObject>
 #include <QPointer>
 
@@ -168,6 +169,10 @@ void Networking::refreshWifi(NetworkDevice* device) {
   wchar_t alias[IF_MAX_STRING_SIZE + 1] = {};
   if (ConvertInterfaceGuidToLuid(&guid, &luid) == NO_ERROR && ConvertInterfaceLuidToAlias(&luid, alias, IF_MAX_STRING_SIZE) == NO_ERROR)
     device->name = QString::fromWCharArray(alias);
+  // The panels hand it to commands and take Linux's kind of name only; in another language
+  // Windows' own is not one. The commands know the interface without it.
+  static const QRegularExpression plain(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_.:-]*$"));
+  if (!plain.match(device->name).hasMatch()) device->name = QStringLiteral("wifi");
 
   // Radio: on when a radio is on in software and hardware.
   bool software = false, hardware = false;

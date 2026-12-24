@@ -113,6 +113,7 @@ omarchy-capture-screenrecording        shell
 omarchy-audio-output-switch            shell
 omarchy-battery-status                 shell
 omarchy-battery-present                shell
+omarchy-battery-low                    as-is
 omarchy-powerprofiles-list             shell
 omarchy-powerprofiles-set              shell
 omarchy-brightness-display             shell
@@ -144,6 +145,8 @@ omarchy-hyprland-workspace-layout-toggle  shell
 omarchy-apply-*                        linux   Windows sets up its own hardware
 omarchy-audio-mv7plus                  linux   Shure's own MOTIV app
 omarchy-audio-tuning                   linux   the laptop maker's own audio driver
+omarchy-battery-limit                  linux   the notebook maker's own app
+omarchy-network-suggest-timezone       linux   Windows sets the time zone itself
 omarchy-battery-usage                  linux   powercfg /batteryreport
 omarchy-brightness-keyboard-mute       linux   the laptop's own driver
 omarchy-camera                         linux   Bluetooth & devices > Cameras, in Windows Settings

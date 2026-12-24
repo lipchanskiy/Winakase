@@ -1,3 +1,5 @@
+#include "../own_commands.h"
+
 #include "commands.h"
 
 #include "battery.h"
@@ -283,6 +285,7 @@ bool find(const QStringList& args, BuiltinResult& result) {
 //   winakase-installed '<regex>'   a program in Apps & features (Uninstall keys) by name
 //   winakase-has <program>         a program on PATH or in App Paths
 //   winakase-has-wallpapers        Omarchy's, downloaded
+//   winakase-dns <provider>        the DNS servers, as omarchy-dns names them
 //   winakase-pkg-manager <name>    winget, scoop or choco is there
 //   winakase-can hibernate|sleep   the power state is available
 //   winakase-default <kind> <name> the default browser or editor is <name>, as
@@ -679,6 +682,8 @@ int guardTerm(QString term, const QStringList& installed) {
     value = currentDefault(arg) == words[2] ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-has-wallpapers")) {
     value = QFileInfo::exists(qEnvironmentVariable("WINAKASE_WALLPAPERS") + QStringLiteral("/version")) ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-dns") && !arg.isEmpty()) {
+    value = arg == QLatin1String(dnsProvider()) ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-themed") && themeapps::names().contains(arg)) {
     value = themeapps::included(arg) ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-agent") && !arg.isEmpty()) { // the default one, or how it works
@@ -1128,7 +1133,7 @@ bool needsConsent(const QStringList& wrapped) {
   const QString name = programName(command);
   static const QRegularExpression names(QStringLiteral(
       "^(bash|sh|omarchy-launch-(app|or-focus.*|tui|floating-.*)|omarchy-pkg-(add|drop|install|remove|aur-).*|winakase-(pkg|system|run-in-terminal)|"
-      "omarchy-plugin-(add|enable|update|remove)|omarchy-hook.*|winakase-(browser-theme|theme-app|wallpapers)|omarchy-(default-)?agent.*|omarchy-install-.*|omarchy-system.*|omarchy-remove-.*)$"));
+      "omarchy-plugin-(add|enable|update|remove)|omarchy-hook.*|winakase-(browser-theme|theme-app|wallpapers)|omarchy-(default-)?agent.*|omarchy-install-.*|omarchy-system.*|omarchy-remove-.*|omarchy-dns|omarchy-restart-wifi|omarchy-network-(wifi|band|password|qr))$"));
   if (name == QLatin1String("omarchy-launch-terminal")) return command.size() > 1;
   return names.match(name).hasMatch();
 }
@@ -1142,6 +1147,12 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
     program = QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe");
     args = QStringList{QStringLiteral("--bash"), bashPaths(command[2])};
     for (const QString& arg : command.mid(3)) args << bashPaths(arg);
+    return true;
+  }
+  for (const char* own : kOwnCommands) {
+    if (name != QLatin1String(own)) continue;
+    program = QCoreApplication::applicationDirPath() + QStringLiteral("/winakase.exe");
+    args = QStringList{QStringLiteral("--own")} + QStringList{name} + command.mid(1);
     return true;
   }
   const QString script = gBinDir + QLatin1Char('/') + name + QStringLiteral(".ps1");

@@ -9,11 +9,13 @@
 //   winakase --open-terminal <dir> <title> [command...]   a terminal window with a command
 //   winakase --terminal <file>        what runs in that window
 //   winakase --in-shell <command...>  ask the running shell (hyprctl, omarchy-shell)
+//   winakase --own <command...>       one it answers itself (src/own_commands.h)
 //
 // Plain Win32: it starts for every command, so it loads nothing it can do without.
 
 #include "../bridge_protocol.h"
 #include "../git_bash.h"
+#include "own.h"
 
 #include <windows.h>
 
@@ -255,6 +257,7 @@ int wmain(int argc, wchar_t** argv) {
   const std::wstring resources = installed ? dir + L"\\share\\winakase" : std::wstring(TEXT(WINAKASE_SOURCE_DIR));
   if (data.empty()) data = installed ? env(L"LOCALAPPDATA") + L"\\Winakase" : resources + L"\\.sandbox";
   if (home.empty()) home = installed ? env(L"USERPROFILE") : data + L"\\home";
+  if (first == L"--own") return winakase::own::run(Strings(args.begin() + 1, args.end()), data);
   const std::wstring commands = data + L"\\stage\\bin";
   if (!exists(commands + L"\\omarchy")) {
     // The folder is made by the shell's build on its first start; this makes only that.

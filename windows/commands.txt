@@ -89,6 +89,11 @@ omarchy-restart-hyprctl                as-is
 omarchy-audio-input-mute               as-is
 omarchy-hyprland-toggle                as-is
 omarchy-reminder                       as-is
+omarchy-clipboard-paste-text           as-is
+omarchy-clipboard-paste-file           as-is
+omarchy-clipboard-open                 as-is
+omarchy-toggle-idle                    as-is
+omarchy-toggle-fullscreen-desktop      as-is
 omarchy-notification-time              as-is
 omarchy-language                       as-is
 omarchy-locale-session                 as-is

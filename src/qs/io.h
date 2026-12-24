@@ -124,6 +124,7 @@ private:
   bool mComplete = false;
   bool mRunning = false;
   bool mIdleWatcher = false; // a watcher that doesn't exist here, kept "running"
+  bool mClipboard = false;   // watches the clipboard while mIdleWatcher
   QStringList mCommand;
   QString mWorkingDirectory;
   QVariantHash mEnvironment;

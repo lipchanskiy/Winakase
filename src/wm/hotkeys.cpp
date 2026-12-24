@@ -99,7 +99,8 @@ Hotkeys::~Hotkeys() {
 
 Hotkeys* Hotkeys::instance() { return gInstance; }
 
-bool Hotkeys::bind(const QString& chord, const QString& description, std::function<void()> action) {
+// "SUPER + SHIFT + code:10" as modifiers and a virtual key, 0 for one unknown here.
+static std::pair<quint8, DWORD> parseChord(const QString& chord) {
   quint8 mods = 0;
   DWORD vk = 0;
   for (const QString& part : chord.split(QLatin1Char('+'))) {
@@ -110,6 +111,11 @@ bool Hotkeys::bind(const QString& chord, const QString& description, std::functi
     else if (p == QLatin1String("ALT")) mods |= Alt;
     else vk = parseKey(p);
   }
+  return {mods, vk};
+}
+
+bool Hotkeys::bind(const QString& chord, const QString& description, std::function<void()> action) {
+  const auto [mods, vk] = parseChord(chord);
   if (!vk) {
     qInfo("hotkeys: skipping unsupported chord '%s' (%s)", qPrintable(chord), qPrintable(description));
     return false;
@@ -166,6 +172,39 @@ bool Hotkeys::bindOnce(const QString& chord, const QString& description, std::fu
   if (!bind(chord, description, std::move(action))) return false;
   mBindings[mOrder.last()].once = true;
   return true;
+}
+
+void Hotkeys::unbind(const QString& chord) {
+  const auto [mods, vk] = parseChord(chord);
+  mBindings.remove(key(mods, vk));
+  mOrder.removeAll(key(mods, vk));
+}
+
+void Hotkeys::clear() {
+  mBindings.clear();
+  mOrder.clear();
+}
+
+void Hotkeys::editKey(DWORD vk, bool terminalShift) {
+  wchar_t name[64] = {};
+  GetClassNameW(GetForegroundWindow(), name, 64);
+  static const QStringList terminals{QStringLiteral("CASCADIA_HOSTING_WINDOW_CLASS"), QStringLiteral("ConsoleWindowClass"), QStringLiteral("mintty"),
+                                     QStringLiteral("org.wezfurlong.wezterm"), QStringLiteral("com.mitchellh.ghostty")};
+  sendCtrl(vk, terminalShift && terminals.contains(QString::fromWCharArray(name)));
+}
+
+void Hotkeys::type(const QString& text) {
+  QList<INPUT> inputs;
+  for (const QChar c : text)
+    for (const DWORD up : {DWORD(0), DWORD(KEYEVENTF_KEYUP)}) {
+      INPUT in{};
+      in.type = INPUT_KEYBOARD;
+      in.ki.wScan = c.unicode();
+      in.ki.dwFlags = KEYEVENTF_UNICODE | up;
+      in.ki.dwExtraInfo = kOwnInput;
+      inputs << in;
+    }
+  if (!inputs.isEmpty()) SendInput(UINT(inputs.size()), inputs.data(), sizeof(INPUT));
 }
 
 void Hotkeys::sendCtrl(DWORD vk, bool shift) {

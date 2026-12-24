@@ -5,6 +5,7 @@
 // API, and records every external command the shell runs.
 
 #include "bindings.h"
+#include "userkeys.h"
 #include "bridge.h"
 #include "clicommands.h"
 #include "gitoffer.h"
@@ -16,6 +17,7 @@
 #include "qs/register.h"
 #include "qs/audio.h"
 #include "qs/networking.h"
+#include "qs/awake.h"
 #include "qs/timers.h"
 #include "qs/tray.h"
 #include "qs/wintoasts.h"
@@ -48,6 +50,7 @@
 #include <QQuickWindow>
 #include <functional>
 #include <QQuickWindow>
+#include <QDateTime>
 #include <QTimer>
 
 #include <QWinEventNotifier>
@@ -339,6 +342,7 @@ int main(int argc, char* argv[]) {
   qs::Hyprland hyprland(&windowManager);
   qs::registerHyprland(&hyprland);
   qs::timers::start(paths.sandbox + QStringLiteral("/run/timers.json"));
+  qs::followStayAwake(paths.home + QStringLiteral("/.local/state/omarchy/indicators"));
   startBridge();
   offerGit();
   // The notification area: with the taskbar gone the bar's tray shows it.
@@ -426,8 +430,30 @@ int main(int argc, char* argv[]) {
 
   // A test shell without a screen has the bindings too, to list and run, but not the keys.
   if (manageWindows || QGuiApplication::platformName() == QLatin1String("offscreen")) {
-    setupBindings(hotkeys, windowManager, paths.omarchy, [&engine]() -> QObject* {
-      return engine.rootObjects().isEmpty() ? nullptr : engine.rootObjects().first();
+    const auto shellRoot = [&engine]() -> QObject* { return engine.rootObjects().isEmpty() ? nullptr : engine.rootObjects().first(); };
+    setupBindings(hotkeys, windowManager, paths.omarchy, shellRoot);
+    // The user's own on top, read again when the file is saved.
+    const QString keysFile = paths.home + QStringLiteral("/.config/hypr/bindings.lua");
+    if (!QFileInfo::exists(keysFile) && QDir().mkpath(QFileInfo(keysFile).path())) QFile::copy(paths.omarchy + QStringLiteral("/config/hypr/bindings.lua"), keysFile);
+    applyUserKeys(hotkeys, keysFile, shellRoot);
+    auto* keysWatcher = new QFileSystemWatcher({QFileInfo(keysFile).path()}, &app);
+    if (QFileInfo::exists(keysFile)) keysWatcher->addPath(keysFile);
+    auto* keysTimer = new QTimer(&app); // editors save in several steps
+    keysTimer->setSingleShot(true);
+    keysTimer->setInterval(300);
+    QObject::connect(keysWatcher, &QFileSystemWatcher::fileChanged, keysTimer, qOverload<>(&QTimer::start));
+    QObject::connect(keysWatcher, &QFileSystemWatcher::directoryChanged, keysTimer, qOverload<>(&QTimer::start));
+    QObject::connect(keysTimer, &QTimer::timeout, &app, [&hotkeys, &windowManager, keysWatcher, keysFile, shellRoot, omarchy = paths.omarchy,
+                                                         seen = QFileInfo(keysFile).lastModified()]() mutable {
+      if (QFileInfo::exists(keysFile)) keysWatcher->addPath(keysFile);
+      if (const QDateTime now = QFileInfo(keysFile).lastModified(); now != seen) seen = now;
+      else return;
+      hotkeys.clear();
+      setupBindings(hotkeys, windowManager, omarchy, shellRoot);
+      const QStringList problems = applyUserKeys(hotkeys, keysFile, shellRoot);
+      if (!problems.isEmpty())
+        qs::launchDetached({QStringLiteral("omarchy-notification-send"), QStringLiteral("-u"), QStringLiteral("critical"), QStringLiteral("bindings.lua"),
+                            problems.mid(0, 5).join(QLatin1Char('\n'))});
     });
     if (manageWindows) hotkeys.start();
     if (qEnvironmentVariableIsSet("WINAKASE_SELFTEST")) QTimer::singleShot(3000, &app, runSelfTest);

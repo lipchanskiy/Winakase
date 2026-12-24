@@ -664,6 +664,13 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
       return true;
     }
   }
+  if (name == QLatin1String("winakase-paste") || name == QLatin1String("winakase-type")) {
+    auto* keys = wm::Hotkeys::instance();
+    result.exitCode = keys ? 0 : 1;
+    if (keys && name == QLatin1String("winakase-paste")) keys->paste();
+    else if (keys) keys->type(command.value(1));
+    return true;
+  }
   if (name == QLatin1String("winakase-timer")) {
     result.exitCode = timers::run(command.mid(1), result.out) ? 0 : 1;
     return true;

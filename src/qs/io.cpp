@@ -1,5 +1,7 @@
 #include "io.h"
 
+#include "clipboard.h"
+
 #include <windows.h>
 
 #include "commands.h"
@@ -131,7 +133,9 @@ static bool isEventWatcher(const QStringList& command) {
   static const QRegularExpression watcher(QStringLiteral(
       R"re(\binotifywait\b[^\n]*\s(-m|--monitor)\b|\bdbus-monitor\b|\bpactl\s+subscribe\b|\bwl-paste\b[^\n]*--watch\b|)re"
       R"re(\budevadm\s+monitor\b|\bbusctl\s+monitor\b|\bgdbus\s+monitor\b|\bnmcli\s+monitor\b|\bip\s+monitor\b|\bsocat\b[^\n]*\.socket2\.sock)re"));
-  return watcher.match(command.join(QLatin1Char(' '))).hasMatch();
+  // A script that only ends a watcher isn't one.
+  static const QRegularExpression ending(QStringLiteral(R"re(\bp?kill\b[^\n]*)re"));
+  return watcher.match(command.join(QLatin1Char(' ')).remove(ending)).hasMatch();
 }
 
 void Process::setRunning(bool running) {
@@ -167,6 +171,19 @@ void Process::start() {
   if (mStdout) mStdout->reset();
   if (mStderr) mStderr->reset();
 
+  // Omarchy's clipboard/capture.sh on its own: what is on the clipboard now.
+  if (mCommand.size() == 1 && mCommand.first().endsWith(QLatin1String("/plugins/clipboard/capture.sh"))) {
+    QTimer::singleShot(0, this, [this] {
+      if (!mRunning) return;
+      emit started();
+      QByteArray text;
+      clipboard::current(this, [&text](const QByteArray& line) { text = line; });
+      if (mStdout) mStdout->parseBytes(text, true);
+      finish(0, 0);
+    });
+    return;
+  }
+
   BuiltinResult builtin;
   if (runBuiltin(mCommand, builtin)) {
     recordCommand(QStringLiteral("builtin"), mCommand);
@@ -191,6 +208,14 @@ void Process::start() {
         mIdleWatcher = true;
         emit started();
       });
+      // The clipboard's is real. A plugin of the user's has no business there unasked.
+      const qsizetype type = mCommand.indexOf(QStringLiteral("--type"));
+      if (mCommand.contains(QStringLiteral("wl-paste")) && type >= 0 && !mClipboard && !calledByUserPlugin(this)) {
+        mClipboard = true;
+        clipboard::watch(this, mCommand.value(type + 1), [this](const QByteArray& line) {
+          if (mIdleWatcher && mStdout) mStdout->parseBytes(line + '\n', false);
+        });
+      }
       return;
     }
     // Behave like a command that isn't installed, asynchronously, as a real process would.

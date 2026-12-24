@@ -38,6 +38,13 @@ public:
   bool bindOnce(const QString& chord, const QString& description, std::function<void()> action);
   // Presses Ctrl (+ Shift) + key in the focused window, also with Super held down.
   void sendCtrl(DWORD vk, bool shift);
+  // Super + C / V: a terminal's copy and paste have Shift too.
+  void editKey(DWORD vk, bool terminalShift);
+  void paste() { editKey('V', true); }
+  void type(const QString& text);
+  // Omarchy's hl.unbind, and all of them before they are read again.
+  void unbind(const QString& chord);
+  void clear();
   // While set, every key but the modifiers goes to it instead of to the windows: the one
   // that chooses a part of the screen, which leaves the focus where it is.
   void setGrab(std::function<void(DWORD vk, quint8 mods)> grab) { mGrab = std::move(grab); }

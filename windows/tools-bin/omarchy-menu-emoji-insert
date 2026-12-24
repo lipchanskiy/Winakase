@@ -1,0 +1,3 @@
+#!/bin/bash
+# Typed straight into the window: the clipboard keeps what is on it.
+[[ -n ${1-} ]] && exec wtype -- "$1"

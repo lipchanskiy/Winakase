@@ -17,7 +17,7 @@ add_executable(winakase-shell
   src/paths.cpp src/paths.h
   src/bindings.cpp src/bindings.h
   src/bridge.cpp src/bridge.h src/bridge_protocol.h
-  src/clicommands.cpp src/clicommands.h
+  src/clicommands.cpp src/clicommands.h src/userkeys.cpp src/userkeys.h
   src/gitoffer.cpp src/gitoffer.h src/git_bash.h
   src/selftest.cpp src/selftest.h
   src/stage.cpp src/stage.h
@@ -32,6 +32,7 @@ add_executable(winakase-shell
   src/qs/commands.cpp src/qs/commands.h
   src/qs/hyprland.cpp src/qs/hyprland.h
   src/qs/tray.cpp src/qs/tray.h
+  src/qs/clipboard.cpp src/qs/clipboard.h src/qs/awake.cpp src/qs/awake.h
   src/qs/capture.cpp src/qs/capture.h src/qs/timers.cpp src/qs/timers.h
   src/wm/zoom.cpp src/wm/zoom.h
   src/qs/apps.cpp src/qs/apps.h

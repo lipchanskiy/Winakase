@@ -1,0 +1,9 @@
+#!/bin/bash
+# wtype for Windows: types into the window in front.
+#   wtype [--] <text>                      the text itself, whatever the keyboard's layout
+#   wtype -M shift -k Insert -m shift      paste, by the keys the window has for it
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+[[ $* == "-M shift -k Insert -m shift" ]] && exec "$WINAKASE_CLI" --in-shell winakase-paste
+[[ ${1-} == -- ]] && shift
+[[ ${1-} == -* || $# != 1 ]] && { echo "wtype: only text and Shift + Insert are supported on Windows" >&2; exit 1; }
+exec "$WINAKASE_CLI" --in-shell winakase-type "$1"

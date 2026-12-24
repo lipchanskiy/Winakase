@@ -144,19 +144,10 @@ void setupBindings(wm::Hotkeys& hotkeys, wm::WindowManager& wm, const QString& o
   qInfo("bindings: %d command hotkeys, %d more whose command doesn't run on Windows yet", commands, missing);
 
   // clipboard.lua: the app's own Ctrl shortcuts under Super; a terminal's have Shift too.
-  const auto edit = [&hotkeys](char key, bool terminalShift) {
-    return [&hotkeys, key, terminalShift] {
-      wchar_t name[64] = {};
-      GetClassNameW(GetForegroundWindow(), name, 64);
-      static const QStringList terminals{QStringLiteral("CASCADIA_HOSTING_WINDOW_CLASS"), QStringLiteral("ConsoleWindowClass"), QStringLiteral("mintty"),
-                                         QStringLiteral("org.wezfurlong.wezterm"), QStringLiteral("com.mitchellh.ghostty")};
-      hotkeys.sendCtrl(DWORD(key), terminalShift && terminals.contains(QString::fromWCharArray(name)));
-    };
-  };
-  hotkeys.bindOnce(QStringLiteral("SUPER + A"), QStringLiteral("Select all"), edit('A', false));
-  hotkeys.bindOnce(QStringLiteral("SUPER + C"), QStringLiteral("Universal copy"), edit('C', true));
-  hotkeys.bindOnce(QStringLiteral("SUPER + V"), QStringLiteral("Universal paste"), edit('V', true));
-  hotkeys.bindOnce(QStringLiteral("SUPER + X"), QStringLiteral("Universal cut"), edit('X', false));
+  hotkeys.bindOnce(QStringLiteral("SUPER + A"), QStringLiteral("Select all"), [&hotkeys] { hotkeys.editKey('A', false); });
+  hotkeys.bindOnce(QStringLiteral("SUPER + C"), QStringLiteral("Universal copy"), [&hotkeys] { hotkeys.editKey('C', true); });
+  hotkeys.bindOnce(QStringLiteral("SUPER + V"), QStringLiteral("Universal paste"), [&hotkeys] { hotkeys.paste(); });
+  hotkeys.bindOnce(QStringLiteral("SUPER + X"), QStringLiteral("Universal cut"), [&hotkeys] { hotkeys.editKey('X', false); });
 
   // utilities.lua binds these to functions of its own (cursor.zoom_factor).
   hotkeys.bind(QStringLiteral("SUPER + CTRL + Z"), QStringLiteral("Zoom in"), [] { wm::zoomBy(1); });

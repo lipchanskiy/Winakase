@@ -2,6 +2,7 @@
 #include "apps.h"
 #include "keyboard.h"
 
+#include "wm/hotkeys.h"
 #include "wm/wm.h"
 
 #include <QDeadlineTimer>
@@ -330,6 +331,7 @@ std::function<void()> Hyprland::parseDispatch(const QString& request) const {
     const int x = m.captured(2).toInt(), y = m.captured(3).toInt();
     return [wm, move, x, y] { move ? wm->moveWindowTo(x, y) : wm->resizeWindowTo(x, y); };
   }
+  if (request.trimmed() == QLatin1String("o.universal_paste")) return [] { if (auto* keys = wm::Hotkeys::instance()) keys->paste(); };
   // The dock turns a window's animation off around a restore; Windows has none here.
   if (matches(R"re(^hl\.dsp\.window\.set_prop\(.*"no_anim".*\)$)re")) return [] {};
 

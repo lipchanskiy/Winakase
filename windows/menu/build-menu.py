@@ -69,8 +69,10 @@ row("trigger.capture.screenrecord", "Screenrecord", G["video"], description="Sni
     action="winakase-open app Microsoft.ScreenSketch_8wekyb3d8bbwe!App")
 for id in ["", ".set", ".show", ".clear"]:
     items["trigger.reminder" + id] = dict(omarchy["trigger.reminder" + id])
-row("trigger.emoji", "Emoji", G["smile"], action="winakase-system emoji")
-row("trigger.clipboard-history", "Clipboard History", G["clipboard"], action="winakase-system clipboard")
+for id in ["", ".idle-lock-on", ".idle-lock-off", ".notifications-on", ".notifications-off"]:
+    items["trigger.toggle" + id] = dict(omarchy["trigger.toggle" + id])
+row("trigger.emoji", "Emoji", G["smile"], action=omarchy["trigger.emoji"]["action"])
+row("trigger.clipboard-history", "Clipboard History", G["clipboard"], action=omarchy["trigger.clipboard-history"]["action"])
 row("trigger.task-manager", "Task Manager", G["tasks"], action="winakase-open taskmgr.exe")
 row("trigger.terminal", "Terminal", G["terminal"], action="winakase-open wt.exe", when="winakase-has wt")
 
@@ -104,6 +106,7 @@ for key, label, value, exe in [("plain", "Notepad", "plain", "notepad"), ("vscod
     choice = {"zeditor": "zed", "subl": "sublime_text"}.get(value, value)
     row("setup.default.editor." + key, label, checked="winakase-default editor " + value,
         action="omarchy-default-editor " + choice, when="winakase-has " + exe)
+row("setup.keybindings", "Keybindings", G["keyboard"], action=omarchy["setup.keyboard.keybindings"]["action"], description="Your own hotkeys")
 row("setup.config", "Winakase Config", G["folder"], action="winakase-open config", description="Shell settings, themes and plugins")
 
 # ---------------------------------------------------------------- install / remove

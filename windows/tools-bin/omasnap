@@ -1,0 +1,13 @@
+#!/bin/bash
+# omasnap for Windows: a picture to look at, or a screenshot to take.
+#   omasnap [--notify] <picture> | [--copy] [--save] [region|windows|fullscreen]
+words=()
+for arg; do
+  case $arg in
+  --notify) ;;
+  --copy) words+=(copy) ;;
+  --save) words+=(save) ;;
+  *) if [[ -f $arg ]]; then exec cmd.exe //c start "" "$(cygpath -w -- "$arg")"; fi; words+=("$arg") ;;
+  esac
+done
+exec "$WINAKASE_CLI" --in-shell omarchy-capture-screenshot "${words[@]}"

@@ -78,7 +78,9 @@ struct Window {
   bool savedMaximized = false;
   bool savedMinimized = false; // then savedRect is its restored placement (GetWindowPlacement)
   RECT savedRect{};            // physical pixels, GetWindowRect
-  bool transparent = false;    // see-through by Super+Backspace: layered by us
+  bool transparent = false;    // see-through: layered by us
+  int opacityToggle = 0;       // Super+Backspace: 1 more see-through than its rule, -1 less
+  int alpha = 255;             // what it has now
   bool pinned = false;         // floating, on every workspace of its monitor (Super+O)
   QStringList tags;            // Omarchy's scripts keep notes on a window in them
   QSize askedSize;             // the size last asked for: it gets there on its own time
@@ -143,7 +145,12 @@ public:
 
   // Tiling (Hyprland's dwindle) and window commands from Omarchy's tiling.lua.
   QString layoutOf(int workspace) const;
-  void setLayout(int workspace, const QString& mode); // "dwindle" or "floating"
+  void setLayout(int workspace, const QString& mode); // "dwindle", "floating" or "scrolling"
+  // For workspaces without a layout of their own. One with windows keeps what it has.
+  QString defaultLayout() const { return mDefaultLayout; }
+  void setDefaultLayout(const QString& mode);
+  bool animationsOn() const { return mRules.look().animations && !mNoAnimations; }
+  bool roundedCorners() const { return mRounded; }
   void cycleLayout(bool back);
   void closeActive();
   void toggleFloating();
@@ -175,6 +182,11 @@ public:
   void withTarget(HWND hwnd, const std::function<void()>& command);
   void togglePin();
   void toggleTransparency();
+  bool consoleShown() const { return mSpecialShown && isConsole(mSpecialShown); }
+  bool consoleFocused() const {
+    const auto it = mWindows.constFind(mActive);
+    return consoleShown() && it != mWindows.cend() && it->workspace == mSpecialShown && GetForegroundWindow() == mActive;
+  }
   bool seedConsole(); // asks for its agent when the console is open and empty
   void tagWindow(const QString& tag); // "+name", "-name" or "name" to toggle
   void centerWindow();
@@ -304,6 +316,11 @@ private:
   void relieve(int workspace, int round = 0);
   void enforce(Window& w);
   void setSquareCorners(HWND hwnd, bool square);
+  void applyOpacity(Window& w);
+  void readLayouts();
+  bool mNoAnimations = false, mRounded = false;
+  QString mOpacity; // "opaque", "glassy", or empty for what the rules say
+  QString mDefaultLayout = QStringLiteral("dwindle");
 
   struct Drag {
     HWND hwnd = nullptr;

@@ -52,4 +52,7 @@ bool resolveScript(const QStringList& command, QString& program, QStringList& ar
 // Whether the command has an answer here: in-process, a Windows script or Omarchy's own.
 bool canRun(const QStringList& command);
 
+// The names in Apps & features.
+QStringList installedPrograms();
+
 } // namespace winakase::qs

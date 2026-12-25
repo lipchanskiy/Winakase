@@ -24,6 +24,7 @@ struct Ruled {
   QStringList tags;
   std::optional<bool> floating; // false: asked to tile
   bool fullscreen = false, maximize = false, center = false, pin = false, noBorder = false, noFollowMouse = false;
+  double opacity = 1, opacityInactive = 1; // "0.985 0.96": with the focus and without
   QStringList size, move;       // two numbers or expressions each, else empty
   QString workspace;            // "5", "special:name"
   bool silent = false;          // the workspace isn't shown for it

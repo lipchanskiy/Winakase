@@ -62,7 +62,7 @@ QString processNameOf(HWND hwnd) {
 constexpr DWORD kDwmBorderColor = 34;       // DWMWA_BORDER_COLOR
 constexpr DWORD kDwmCornerPreference = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
 constexpr COLORREF kDwmColorDefault = 0xFFFFFFFF;
-constexpr int kCornerDefault = 0, kCornerSquare = 1;
+constexpr int kCornerDefault = 0, kCornerSquare = 1, kCornerRound = 2;
 
 // Puts a window's frame back the way the app had it: no border colour of ours, rounded.
 void resetFrame(HWND hwnd) {
@@ -72,21 +72,36 @@ void resetFrame(HWND hwnd) {
   DwmSetWindowAttribute(hwnd, kDwmCornerPreference, &corner, sizeof(corner));
 }
 
-// Layered for as long as it is see-through. False where a window doesn't take it, or is
-// layered already: how much of it shows is its app's business then.
-bool setSeeThrough(HWND hwnd, bool on) {
+// Layered for as long as it is see-through (`alpha` under 255). `ours`: made so by us
+// before. False where a window doesn't take it, or is layered already: how much of it
+// shows is its app's business then.
+bool setSeeThrough(HWND hwnd, int alpha, bool ours) {
   const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-  if (!on) {
+  if (alpha >= 255) {
+    if (!ours) return true;
     SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & ~WS_EX_LAYERED);
     RedrawWindow(hwnd, nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
     return true;
   }
+  if (ours) return SetLayeredWindowAttributes(hwnd, 0, BYTE(alpha), LWA_ALPHA);
   if (style & WS_EX_LAYERED) return false;
   SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED);
-  if (SetLayeredWindowAttributes(hwnd, 0, 230, LWA_ALPHA)) return true;
+  if (SetLayeredWindowAttributes(hwnd, 0, BYTE(alpha), LWA_ALPHA)) return true;
   SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
   return false;
+}
+
+QString stateFolder() {
+  QString home = qEnvironmentVariable("HOME");
+  if (home.size() > 2 && home[0] == QLatin1Char('/') && home[2] == QLatin1Char(':')) home.remove(0, 1); // "/C:/..." (posix style)
+  return home + QStringLiteral("/.local/state/omarchy/");
+}
+
+void saveLayout(const QString& name, const QString& line) {
+  const QString dir = stateFolder() + QStringLiteral("workspace-layouts/");
+  QDir().mkpath(dir);
+  if (QFile f(dir + name + QStringLiteral(".lua")); f.open(QIODevice::WriteOnly)) f.write((line + QLatin1Char('\n')).toUtf8());
 }
 
 bool isCloaked(HWND hwnd) {
@@ -232,7 +247,7 @@ int WindowManager::restoreFromJournal(const QString& journalPath) {
       continue;
     }
     if (parts.size() >= 3 && parts[2] == QLatin1String("O")) {
-      setSeeThrough(hwnd, false);
+      setSeeThrough(hwnd, 255, true);
       continue;
     }
     if (parts.size() >= 3 && parts[2] == QLatin1String("C")) {
@@ -255,6 +270,7 @@ void WindowManager::start() {
   if (const int n = restoreFromJournal(mJournalPath)) qWarning("wm: restored %d windows hidden by a previous run", n);
   rebuildMonitors();
   if (!qEnvironmentVariableIsSet("WINAKASE_KEEP_TASKBAR")) hideTaskbar();
+  readLayouts();
   readToggles();
   reloadTheme();
   scanWindows();
@@ -558,7 +574,7 @@ void WindowManager::unmanage(HWND hwnd) {
   untile(*found);
   if (IsWindow(hwnd)) {
     resetFrame(hwnd); // hid itself (to its tray icon): leave no border of ours
-    if (found->transparent) setSeeThrough(hwnd, false);
+    if (found->transparent) setSeeThrough(hwnd, 255, true);
     if (found->topmostByUs) SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     // Cloaked by us on another workspace: uncloak, or its next show would stay invisible.
     if (found->cloakedByUs && !setCloaked(hwnd, false)) mCloakedHidden.insert(hwnd);
@@ -662,6 +678,7 @@ void WindowManager::restoreAll() {
     w.hiddenByUs = false;
     w.topmostByUs = false;
     w.transparent = false;
+    w.alpha = 255;
     if (IsWindow(w.hwnd)) resetFrame(w.hwnd);
   }
   // Windows still hidden by their apps under our cloak: nobody would lift it after us,
@@ -1440,7 +1457,7 @@ Tiler& WindowManager::tiler(int workspace) {
 }
 
 QString WindowManager::layoutOf(int workspace) const {
-  return mLayouts.value(workspace, QStringLiteral("dwindle"));
+  return mLayouts.value(workspace, mDefaultLayout);
 }
 
 bool WindowManager::tileableStyle(HWND hwnd) const {
@@ -1510,7 +1527,7 @@ void WindowManager::tile(Window& w) {
   const QRect area = tilingArea(w.workspace, &gap);
   tiler(w.workspace).insert(w.hwnd, lastFocusedTiled(w.workspace, w.hwnd), area, gap);
   w.tiled = true;
-  setSquareCorners(w.hwnd, true); // Omarchy: rounding = 0
+  setSquareCorners(w.hwnd, true);
   writeJournal();
 }
 
@@ -1942,6 +1959,7 @@ void WindowManager::setLayout(int workspace, const QString& mode) {
     mTrees.erase(workspace);
   }
   mLayouts.insert(workspace, mode);
+  if (workspace > 0) saveLayout(QString::number(workspace), QStringLiteral("o.workspace_mode({ workspace = \"%1\", mode = \"%2\" })").arg(workspace).arg(mode));
   if (mode == QLatin1String("floating")) {
     for (auto& w : mWindows) {
       if (w.workspace == workspace) untile(w); // stay where they are, now free
@@ -2024,9 +2042,26 @@ void WindowManager::togglePin() {
 
 void WindowManager::toggleTransparency() {
   auto it = mWindows.find(target());
-  if (it == mWindows.end() || it->unmanageable || !setSeeThrough(it->hwnd, !it->transparent)) return;
-  it->transparent = !it->transparent;
-  writeJournal();
+  if (it == mWindows.end() || it->unmanageable) return;
+  it->opacityToggle = it->opacityToggle ? 0 : it->alpha < 240 ? -1 : 1;
+  applyOpacity(*it);
+}
+
+// How see-through it is: Appearance > Window Opacity over the rules, and Super+Backspace
+// over both. Full screen and games are always solid.
+void WindowManager::applyOpacity(Window& w) {
+  if (w.unmanageable || !IsWindow(w.hwnd)) return;
+  const bool focused = w.hwnd == mActive;
+  double share = focused ? w.rule.opacity : w.rule.opacityInactive;
+  if (mOpacity == QLatin1String("opaque")) share = 1;
+  else if (mOpacity == QLatin1String("glassy")) share = 0.75;
+  if (w.opacityToggle) share = w.opacityToggle > 0 ? 0.9 : 1;
+  if (w.fullscreen == 1 || w.game) share = 1;
+  const int alpha = qRound(share * 255);
+  if (alpha == w.alpha || !setSeeThrough(w.hwnd, alpha, w.transparent)) return;
+  w.alpha = alpha;
+  const bool was = std::exchange(w.transparent, alpha < 255);
+  if (was != w.transparent) writeJournal();
 }
 
 void WindowManager::tagWindow(const QString& tag) {
@@ -2075,11 +2110,62 @@ void WindowManager::moveWindowTo(int x, int y) {
 }
 
 void WindowManager::readToggles() {
-  QString home = qEnvironmentVariable("HOME");
-  if (home.size() > 2 && home[0] == QLatin1Char('/') && home[2] == QLatin1Char(':')) home.remove(0, 1); // "/C:/..." (posix style)
-  const QString dir = home + QStringLiteral("/.local/state/omarchy/toggles/hypr/");
+  const QString dir = stateFolder() + QStringLiteral("toggles/hypr/");
   mNoGaps = QFileInfo::exists(dir + QStringLiteral("window-no-gaps.lua"));
   mSquareSingle = QFileInfo::exists(dir + QStringLiteral("single-window-aspect-ratio.lua"));
+  mNoAnimations = QFileInfo::exists(dir + QStringLiteral("no-animations.lua"));
+  mOpacity = QFileInfo::exists(dir + QStringLiteral("window-opaque.lua")) ? QStringLiteral("opaque")
+             : QFileInfo::exists(dir + QStringLiteral("window-glassy.lua")) ? QStringLiteral("glassy") : QString();
+  bool rounded = QFileInfo::exists(dir + QStringLiteral("corners-rounded.lua"));
+  if (!rounded && !QFileInfo::exists(dir + QStringLiteral("corners-sharp.lua"))) {
+    // As the theme has them. Windows draws one radius.
+    QFile theme(stateFolder() + QStringLiteral("current/theme/hyprland.lua"));
+    static const QRegularExpression rounding(QStringLiteral(R"re((?<![\w.])rounding\s*=\s*(\d+))re"));
+    if (theme.open(QIODevice::ReadOnly)) rounded = rounding.match(QString::fromUtf8(theme.readAll())).captured(1).toInt() > 0;
+  }
+  const bool changed = std::exchange(mRounded, rounded) != rounded;
+  for (auto& w : mWindows) {
+    if (changed && w.tiled) setSquareCorners(w.hwnd, true);
+    applyOpacity(w);
+  }
+}
+
+// Omarchy's workspace-layouts folder: default.lua, and <workspace>.lua for one of its own.
+void WindowManager::readLayouts() {
+  static const QRegularExpression mode(QStringLiteral(R"re((?:mode|default)\s*=\s*"(dwindle|floating|scrolling)")re"));
+  for (const QFileInfo& f : QDir(stateFolder() + QStringLiteral("workspace-layouts")).entryInfoList({QStringLiteral("*.lua")}, QDir::Files)) {
+    QFile file(f.filePath());
+    if (!file.open(QIODevice::ReadOnly)) continue;
+    const QString value = mode.match(QString::fromUtf8(file.readAll())).captured(1);
+    if (value.isEmpty()) continue;
+    if (f.completeBaseName() == QLatin1String("default")) mDefaultLayout = value;
+    else if (const int workspace = f.completeBaseName().toInt(); workspace > 0) mLayouts.insert(workspace, value);
+  }
+}
+
+void WindowManager::setDefaultLayout(const QString& mode) {
+  if (!isTiled(mode) && mode != QLatin1String("floating")) return;
+  QSet<int> busy;
+  for (const auto& w : std::as_const(mWindows))
+    if (w.workspace > 0) busy << w.workspace;
+  for (const int workspace : std::as_const(busy))
+    if (!mLayouts.contains(workspace) && layoutOf(workspace) != mode) {
+      mLayouts.insert(workspace, layoutOf(workspace));
+      saveLayout(QString::number(workspace), QStringLiteral("o.workspace_mode({ workspace = \"%1\", mode = \"%2\" })").arg(workspace).arg(layoutOf(workspace)));
+    }
+  for (const int workspace : mLayouts.keys())
+    if (workspace > 0 && !busy.contains(workspace)) {
+      mLayouts.remove(workspace);
+      QFile::remove(stateFolder() + QStringLiteral("workspace-layouts/%1.lua").arg(workspace));
+    }
+  for (auto tree = mTrees.begin(); tree != mTrees.end();) {
+    if (tree->first > 0 && !busy.contains(tree->first)) tree = mTrees.erase(tree); // made anew, in the new layout
+    else ++tree;
+  }
+  mDefaultLayout = mode;
+  saveLayout(QStringLiteral("default"), QStringLiteral("o.workspace_mode({ default = \"%1\" })").arg(mode));
+  qInfo("wm: default layout %s", qPrintable(mode));
+  emit rawEvent(QStringLiteral("configreloaded"), QString());
 }
 
 void WindowManager::reloadConfig() {
@@ -2460,7 +2546,7 @@ void WindowManager::afterUserMoveSize(Window& w) {
 // ---------------------------------------------------------------- frames
 
 void WindowManager::setSquareCorners(HWND hwnd, bool square) {
-  const int corner = square ? kCornerSquare : kCornerDefault;
+  const int corner = square ? (mRounded ? kCornerRound : kCornerSquare) : kCornerDefault;
   DwmSetWindowAttribute(hwnd, kDwmCornerPreference, &corner, sizeof(corner));
 }
 

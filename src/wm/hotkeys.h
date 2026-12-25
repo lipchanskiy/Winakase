@@ -43,6 +43,7 @@ public:
   void paste() { editKey('V', true); }
   void type(const QString& text);
   void voiceTyping(); // Win + H
+  void tap(const QList<DWORD>& keys); // a shortcut of another app, as if pressed
   // Omarchy's hl.unbind, and all of them before they are read again.
   void unbind(const QString& chord);
   void clear();

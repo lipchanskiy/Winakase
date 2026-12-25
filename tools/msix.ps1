@@ -21,9 +21,8 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
 
-# MSIX versions have four parts; the fourth must be 0 for Store-style packages.
-$v = [version]($Version -replace '^v', '' -replace '-.*$', '')
-$msixVersion = "{0}.{1}.{2}.0" -f $v.Major, $v.Minor, [math]::Max($v.Build, 0)
+. (Join-Path $PSScriptRoot "..\windows\bin\winakase-version.ps1")
+$msixVersion = "$(Get-PackageVersion $Version)"
 
 # The architecture the exe was built for, from its PE header: x64 or arm64.
 function Get-ExeArch([string]$path) {

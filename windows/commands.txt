@@ -78,7 +78,6 @@ omarchy-plugin-clone                   as-is
 omarchy-menu-plugin                    as-is
 omarchy-hyprland-session-locked        no
 omarchy-system-stats                   as-is
-omarchy-default-dictation              as-is
 omarchy-shell-config                   as-is
 omarchy-menu-emoji                     as-is
 omarchy-agent-prompt                   as-is
@@ -93,7 +92,12 @@ omarchy-launch-or-focus-webapp         as-is
 omarchy-bar                            as-is
 omarchy-restart-hyprctl                as-is
 omarchy-audio-input-mute               as-is
+omarchy-hw-laptop                      shell
 omarchy-hyprland-toggle                as-is
+omarchy-toggle-animations              as-is
+omarchy-hyprland-animations-off        as-is
+omarchy-hyprland-corners               as-is
+omarchy-hyprland-window-transparency   as-is
 omarchy-reminder                       as-is
 omarchy-clipboard-paste-text           as-is
 omarchy-clipboard-paste-file           as-is
@@ -141,6 +145,8 @@ omarchy-display-text-size              as-is
 omarchy-notification-battery           as-is
 omarchy-hyprland-window-transparency-toggle shell
 omarchy-dictation                      shell
+omarchy-voice                          shell
+omarchy-hyprland-workspace-layout-default shell
 omarchy-shell                          shell
 omarchy-launch-browser                 shell
 omarchy-launch-webapp                  shell

@@ -64,9 +64,10 @@ for app, label, icon, there in [("windows", "Windows", G["windows"], None), ("te
 settings("appearance.personalization", "Windows Personalization", "ms-settings:personalization", G["brush"])
 settings("appearance.colors", "Colors & Dark Mode", "ms-settings:colors", G["brush"])
 settings("appearance.nightlight", "Night Light", "ms-settings:nightlight", G["moon"])
-row("appearance.workspace-layout", "Workspace Layout", G["layout"])
-row("appearance.workspace-layout.dwindle", "Tiling", G["layout"], action="omarchy-hyprland-workspace-layout-toggle dwindle")
-row("appearance.workspace-layout.floating", "Floating", G["float"], action="omarchy-hyprland-workspace-layout-toggle floating")
+# Omarchy's own rows, as they are: their conditions are answered by src/qs/menustate.cpp.
+for id in omarchy:
+    if id.startswith(("appearance.top-bar", "appearance.dock", "appearance.windows", "appearance.workspace-layout", "appearance.animations-")):
+        items[id] = dict(omarchy[id])
 
 # ---------------------------------------------------------------- trigger
 row("trigger.capture", "Capture", G["camera"])
@@ -143,6 +144,13 @@ for key, label, value, exe in [("plain", "Notepad", "plain", "notepad"), ("vscod
     choice = {"zeditor": "zed", "subl": "sublime_text"}.get(value, value)
     row("setup.default.editor." + key, label, checked="winakase-default editor " + value,
         action="omarchy-default-editor " + choice, when="winakase-has " + exe)
+# Dictation (Alt + Space) and the talk with the agent (Super + D) run the app that is here.
+row("setup.default.dictation", "Dictation", title="Default Dictation")
+for key, label, note in [("wispr-flow", "Wispr Flow", None), ("superwhisper", "Superwhisper", None), ("handy", "Handy", "Free, on this computer only"), ("openwhispr", "OpenWhispr", "Free on this computer"),
+                         ("aqua-voice", "Aqua Voice", None), ("typeless", "Typeless", None), ("willow", "Willow Voice", None), ("voquill", "Voquill", None),
+                         ("windows", "Windows Voice Typing", "Windows' own, Win + H")]:
+    row("setup.default.dictation." + key, label, omarchy["setup.default.dictation"]["icon"], checked='[[ "$(omarchy-default-dictation)" == "%s" ]]' % key,
+        action="omarchy-default-dictation " + key, **({"description": note} if note else {}))
 row("setup.keybindings", "Keybindings", G["keyboard"], action=omarchy["setup.keyboard.keybindings"]["action"], description="Your own hotkeys")
 row("setup.windowrules", "Window Rules", G["keyboard"], action=omarchy["setup.keyboard.keybindings"]["action"].replace("bindings.lua", "hyprland.lua"), description="What an app's windows do: float, tile, their workspace")
 row("setup.config", "Winakase Config", G["folder"], action="winakase-open config", description="Shell settings, themes and plugins")

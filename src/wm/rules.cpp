@@ -40,7 +40,7 @@ const QStringList& known() {
   static const QStringList names{QStringLiteral("float"),      QStringLiteral("tile"),   QStringLiteral("fullscreen"),  QStringLiteral("maximize"),
                                  QStringLiteral("center"),     QStringLiteral("pin"),    QStringLiteral("border_size"), QStringLiteral("no_follow_mouse"),
                                  QStringLiteral("size"),       QStringLiteral("move"),   QStringLiteral("workspace"),   QStringLiteral("idle_inhibit"),
-                                 QStringLiteral("tag")};
+                                 QStringLiteral("tag"),        QStringLiteral("opacity")};
   return names;
 }
 
@@ -208,7 +208,18 @@ Ruled Rules::match(const QStringList& classes, const QString& title, const QStri
       else if (f.key() == QLatin1String("border_size")) r.noBorder = !on;
       else if (f.key() == QLatin1String("no_follow_mouse")) r.noFollowMouse = on;
       else if (f.key() == QLatin1String("idle_inhibit")) r.idle = value == QLatin1String("none") ? QString() : value;
-      else if (f.key() == QLatin1String("size") && pairOf(*f).size() == 2) r.size = pairOf(*f);
+      else if (f.key() == QLatin1String("opacity")) {
+        // Hyprland's "override" sets it instead of multiplying; here there is one opacity.
+        QList<double> shares;
+        for (const QString& word : value.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+          bool ok = false;
+          if (const double share = word.toDouble(&ok); ok) shares << qBound(0.1, share, 1.0);
+        }
+        if (!shares.isEmpty()) {
+          r.opacity = shares.first();
+          r.opacityInactive = shares.value(1, shares.first());
+        }
+      } else if (f.key() == QLatin1String("size") && pairOf(*f).size() == 2) r.size = pairOf(*f);
       else if (f.key() == QLatin1String("move") && pairOf(*f).size() == 2) r.move = pairOf(*f);
       else if (f.key() == QLatin1String("workspace")) {
         r.workspace = value.section(QLatin1Char(' '), 0, 0);

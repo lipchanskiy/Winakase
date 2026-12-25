@@ -8,6 +8,8 @@
 #include "battery.h"
 #include "bluetooth.h"
 #include "arrange.h"
+#include "dictation.h"
+#include "menustate.h"
 #include "display.h"
 #include "power.h"
 #include "themeapps.h"
@@ -151,12 +153,12 @@ bool scanPlugins(const QStringList& args, BuiltinResult& result) {
   return true;
 }
 
-// `hyprctl getoption` values for what winakase-wm actually does: no gaps (no tiling
-// yet), Windows 11's 8px corners, animations on.
+// `hyprctl getoption` values for what winakase-wm actually does.
 QByteArray optionJson(const QString& option) {
-  if (option == QLatin1String("decoration:rounding")) return R"({"option":"decoration:rounding","int":8,"set":true})";
+  const auto* wm = wm::WindowManager::instance();
+  if (option == QLatin1String("decoration:rounding")) return !wm || wm->roundedCorners() ? R"({"option":"decoration:rounding","int":8,"set":true})" : R"({"option":"decoration:rounding","int":0,"set":true})";
   if (option == QLatin1String("general:gaps_out")) return R"({"option":"general:gaps_out","custom":"0 0 0 0","set":true})";
-  if (option == QLatin1String("animations:enabled")) return R"({"option":"animations:enabled","int":1,"bool":true,"set":true})";
+  if (option == QLatin1String("animations:enabled")) return !wm || wm->animationsOn() ? R"({"option":"animations:enabled","int":1,"bool":true,"set":true})" : R"({"option":"animations:enabled","int":0,"bool":false,"set":true})";
   return {};
 }
 
@@ -315,24 +317,7 @@ bool find(const QStringList& args, BuiltinResult& result) {
   return true;
 }
 
-// ---------------------------------------------------------------- menu guards
-//
-// Omarchy's menu batches every row's when / checked / disabled condition into one bash
-// script, a line per condition:
-//   if { <condition>; } >/dev/null 2>&1; then echo <id>:<w|c|d>:1; else echo <id>:<w|c|d>:0; fi
-// Winakase's menu (windows/overlay/default/omarchy/omarchy-menu.jsonc) writes its
-// conditions in a small vocabulary answered here from what Windows knows:
-//   winakase-installed '<regex>'   a program in Apps & features (Uninstall keys) by name
-//   winakase-has <program>         a program on PATH or in App Paths
-//   winakase-has-wallpapers        Omarchy's, downloaded
-//   winakase-dns <provider>        the DNS servers, as omarchy-dns names them
-//   winakase-updates on|ask|off    whether its own new versions install by themselves
-//   winakase-pkg-manager <name>    winget, scoop or choco is there
-//   winakase-can hibernate|sleep   the power state is available
-//   winakase-default <kind> <name> the default browser or editor is <name>, as
-//                                  omarchy-default-browser and -editor print it
-//   true / false, `!` and `||`
-// A condition outside it gets no answer line: its row shows, unchecked.
+} // namespace
 
 QStringList installedPrograms() {
   QStringList names;
@@ -352,6 +337,28 @@ QStringList installedPrograms() {
   }
   return names;
 }
+
+namespace {
+
+// ---------------------------------------------------------------- menu guards
+//
+// Omarchy's menu batches every row's when / checked / disabled condition into one bash
+// script, a line per condition:
+//   if { <condition>; } >/dev/null 2>&1; then echo <id>:<w|c|d>:1; else echo <id>:<w|c|d>:0; fi
+// Winakase's menu (windows/overlay/default/omarchy/omarchy-menu.jsonc) writes its
+// conditions in a small vocabulary answered here from what Windows knows:
+//   winakase-installed '<regex>'   a program in Apps & features (Uninstall keys) by name
+//   winakase-has <program>         a program on PATH or in App Paths
+//   winakase-has-wallpapers        Omarchy's, downloaded
+//   winakase-dns <provider>        the DNS servers, as omarchy-dns names them
+//   winakase-updates on|ask|off    whether its own new versions install by themselves
+//   winakase-pkg-manager <name>    winget, scoop or choco is there
+//   winakase-can hibernate|sleep   the power state is available
+//   winakase-default <kind> <name> the default browser or editor is <name>, as
+//                                  omarchy-default-browser and -editor print it
+//   true / false, `!`, `&&` and `||`
+// and the conditions of Omarchy's own rows that menustate.cpp knows.
+// A condition outside it gets no answer line: its row shows, unchecked.
 
 bool hasProgram(const QString& name) {
   if (!QStandardPaths::findExecutable(name).isEmpty()) return true;
@@ -747,6 +754,7 @@ bool launchBrowser(const QStringList& args, BuiltinResult& result, bool webApp =
 int guardTerm(QString term, const QStringList& installed) {
   term = term.trimmed();
   bool negate = false;
+  if (const int compared = menustate::comparison(term); compared >= 0) return compared;
   while (term.startsWith(QLatin1Char('!'))) {
     negate = !negate;
     term = term.mid(1).trimmed();
@@ -754,7 +762,8 @@ int guardTerm(QString term, const QStringList& installed) {
   const QStringList words = QProcess::splitCommand(term);
   if (words.isEmpty()) return -1;
   const QString cmd = words[0], arg = words.value(1);
-  int value = -1;
+  int value = menustate::test(words);
+  if (value >= 0) return negate ? 1 - value : value;
   if (cmd == QLatin1String("true")) value = 1;
   else if (cmd == QLatin1String("false")) value = 0;
   else if (cmd == QLatin1String("winakase-installed") && !arg.isEmpty()) {
@@ -816,7 +825,11 @@ bool menuGuards(const QStringList& command, BuiltinResult& result) {
     }
     int value = 0;
     for (const QString& alternative : condition.split(QStringLiteral("||"))) {
-      const int term = guardTerm(alternative, installed);
+      int term = 1;
+      for (const QString& each : alternative.split(QStringLiteral("&&"))) {
+        const int one = guardTerm(each, installed);
+        term = one < 0 || term < 0 ? -1 : term & one;
+      }
       if (term < 0) {
         value = -1;
         break;
@@ -1053,7 +1066,7 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     if (!status.isEmpty()) result.out = (status + QLatin1Char('\n')).toUtf8();
     return true;
   }
-  if (name == QLatin1String("omarchy-battery-present")) {
+  if (name == QLatin1String("omarchy-battery-present") || name == QLatin1String("omarchy-hw-laptop")) {
     result.exitCode = readBattery().present ? 0 : 1;
     return true;
   }
@@ -1086,18 +1099,12 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     result.exitCode = wm && wm->seedConsole() ? 0 : 1;
     return true;
   }
-  // Windows has voice typing of its own; the same key ends it.
-  if (name == QLatin1String("omarchy-dictation")) {
-    auto* hotkeys = wm::Hotkeys::instance();
-    if (!hotkeys) return false;
-    if (command.value(1) == QLatin1String("toggle")) hotkeys->voiceTyping();
-    else {
-      result.err = "Only \"omarchy-dictation toggle\" works on Windows: it is Windows' own voice typing, Win + H.\n";
-      result.exitCode = 1;
-    }
+  if (dictation::run(name, command.mid(1), result.exitCode, result.out, result.err)) return true;
+  if (name == QLatin1String("winakase-audio")) return audioLevel(command.mid(1), result);
+  if (name == QLatin1String("omarchy-default-dictation") && command.size() == 1) {
+    result.out = (dictation::current() + QLatin1Char('\n')).toUtf8();
     return true;
   }
-  if (name == QLatin1String("winakase-audio")) return audioLevel(command.mid(1), result);
   if (name == QLatin1String("omarchy-default-browser") && command.size() == 1) {
     result.out = (currentDefault(QStringLiteral("browser")) + QLatin1Char('\n')).toUtf8();
     return true;
@@ -1135,6 +1142,18 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     if (!wm) return false;
     const int ws = command.size() > 1 && command[1].toInt() > 0 ? command[1].toInt() : wm->activeWorkspace();
     result.out = wm->layoutOf(ws).toUtf8() + '\n';
+    return true;
+  }
+  if (name == QLatin1String("omarchy-hyprland-workspace-layout-default")) {
+    auto* wm = wm::WindowManager::instance();
+    if (!wm) return false;
+    const QString mode = command.value(1);
+    if (mode.isEmpty()) result.out = wm->defaultLayout().toUtf8() + '\n';
+    else if (mode == QLatin1String("dwindle") || mode == QLatin1String("floating") || mode == QLatin1String("scrolling")) wm->setDefaultLayout(mode);
+    else {
+      result.err = "Usage: omarchy-hyprland-workspace-layout-default [dwindle|floating|scrolling]\n";
+      result.exitCode = 1;
+    }
     return true;
   }
   if (name == QLatin1String("omarchy-hyprland-workspace-layout-toggle")) {
@@ -1261,7 +1280,7 @@ bool canRun(const QStringList& command) {
                                        QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle"),
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),
                                        QStringLiteral("omarchy-capture-color"), QStringLiteral("omarchy-capture-screenrecording"),
-                                       QStringLiteral("omarchy-audio-output-switch"), QStringLiteral("omarchy-battery-status"), QStringLiteral("omarchy-dictation"),
+                                       QStringLiteral("omarchy-audio-output-switch"), QStringLiteral("omarchy-battery-status"), QStringLiteral("omarchy-dictation"), QStringLiteral("omarchy-voice"),
                                        QStringLiteral("omarchy-bluetooth"), QStringLiteral("omarchy-bluetooth-device"), QStringLiteral("omarchy-bluetooth-power"),
                                        QStringLiteral("omarchy-battery-present"), QStringLiteral("omarchy-brightness-display"), QStringLiteral("omarchy-monitor-state"),
                                        QStringLiteral("omarchy-toggle-nightlight"), QStringLiteral("omarchy-runs-hyprsunset"), QStringLiteral("omarchy-powerprofiles-list"), QStringLiteral("omarchy-powerprofiles-set"),

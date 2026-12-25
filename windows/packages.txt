@@ -128,3 +128,9 @@ imagemagick                ImageMagick.ImageMagick  ^ImageMagick\b
 tesseract                  tesseract-ocr.tesseract  ^Tesseract-OCR
 ttf-jetbrains-mono-nerd    DEVCOM.JetBrainsMonoNerdFont  ^JetBrainsMono Nerd Font
 ttf-jetbrains-mono-nerd-basic  DEVCOM.JetBrainsMonoNerdFont  ^JetBrainsMono Nerd Font
+
+# Dictation
+superwhisper-bin           SuperUltra.superwhisper  ^superwhisper
+handy-bin                  cjpais.Handy  ^Handy$
+openwhispr-bin             OpenWhispr.OpenWhispr  ^OpenWhispr
+typeless-bin               SimplyCA.Typeless  ^Typeless

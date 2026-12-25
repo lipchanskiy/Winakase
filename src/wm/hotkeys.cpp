@@ -207,7 +207,9 @@ void Hotkeys::type(const QString& text) {
   if (!inputs.isEmpty()) SendInput(UINT(inputs.size()), inputs.data(), sizeof(INPUT));
 }
 
-void Hotkeys::voiceTyping() {
+void Hotkeys::voiceTyping() { tap({VK_LWIN, 'H'}); }
+
+void Hotkeys::tap(const QList<DWORD>& keys) {
   QList<INPUT> inputs;
   auto add = [&inputs](DWORD key, bool up) {
     INPUT in{};
@@ -223,10 +225,8 @@ void Hotkeys::voiceTyping() {
   add(kMaskKey, true);
   for (const DWORD key : {VK_LMENU, VK_RMENU, VK_LCONTROL, VK_RCONTROL, VK_LSHIFT, VK_RSHIFT, VK_LWIN, VK_RWIN})
     if (GetAsyncKeyState(int(key)) & 0x8000) add(key, true);
-  add(VK_LWIN, false);
-  add('H', false);
-  add('H', true);
-  add(VK_LWIN, true);
+  for (const DWORD key : keys) add(key, false);
+  for (auto key = keys.crbegin(); key != keys.crend(); ++key) add(*key, true);
   SendInput(UINT(inputs.size()), inputs.data(), sizeof(INPUT));
 }
 

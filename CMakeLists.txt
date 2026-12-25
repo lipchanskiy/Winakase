@@ -36,7 +36,7 @@ add_executable(winakase-shell
   src/qs/capture.cpp src/qs/capture.h src/qs/timers.cpp src/qs/timers.h
   src/wm/zoom.cpp src/wm/zoom.h
   src/qs/apps.cpp src/qs/apps.h
-  src/qs/audio.cpp src/qs/audio.h src/qs/media.cpp src/qs/media.h src/qs/power.cpp src/qs/power.h src/qs/display.cpp src/qs/display.h src/qs/arrange.cpp src/qs/arrange.h src/qs/bluetooth.cpp src/qs/bluetooth.h
+  src/qs/audio.cpp src/qs/audio.h src/qs/media.cpp src/qs/media.h src/qs/power.cpp src/qs/power.h src/qs/display.cpp src/qs/display.h src/qs/dictation.cpp src/qs/dictation.h src/qs/menustate.cpp src/qs/menustate.h src/qs/arrange.cpp src/qs/arrange.h src/qs/bluetooth.cpp src/qs/bluetooth.h
   src/qs/plugins.cpp src/qs/plugins.h
   src/qs/networking.cpp src/qs/networking.h
   src/qs/notifications.cpp src/qs/notifications.h

@@ -34,7 +34,7 @@ bool cloaked(HWND hwnd) {
 // Not over a remote session, where every step is a picture to send, nor when Windows'
 // own "Animation effects" are off.
 bool WindowManager::animated() const {
-  if (!mRules.look().animations) return false;
+  if (!animationsOn()) return false;
   static const bool always = qEnvironmentVariableIsSet("WINAKASE_ANIMATE");
   if (always) return true;
   BOOL on = TRUE;
@@ -125,7 +125,10 @@ void WindowManager::frameWindow(const Window& w) {
 
 void WindowManager::refreshBorder() {
   for (auto it = mFrames.begin(); it != mFrames.end();) it = mWindows.contains(it->first) ? std::next(it) : mFrames.erase(it);
-  for (const auto& w : std::as_const(mWindows)) frameWindow(w);
+  for (auto& w : mWindows) {
+    applyOpacity(w); // the one with the focus shows less through
+    frameWindow(w);
+  }
 }
 
 } // namespace winakase::wm

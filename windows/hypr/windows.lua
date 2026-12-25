@@ -20,6 +20,12 @@ o.window("firefox|zen|librewolf", { tag = "+firefox-based-browser" })
 o.window({ title = "Picture.?in.?Picture|Картинка в картинке|Obraz w obrazie|Bild.im.Bild.*|Image dans l.image" }, { tag = "+pip" })
 o.window({ tag = "pip" }, { float = true, pin = true, size = { 600, 338 }, border_size = 0, move = { "(monitor_w-window_w-40)", "(monitor_h*0.04)" } })
 
+-- terminals.lua, windows.lua: a little see-through. Appearance > Windows > Window Opacity
+-- makes them solid, or everything glassy.
+o.window("WindowsTerminal|CASCADIA_HOSTING_WINDOW_CLASS|alacritty|wezterm-gui|ghostty|kitty|foot", { tag = "+terminal" })
+o.window({ tag = "terminal" }, { opacity = "0.985 0.96", tag = "+transparent-window" })
+o.window("1Password|localsend(_app)?|CabinetWClass|omawrite|folio", { opacity = "0.985 0.96", tag = "+transparent-window" })
+
 -- games.lua, steam.lua: a game's window is its own business.
 o.window({ path = "[\\/]steamapps[\\/]common[\\/]" }, { tag = "+game" })
 o.window({ path = "[\\/]Epic Games[\\/](?!Launcher)" }, { tag = "+game" })

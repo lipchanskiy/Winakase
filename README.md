@@ -53,6 +53,9 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - Dialogs and settings windows float instead of reshuffling your tiles.
 - New windows open straight into their tile with no jumping. The layout measures how small each app can go
   before placing it.
+- **Appearance** in the menu has Omarchy's rows: where the bar and the dock are and what is behind them, the clock's
+  format, gaps, corners, how see-through windows are, animations, and the layout new workspaces get. Windows has one
+  radius for round corners.
 - Focus follows the mouse. Windows have the theme's borders, and tiles slide to their places (not over a remote
   session, nor with Windows' animation effects off). Super + mouse moves and resizes windows.
 - **Rules per app**, in Omarchy's format. Games from Steam, Epic, GOG, Xbox and Riot are left alone: no tile, no
@@ -108,7 +111,29 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
   `winakase update`, or **Update › Everything**. `winakase update --check` only lists what there is.
 - Clipboard history and emoji in Omarchy's panels. The history is a file in your profile; copies that
   password managers mark as secret stay out of it.
-- Reminders, screen zoom, and dictation through Windows' voice typing.
+- Reminders and screen zoom.
+
+**Dictation and talking to the agent**
+- Alt + Space starts and ends dictation in the app you have for it. Super + D does the same in the agent's console:
+  what you say goes to your default agent. It answers in writing.
+- Winakase finds these apps by itself, in this order. **Setup › Defaults › Dictation**, or
+  `winakase default dictation <name>`, chooses another, and installs one that isn't there.
+
+  | App | Name | How Winakase starts and ends it | Installed from |
+  | --- | --- | --- | --- |
+  | [Wispr Flow](https://wisprflow.ai) | `wispr-flow` | its `wispr-flow://` links, which its makers don't document | its page |
+  | [Superwhisper](https://superwhisper.com) | `superwhisper` | its `superwhisper://record` links | winget |
+  | [Handy](https://github.com/cjpais/Handy) | `handy` | `handy --toggle-transcription` | winget |
+  | [OpenWhispr](https://openwhispr.com) | `openwhispr` | its shortcut, Ctrl + Win unless you say otherwise | winget |
+  | [Aqua Voice](https://aquavoice.com) | `aqua-voice` | the shortcut you write down | its page |
+  | [Typeless](https://www.typeless.com) | `typeless` | the shortcut you write down | winget |
+  | [Willow Voice](https://willowvoice.com) | `willow` | the shortcut you write down | its page |
+  | [Voquill](https://voquill.com/dictation) | `voquill` | the shortcut you write down | its page |
+  | Windows voice typing | `windows` | Win + H | part of Windows |
+
+- An app that starts only by its own shortcut needs it in `~/.config/winakase/defaults/dictation-keys`, one line such as
+  `CTRL + ALT + D`: the one that starts on one press and ends on the next. That file goes before the way in the table.
+- With none of them installed, the first press offers to install one. `winakase dictation apps` shows what was found.
 
 **Coming and going**
 - The first start says what changes and how to leave, before anything changes. It asks there about Git, the wallpapers,
@@ -287,6 +312,11 @@ virtualized: it behaves as the unpackaged build does.
 `.github/workflows/release.yml` builds and packs an MSIX for x64 and one for ARM64 (natively,
 on a Windows on Arm runner), then signs both with Azure Artifact Signing. A `v*` tag publishes a GitHub release with the package and the debug symbols.
 The workflow header lists the secrets and variables it reads.
+
+A tag such as `v0.9.0-dev1` publishes a test version, a pre-release that is offered only to those who run a test version
+already. Windows knows a package by numbers alone, so test versions count just under their release (0.9.0-dev1 is
+0.8.9001.0, see `windows/bin/winakase-version.ps1`), and each installs over the one before. When the release itself is
+tagged, the workflow removes the test versions and their tags.
 
 ## Roadmap
 

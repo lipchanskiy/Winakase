@@ -18,7 +18,8 @@ $null = New-Item -ItemType Directory -Force $folder
 function Stop-With($text, $code = 1) { [Console]::Error.WriteLine($text); exit $code }
 function Read-State($name) { $f = "$folder\$name"; if (Test-Path $f) { (Get-Content $f -Raw).Trim() } }
 function Write-State($name, $text) { Set-Content "$folder\$name" $text -Encoding ascii }
-function Get-Number($text) { $v = [version]'0.0'; if ([version]::TryParse(("$text" -replace '^v|[-+].*$'), [ref]$v)) { [version]::new($v.Major, $v.Minor, [Math]::Max(0, $v.Build)) } }
+. (Join-Path $PSScriptRoot 'winakase-version.ps1')
+function Get-Name($text) { "$text" -replace '^v' }
 
 $mode = Read-State 'mode'
 if ($mode -notin 'on', 'ask', 'off') { $mode = 'on' }
@@ -31,8 +32,9 @@ if ($verb -eq 'auto') {
 }
 if ($verb -notin 'check', 'install', 'rollback', 'daily') { Stop-With 'Usage: winakase-release check|install|rollback|auto|daily' 2 }
 
-$have = Get-Number $env:WINAKASE_VERSION
-if (-not $have -or $have -le [version]'0.0.0') { 'This is a build of its own: no updates.'; exit 1 }
+$have = Get-PackageVersion $env:WINAKASE_VERSION
+$mine = Get-Name $env:WINAKASE_VERSION
+if (-not $have -or $have -le [version]'0.0.0.0') { 'This is a build of its own: no updates.'; exit 1 }
 $exe = if ($env:WINAKASE_EXE) { Split-Path $env:WINAKASE_EXE } else { '' }
 $package = if ($exe) { Get-AppxPackage -Name Winakase | Where-Object { $exe.StartsWith($_.InstallLocation, 'OrdinalIgnoreCase') } | Select-Object -First 1 }
 
@@ -47,7 +49,12 @@ function Get-Release($which) {
   # The page of the latest release leads to its number, and a package's name follows from it.
   $site = 'https://github.com/lipchanskiy/Winakase/releases'
   $tag = $which -replace '^tags/'
-  if ($which -eq 'latest') {
+  if ($which -eq 'latest' -and $mine -like '*-dev*') {
+    # A test version goes on to the next one, or to the release when that is out.
+    $feed = (Invoke-WebRequest "$site.atom" -TimeoutSec 15 -UseBasicParsing -UserAgent 'Winakase').Content
+    $tag = [regex]::Matches($feed, '/releases/tag/(v[\w.-]+)"') | ForEach-Object { $_.Groups[1].Value } | Where-Object { Get-PackageVersion $_ } | Sort-Object { Get-PackageVersion $_ } | Select-Object -Last 1
+    if (-not $tag) { throw 'no release' }
+  } elseif ($which -eq 'latest') {
     $ask = [Net.HttpWebRequest]::Create("$site/latest")
     $ask.Method = 'HEAD'; $ask.AllowAutoRedirect = $false; $ask.Timeout = 15000; $ask.UserAgent = 'Winakase'
     $answer = $ask.GetResponse()
@@ -55,13 +62,14 @@ function Get-Release($which) {
     $answer.Close()
     if (-not $tag) { throw 'no release' }
   }
-  $number = Get-Number $tag
-  [pscustomobject]@{ tag_name = $tag; html_url = "$site/tag/$tag"; assets = @('x64', 'arm64' | ForEach-Object { $name = "Winakase-$number.0-$_.msix"; [pscustomobject]@{ name = $name; browser_download_url = "$site/download/$tag/$name" } }) }
+  $number = Get-PackageVersion $tag
+  [pscustomobject]@{ tag_name = $tag; html_url = "$site/tag/$tag"; assets = @('x64', 'arm64' | ForEach-Object { $name = "Winakase-$number-$_.msix"; [pscustomobject]@{ name = $name; browser_download_url = "$site/download/$tag/$name" } }) }
 }
 
 function Install-Release($release, [switch]$older) {
-  $number = Get-Number $release.tag_name
-  if (-not $package -and -not $dry) { Stop-With "This copy of Winakase isn't installed as an app. Get $number at $($release.html_url)" }
+  $number = Get-PackageVersion $release.tag_name
+  $name = Get-Name $release.tag_name
+  if (-not $package -and -not $dry) { Stop-With "This copy of Winakase isn't installed as an app. Get $name at $($release.html_url)" }
   $arch = if ($package) { "$($package.Architecture)".ToLower() } elseif ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
   $asset = $release.assets | Where-Object name -like "*-$arch.msix" | Select-Object -First 1
   if (-not $asset) { Stop-With "$($release.tag_name) has no package for $arch." }
@@ -80,7 +88,7 @@ function Install-Release($release, [switch]$older) {
   if ($signature.Status -ne 'Valid' -or ($package -and $signature.SignerCertificate.Subject -ne $package.Publisher)) {
     Remove-Item $file; Stop-With "The package isn't signed by Winakase's maker ($($signature.Status)). Nothing was changed."
   }
-  if ($dry) { "would install $number $(if ($older) { 'over the newer one' } else { 'for the next start' })"; return }
+  if ($dry) { "would install $name $(if ($older) { 'over the newer one' } else { 'for the next start' })"; return }
   if ($older) {
     # Over a newer version, and at once: Windows ends the package's programs for it, this
     # one among them, so another process does it.
@@ -97,12 +105,12 @@ function Install-Release($release, [switch]$older) {
 if ($verb -eq 'rollback') {
   $back = Read-State 'previous'
   if (-not $back) { Stop-With 'No earlier version is known here. All of them: https://github.com/lipchanskiy/Winakase/releases' }
-  if ((Get-Number $back) -ge $have) { Stop-With "Winakase $have is not newer than $back." }
+  if ((Get-PackageVersion $back) -ge $have) { Stop-With "Winakase $mine is not newer than $back." }
   try { $release = Get-Release "tags/v$back" } catch { Stop-With 'GitHub gives no answer.' }
   if (-not $release) { Stop-With "There is no release $back." }
   Install-Release $release -older
-  Write-State 'skip' "$have" # it doesn't come back by itself; the one after it does
-  "Winakase goes back to $back. $have won't install by itself again."
+  Write-State 'skip' "$mine" # it doesn't come back by itself; the one after it does
+  "Winakase goes back to $back. $mine won't install by itself again."
   exit 0
 }
 
@@ -113,8 +121,9 @@ if ($verb -eq 'daily') {
   Write-State 'looked' 'Winakase looked for a new version of itself.'
 }
 try { $release = Get-Release 'latest' } catch { if ($verb -ne 'daily') { 'GitHub gives no answer.' }; exit 1 }
-$new = Get-Number $release.tag_name
-if (-not $new -or $new -le $have) { if ($verb -ne 'daily') { 'Winakase is up to date' }; exit 1 }
+$number = Get-PackageVersion $release.tag_name
+$new = Get-Name $release.tag_name
+if (-not $number -or $number -le $have) { if ($verb -ne 'daily') { 'Winakase is up to date' }; exit 1 }
 if ($verb -eq 'check') { "Winakase $new is out: $($release.html_url)"; exit 0 }
 
 function Send-Note([string[]]$words) { if ($dry) { "would tell: $($words -join ' | ')" } else { & $env:WINAKASE_EXE --run omarchy-notification-send @words | Out-Null } }
@@ -132,7 +141,7 @@ if ($verb -eq 'daily') {
   }
 }
 Install-Release $release
-Write-State 'previous' "$have"
+Write-State 'previous' "$mine"
 Write-State 'ready' "$new"
 if ($verb -eq 'daily') { Send-Note "Winakase $new is ready", 'It starts the next time Winakase does.', '--action', 'Restart now', 'omarchy-restart-winakase', '--action', 'What is new', 'omarchy-launch-browser', "$($release.html_url)" }
 else { "Winakase $new is ready. It starts the next time Winakase does: winakase restart winakase" }

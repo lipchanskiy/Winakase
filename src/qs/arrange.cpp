@@ -368,6 +368,10 @@ bool run(const QString& name, const QStringList& arguments, int& exitCode, QByte
   if (what == QLatin1String("internal-mirror") || what == QLatin1String("internal")) {
     const bool mirror = what == QLatin1String("internal-mirror");
     const QString verb = arguments.value(0);
+    if (verb == QLatin1String("status")) { // for the menu: is the built-in one there but dark?
+      out = internalThere && !internalOn ? "off\n" : "on\n";
+      return true;
+    }
     if (verb == QLatin1String("recover")) return true; // Windows does, when the last external one goes
     if (verb != QLatin1String("on") && verb != QLatin1String("off") && verb != QLatin1String("toggle"))
       return fail(QStringLiteral("usage: %1 on|off|toggle|recover").arg(name), 2);

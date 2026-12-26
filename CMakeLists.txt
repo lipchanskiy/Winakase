@@ -33,7 +33,7 @@ add_executable(winakase-shell
   src/qs/hyprland.cpp src/qs/hyprland.h
   src/qs/tray.cpp src/qs/tray.h
   src/qs/clipboard.cpp src/qs/clipboard.h src/qs/awake.cpp src/qs/awake.h src/qs/battery.cpp src/qs/battery.h src/qs/themeapps.cpp src/qs/themeapps.h src/qs/fonts.cpp src/qs/fonts.h src/jsonc.cpp src/jsonc.h
-  src/qs/capture.cpp src/qs/capture.h src/qs/timers.cpp src/qs/timers.h
+  src/qs/capture.cpp src/qs/capture.h src/qs/qr.cpp src/qs/qr.h src/qs/timers.cpp src/qs/timers.h
   src/wm/zoom.cpp src/wm/zoom.h
   src/qs/apps.cpp src/qs/apps.h
   src/qs/audio.cpp src/qs/audio.h src/qs/media.cpp src/qs/media.h src/qs/power.cpp src/qs/power.h src/qs/display.cpp src/qs/display.h src/qs/dictation.cpp src/qs/dictation.h src/qs/menustate.cpp src/qs/menustate.h src/qs/arrange.cpp src/qs/arrange.h src/qs/bluetooth.cpp src/qs/bluetooth.h

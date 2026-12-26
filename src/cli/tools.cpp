@@ -1,6 +1,7 @@
 // Linux programs that plugins and scripts call and Git's bash lacks, as much of each as they
 // use: pgrep, pkill, ping, secret-tool, pw-play, inotifywait. windows/tools-bin leads here.
 
+#include "../input_devices.h"
 #include "own.h"
 
 #include <winsock2.h>
@@ -373,6 +374,19 @@ int linuxTool(const std::string& name, const Strings& args) {
   if (name == "ping") return ping(args);
   if (name == "secret-tool") return secret(args);
   if (name == "pw-play") return play(args);
+  if (name == "omarchy-hw-touchpad" || name == "omarchy-hw-touchscreen") {
+    if (!(name == "omarchy-hw-touchpad" ? hasTouchpad() : hasTouchscreen())) return 1;
+    std::puts(name == "omarchy-hw-touchpad" ? "touchpad" : "touchscreen");
+    return 0;
+  }
+  if (name == "winakase-touchpad-haptics") {
+    const UINT strength = args.size() == 1 ? hapticStrength(args[0]) : 0;
+    if (!strength) return std::fputs("Usage: winakase-touchpad-haptics <low|mid|high>\n", stderr), 2;
+    Touchpad pad;
+    if (!pad.read() || !pad.feedback) return std::fputs("This touchpad doesn't answer a press by itself.\n", stderr), 1;
+    pad.feedbackIntensity = strength;
+    return pad.write() ? 0 : 1;
+  }
   return 2;
 }
 

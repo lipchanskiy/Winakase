@@ -10,9 +10,9 @@ def text(*path):
 
 rows = json.loads("\n".join(l for l in text(ROOT, "windows", "overlay", "default", "omarchy", "omarchy-menu.jsonc").split("\n") if not l.startswith("//")))
 table = [l.split(None, 2) for l in text(ROOT, "windows", "commands.txt").split("\n") if l.strip() and not l.startswith("#")]
-builtin = set(re.findall(r'QLatin1String\("([\w.-]+)"\)', text(ROOT, "src", "qs", "commands.cpp") + text(ROOT, "src", "qs", "capture.cpp")))
+builtin = set(re.findall(r'QLatin1String\("([\w.-]+)"\)', text(ROOT, "src", "qs", "commands.cpp") + text(ROOT, "src", "qs", "capture.cpp") + text(ROOT, "src", "qs", "menustate.cpp")))
 
-own = set(re.findall(r'"(omarchy-[\w-]+)"', text(ROOT, "src", "own_commands.h")))
+own = set(re.findall(r'"((?:omarchy|winakase)-[\w-]+)"', text(ROOT, "src", "own_commands.h")))
 
 def works(name):
     if name in own: return True

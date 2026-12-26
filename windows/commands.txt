@@ -145,6 +145,7 @@ omarchy-hyprland-monitor-rotate        shell
 omarchy-hyprland-monitor-scaling       shell
 omarchy-hyprland-monitor-internal-mirror shell
 omarchy-hyprland-monitor-internal      shell
+omarchy-capture-qr                     shell
 omarchy-hyprland-monitor-laptop        shell
 omarchy-hyprland-monitor-external-active shell
 omarchy-hw-external-monitors           shell
@@ -175,7 +176,6 @@ omarchy-camera                         linux   Bluetooth & devices > Cameras, in
 omarchy-camera-guard                   linux   Windows' own camera drivers
 omarchy-brightness-keyboard            linux   the laptop's own keys
 omarchy-powerprofiles-cycle            linux   Settings > System > Power
-omarchy-device-touchpad                linux   the laptop's own key, or Settings > Touchpad
 omarchy-hyprland-window-tiled-fullscreen-toggle linux   Windows can't tell an app it is full screen in a tile
 omarchy-camera-privacy                 linux   Windows' own camera drivers
 omarchy-camera-relay                   linux   Windows' own camera drivers
@@ -329,7 +329,6 @@ omarchy-font-set                       shell
 
 omarchy-hw-laptop*                     planned
 omarchy-hw-display                     planned
-omarchy-hw-touch*                      planned
 omarchy-hw-webcam                      planned
 omarchy-hw-nvidia                      planned
 omarchy-hw-*                           no

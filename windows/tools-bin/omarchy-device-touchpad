@@ -1,0 +1,2 @@
+#!/bin/bash
+exec omarchy-toggle-input-device touchpad "${1:-toggle}"

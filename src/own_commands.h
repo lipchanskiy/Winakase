@@ -22,6 +22,7 @@ inline constexpr const char* kOwnCommands[] = {
     "omarchy-dns",
     // Linux's own (src/cli/tools.cpp)
     "pgrep", "pkill", "ping", "secret-tool", "pw-play", "inotifywait",
+    "omarchy-hw-touchpad", "omarchy-hw-touchscreen", "winakase-touchpad-haptics",
 };
 
 // The machine's own Wi-Fi and wired adapters: not a VPN's, a virtual machine's or a phone's.

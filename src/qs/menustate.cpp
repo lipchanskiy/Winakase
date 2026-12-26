@@ -2,7 +2,9 @@
 
 #include "battery.h"
 #include "dictation.h"
+#include "arrange.h"
 #include "io.h"
+#include "../input_devices.h"
 #include "../wm/wm.h"
 
 #include <QFile>
@@ -31,9 +33,28 @@ QJsonObject shellConfig() {
 int test(const QStringList& words) {
   const QString cmd = words.value(0), arg = words.value(1);
   if (cmd == QLatin1String("omarchy-toggle-enabled") && words.size() == 2) return toggled(arg);
+  if (cmd == QLatin1String("omarchy-hyprland-toggle-enabled") && arg.startsWith(QLatin1String("internal-monitor-"))) { // Windows keeps these itself
+    if (arg == QLatin1String("internal-monitor-mirror")) return !arrange::mirrors().isEmpty();
+    int code = 0;
+    QByteArray out, err;
+    arrange::run(QStringLiteral("omarchy-hyprland-monitor-internal"), {QStringLiteral("status")}, code, out, err);
+    return out.trimmed() == "off";
+  }
   if (cmd == QLatin1String("omarchy-hyprland-toggle-enabled") && words.size() == 2) return toggled(QStringLiteral("hypr/") + arg + QStringLiteral(".lua"));
   if (cmd == QLatin1String("omarchy-hyprland-animations-off")) return toggled(QStringLiteral("hypr/no-animations.lua"));
   if (cmd == QLatin1String("omarchy-hw-laptop")) return readBattery().present;
+  if (cmd == QLatin1String("omarchy-hw-touchpad")) return hasTouchpad();
+  if (cmd == QLatin1String("omarchy-hw-touchscreen")) return hasTouchscreen();
+  if (cmd == QLatin1String("winakase-input") && words.size() == 3) { // touchpad or touchscreen, on or off
+    const bool off = toggled(QStringLiteral("hypr/") + arg + QStringLiteral("-disabled-name"));
+    if (words[2] == QLatin1String("off")) return off;
+    return !off && (arg == QLatin1String("touchpad") ? hasTouchpad() : hasTouchscreen());
+  }
+  if (cmd == QLatin1String("winakase-haptics")) {
+    Touchpad pad;
+    const bool there = pad.read() && pad.feedback;
+    return there && (arg.isEmpty() || pad.feedbackIntensity == hapticStrength(arg.toStdWString()));
+  }
   return -1;
 }
 

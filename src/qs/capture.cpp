@@ -12,6 +12,7 @@
 
 #include "commands.h"
 #include "io.h"
+#include "qr.h"
 #include "wm/hotkeys.h"
 #include "wm/wm.h"
 
@@ -24,6 +25,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -395,6 +397,25 @@ void readText(const QImage& image) {
   }).detach();
 }
 
+// A code may hold a password (Wi-Fi's does): it stays out of the clipboard's history and cloud.
+void readCode(const QImage& image) {
+  std::thread([image] {
+    const QString said = qr::read(image);
+    QMetaObject::invokeMethod(qApp, [said] {
+      if (said.isEmpty()) {
+        launchDetached({QStringLiteral("bash"), QStringLiteral("-c"),
+                        QStringLiteral("omarchy-notification-send -g \U000f0432 -u critical \"$(omarchy-i18n capture.qrNone)\" \"$(omarchy-i18n capture.qrHelp)\"")});
+        return;
+      }
+      auto* data = new QMimeData;
+      data->setText(said);
+      data->setData(QStringLiteral("application/x-qt-windows-mime;value=\"ExcludeClipboardContentFromMonitorProcessing\""), QByteArray(4, '\0'));
+      QGuiApplication::clipboard()->setMimeData(data);
+      launchDetached({QStringLiteral("bash"), QStringLiteral("-c"), QStringLiteral("omarchy-notification-send -g \U000f0432 \"$(omarchy-i18n capture.qrCopied)\"")});
+    }, Qt::QueuedConnection);
+  }).detach();
+}
+
 // ---------------------------------------------------------------- screenshot
 
 void keep(const Picked& picked, bool copy, bool save) {
@@ -510,10 +531,15 @@ bool run(const QStringList& command, int& exitCode, QString& error) {
     pick(false, [sounds](const Picked& p) { recordPart(p.rect, sounds); }, error);
     return true;
   }
-  const bool shot = name == QLatin1String("omarchy-capture-screenshot"), text = name == QLatin1String("omarchy-capture-text");
-  if (!shot && !text && name != QLatin1String("omarchy-capture-color")) return false;
+  const bool shot = name == QLatin1String("omarchy-capture-screenshot"), text = name == QLatin1String("omarchy-capture-text"),
+             code = name == QLatin1String("omarchy-capture-qr");
+  if (!shot && !text && !code && name != QLatin1String("omarchy-capture-color")) return false;
   if (gSession) {
     gSession->finish({});
+    return true;
+  }
+  if (code) {
+    pick(false, [](const Picked& p) { readCode(p.image); }, error);
     return true;
   }
   if (text) {

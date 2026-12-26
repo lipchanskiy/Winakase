@@ -10,6 +10,7 @@
 #include "arrange.h"
 #include "dictation.h"
 #include "menustate.h"
+#include "qr.h"
 #include "display.h"
 #include "power.h"
 #include "themeapps.h"
@@ -998,6 +999,12 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
   }
   if (arrange::run(name, command.mid(1), result.exitCode, result.out, result.err)) return true;
   if (menuGuards(command, result)) return true;
+  if (name == QLatin1String("omarchy-capture-qr") && command.size() == 2) { // a picture's file: only says what is in it
+    const QString said = qr::read(QImage(nativePath(command[1])));
+    result.out = said.toUtf8() + (said.isEmpty() ? "" : "\n");
+    result.exitCode = said.isEmpty() ? 1 : 0;
+    return true;
+  }
   if (name.startsWith(QLatin1String("omarchy-capture-"))) {
     QString error;
     if (capture::run(QStringList{name} + command.mid(1), result.exitCode, error)) {

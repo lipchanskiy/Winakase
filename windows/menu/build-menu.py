@@ -71,7 +71,7 @@ for id in omarchy:
 
 # ---------------------------------------------------------------- trigger
 row("trigger.capture", "Capture", G["camera"])
-for id in ["screenshot", "text", "color"]:
+for id in ["screenshot", "text", "qr", "color"]:
     row("trigger.capture." + id, omarchy["trigger.capture." + id]["label"], action=omarchy["trigger.capture." + id]["action"])
 for id in ["", ".stop", ".no-audio", ".desktop-audio", ".microphone"]:
     items["trigger.capture.screenrecord" + id] = dict(omarchy["trigger.capture.screenrecord" + id])
@@ -88,6 +88,12 @@ items["trigger.transcode"] = dict(omarchy["trigger.transcode"])
 settings("trigger.share.nearby", "Nearby Sharing", "ms-settings:crossdevice", G["bt"], description="Windows' own, between PCs")
 row("trigger.hardware", "Hardware")
 row("trigger.hardware.project", "Project", G["display"], action="winakase-open DisplaySwitch.exe", description="This screen, the other one, both")
+for id in ("laptop-display-on", "laptop-display-off", "mirror-display-on", "mirror-display-off"): items["trigger.hardware." + id] = dict(omarchy["trigger.hardware." + id])
+for kind in ("touchpad", "touchscreen"):
+    for state, there in (("on", "off"), ("off", "on")): items["trigger.hardware.%s-%s" % (kind, state)] = dict(omarchy["trigger.hardware.%s-%s" % (kind, state)], when="winakase-input %s %s" % (kind, there))
+items["trigger.hardware.touchpad-haptics"] = dict(omarchy["trigger.hardware.touchpad-haptics"], when="winakase-haptics")
+for level in ("low", "mid", "high"):
+    items["trigger.hardware.touchpad-haptics." + level] = {**{k: v for k, v in omarchy["trigger.hardware.touchpad-haptics." + level].items() if k in ("icon", "iconFont", "label")}, "checked": "winakase-haptics " + level, "action": "winakase-touchpad-haptics " + level}
 settings("trigger.hardware.display", "Displays", "ms-settings:display", G["display"])
 settings("trigger.hardware.touchpad", "Touchpad", "ms-settings:devices-touchpad", G["mouse"])
 settings("trigger.hardware.devices", "Device Manager", "devmgmt.msc", G["tools"])

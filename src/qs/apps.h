@@ -12,6 +12,7 @@
 //  - Windows find their entry by AppUserModelID, else by program file (startupClass is
 //    the exe's name, as a window's class names its app on Linux).
 
+#include <QColor>
 #include <QHash>
 #include <QObject>
 #include <QQuickImageProvider>
@@ -58,6 +59,9 @@ class DesktopEntries : public QObject {
   Q_PROPERTY(winakase::qs::ObjectList* applications READ applications CONSTANT)
 public:
   explicit DesktopEntries(const QString& shellJson, QObject* parent = nullptr);
+  // The icon set in use, as omarchy-theme-set-icons draws it into `drawn` in the theme's
+  // colours, and the names in it that differ from Windows' (windows/icons.txt).
+  void setIcons(const QString& drawn, const QString& names);
   ~DesktopEntries() override;
   static DesktopEntries* instance();
 
@@ -81,7 +85,10 @@ public:
 private:
   void seedPins();
 
-  QString mShellJson;
+  QString drawnIcon(const QString& id, const QString& target) const;
+
+  QString mShellJson, mDrawnIcons;
+  QHash<QString, QString> mIconNames;
   QStringList mSeen; // what the list was made of, to leave it alone when nothing changed
   QTimer mSoon, mLater;
   HWND mWatcher = nullptr;
@@ -99,5 +106,8 @@ public:
 };
 
 void registerApps(DesktopEntries* entries);
+
+// A sheet of the .svg files in `dir`, the preview of an icon set.
+bool drawIconSheet(const QString& dir, const QString& png, const QColor& background);
 
 } // namespace winakase::qs

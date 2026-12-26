@@ -1,0 +1,34 @@
+#!/bin/bash
+# Setup > Security > SSH: this computer's SSH key onto GitHub. Omarchy's key lives in the
+# TPM through a Linux agent; here it is the ordinary one in the user's own .ssh folder.
+# Pasted by hand on purpose, as in Omarchy: no program gets the right to add keys.
+URL=https://github.com/settings/ssh/new
+if (($#)); then
+  echo "Usage: omarchy-security-ssh-publish"
+  echo
+  echo "Creates this computer's SSH key if there is none, copies its public half, and opens"
+  echo "GitHub's page for adding it."
+  [[ $1 == -h || $1 == --help ]] && exit 0
+  exit 2
+fi
+folder=$(cygpath -u "$USERPROFILE")/.ssh
+key=
+for name in id_ed25519 id_ecdsa id_rsa; do [[ -f $folder/$name.pub ]] && { key=$folder/$name; break; }; done
+if [[ -z $key ]]; then
+  key=$folder/id_ed25519
+  # A private key without its public half is somebody's: never written over.
+  [[ -e $key ]] && { echo "$(cygpath -w "$key") is there without its .pub file. Nothing was changed." >&2; exit 1; }
+  echo "This computer has no SSH key yet. A passphrase protects it from other programs; Enter for none."
+  mkdir -p "$folder"
+  # Windows' own, which gives the file rights Windows' ssh accepts.
+  keygen=$(cygpath -u "$SYSTEMROOT")/System32/OpenSSH/ssh-keygen.exe
+  if [[ -x $keygen ]]; then "$keygen" -t ed25519 -C "$(uname -n)" -f "$(cygpath -w "$key")" || exit 1
+  else ssh-keygen -t ed25519 -C "$(uname -n)" -f "$key" || exit 1; fi
+fi
+public=$(tr -d '\r' <"$key.pub")
+if wl-copy <<<"$public" && omarchy-launch-browser "$URL" >/dev/null 2>&1; then
+  echo "Your public key is on the clipboard. Paste it into the GitHub page that just opened:"
+else
+  echo "Add this key at $URL:"
+fi
+printf '\n%s\n\nTitle it %s, so you can tell your computers apart.\n' "$public" "$(uname -n)"

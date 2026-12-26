@@ -328,7 +328,7 @@ for id in [i for i in omarchy if i.startswith("install.style.") and (i in ("inst
     entry.pop("disabled", None) # asks pacman; an installed font is only chosen again
     if entry.get("action", "").startswith("omarchy-install-font"): entry["action"] = "omarchy-launch-floating-terminal-with-presentation " + shlex.quote(entry["action"])
     items[id] = entry
-for id in ("remove.theme", "update.themes"): items[id] = dict(omarchy[id])
+for id in ("remove.theme", "update.themes", "appearance.icons", "install.style.icons", "remove.icons", "update.icons"): items[id] = dict(omarchy[id])
 wallpapers = "omarchy-launch-floating-terminal-with-presentation 'winakase-wallpapers %s'"
 row("install.style.wallpapers", "Omarchy's Wallpapers", omarchy["install.style.background"].get("icon"), action=wallpapers % "install",
     when="! winakase-has-wallpapers", description="About 80 MB, from Omarchy's repository on GitHub")
@@ -361,6 +361,8 @@ settings("learn.windows", "Windows Shortcuts",
 settings("learn.winget", "winget", "https://learn.microsoft.com/windows/package-manager/winget/", G["package"])
 
 # ---------------------------------------------------------------- system
+items["setup.security.ssh"] = dict(omarchy["setup.security.ssh"])
+for id in ("publish", "revoke"): items["setup.security.ssh." + id] = {k: v for k, v in omarchy["setup.security.ssh." + id].items() if k != "when"}
 items["system.about"] = dict(omarchy["system.about"])
 items["system.screensaver"] = dict(omarchy["system.screensaver"])
 for id in omarchy:

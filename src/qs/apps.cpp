@@ -3,10 +3,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMutex>
+#include <QPainter>
 #include <QRegularExpression>
 #include <QSet>
 #include <QtQml/qqml.h>
@@ -28,6 +31,7 @@ namespace {
 DesktopEntries* gInstance = nullptr;
 QMutex gNamesLock;
 QHash<QString, QString> gParsingNames; // id -> parsing name, for the icon thread
+QHash<QString, QString> gDrawnIcons;   // id -> the icon set's drawing of it
 
 QString fromCo(PWSTR text) {
   if (!text) return {};
@@ -105,6 +109,27 @@ DesktopEntries::~DesktopEntries() {
 
 DesktopEntries* DesktopEntries::instance() { return gInstance; }
 
+void DesktopEntries::setIcons(const QString& drawn, const QString& names) {
+  mDrawnIcons = drawn;
+  QFile file(names);
+  if (file.open(QIODevice::ReadOnly | QIODevice::Text))
+    for (const QString& line : QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'))) {
+      const QStringList words = line.simplified().split(QLatin1Char(' '));
+      if (words.size() == 2 && !words[0].startsWith(QLatin1Char('#'))) mIconNames.insert(words[0], words[1]);
+    }
+}
+
+QString DesktopEntries::drawnIcon(const QString& id, const QString& target) const {
+  if (mDrawnIcons.isEmpty()) return {};
+  for (const QString& name : {mIconNames.value(id), id, programKey(target)}) {
+    // Windows' own hosts start many an app that isn't theirs.
+    if (name.isEmpty() || name == QLatin1String("plain") || name == QLatin1String("windows")) continue;
+    const QString file = mDrawnIcons + QLatin1Char('/') + name + QStringLiteral(".svg");
+    if (QFileInfo::exists(file)) return file;
+  }
+  return {};
+}
+
 // Windows lists a new app a few seconds after its shortcut appears, and a Store app has no
 // shortcut at all, so it is the list itself (shell:AppsFolder) that is followed.
 void DesktopEntries::watch() {
@@ -135,6 +160,20 @@ void DesktopEntries::watch() {
     CoTaskMemFree(folder);
   }
   if (!mRegistration) qWarning("apps: Windows does not tell of new apps");
+  // omarchy-theme-set-icons writes icons.revision when it has drawn: another set or theme.
+  if (!mDrawnIcons.isEmpty()) {
+    const QString current = QFileInfo(mDrawnIcons).path();
+    auto* drawn = new QFileSystemWatcher({current}, this);
+    if (const QString revision = mDrawnIcons + QStringLiteral(".revision"); QFileInfo::exists(revision)) drawn->addPath(revision);
+    connect(drawn, &QFileSystemWatcher::fileChanged, this, &DesktopEntries::changed);
+    connect(drawn, &QFileSystemWatcher::directoryChanged, this, [this, drawn] {
+      const QString revision = mDrawnIcons + QStringLiteral(".revision");
+      if (!drawn->files().contains(revision) && QFileInfo::exists(revision)) {
+        drawn->addPath(revision);
+        changed();
+      }
+    });
+  }
 }
 
 void DesktopEntries::changed() {
@@ -157,6 +196,9 @@ void DesktopEntries::refresh() {
   QHash<QString, DesktopEntry*> byId, byAumid, byProgram;
   QHash<QString, QString> names;
   QStringList seen;
+  QHash<QString, QString> drawn;
+  QFile revisionFile(mDrawnIcons + QStringLiteral(".revision"));
+  const QString revision = !mDrawnIcons.isEmpty() && revisionFile.open(QIODevice::ReadOnly) ? QString::fromLatin1(revisionFile.readLine()).section(QLatin1Char('\t'), 0, 0).trimmed() : QString();
   IShellItem* child = nullptr;
   while (items->Next(1, &child, nullptr) == S_OK) {
     PWSTR text = nullptr;
@@ -185,6 +227,12 @@ void DesktopEntries::refresh() {
     entry->id = id;
     entry->name = name;
     entry->icon = QStringLiteral("image://appicon/") + id;
+    // The drawing changes with the theme: another address, or the old picture stays.
+    const QString drawing = drawnIcon(id, target);
+    if (!drawing.isEmpty()) {
+      entry->icon += QStringLiteral("?drawn=") + revision;
+      drawn.insert(id, drawing);
+    }
     entry->parsingName = parsing;
     entry->aumid = aumid;
     entry->target = target;
@@ -195,7 +243,7 @@ void DesktopEntries::refresh() {
     values << entry;
     byId.insert(id, entry);
     names.insert(id, parsing);
-    seen << id + QLatin1Char('\n') + name + QLatin1Char('\n') + parsing + QLatin1Char('\n') + aumid + QLatin1Char('\n') + target;
+    seen << id + QLatin1Char('\n') + name + QLatin1Char('\n') + parsing + QLatin1Char('\n') + aumid + QLatin1Char('\n') + target + QLatin1Char('\n') + entry->icon;
     if (!aumid.isEmpty()) byAumid.insert(aumid.toLower(), entry);
     if (!entry->startupClass.isEmpty() && !byProgram.contains(entry->startupClass)) byProgram.insert(entry->startupClass, entry);
   }
@@ -215,6 +263,7 @@ void DesktopEntries::refresh() {
   {
     QMutexLocker lock(&gNamesLock);
     gParsingNames = names;
+    gDrawnIcons = drawn;
   }
   const QList<QObject*> old = mList->values();
   mById = byId;
@@ -222,7 +271,7 @@ void DesktopEntries::refresh() {
   mByProgram = byProgram;
   mList->setValues(values);
   for (QObject* o : old) o->deleteLater();
-  qInfo("apps: %d apps from the Start menu", int(values.size()));
+  qInfo("apps: %d apps from the Start menu, %d drawn by the icon set", int(values.size()), int(drawn.size()));
   seedPins();
   if (SUCCEEDED(init)) CoUninitialize();
 }
@@ -331,6 +380,33 @@ QString DesktopEntries::appIdOf(HWND hwnd) {
   return id;
 }
 
+QImage drawSvg(const QString& file, int edge) {
+  QImageReader reader(file, "svg");
+  reader.setScaledSize(QSize(edge, edge));
+  return reader.read();
+}
+
+bool drawIconSheet(const QString& dir, const QString& png, const QColor& background) {
+  constexpr int kColumns = 9, kIcon = 176, kGapX = 20, kGapY = 12;
+  const QSize sheet(2560, 1440), content(1960, 1220);
+  QList<QImage> icons;
+  for (const QFileInfo& file : QDir(dir).entryInfoList({QStringLiteral("*.svg")}, QDir::Files, QDir::Name))
+    if (QImage icon = drawSvg(file.filePath(), kIcon); !icon.isNull()) icons << icon;
+  if (icons.isEmpty()) return false;
+  const int columns = qMin(kColumns, int(icons.size())), rows = int(icons.size() + kColumns - 1) / kColumns;
+  QImage grid(columns * (kIcon + 2 * kGapX), rows * (kIcon + 2 * kGapY), QImage::Format_ARGB32_Premultiplied);
+  grid.fill(background);
+  {
+    QPainter p(&grid);
+    for (int i = 0; i < icons.size(); i++) p.drawImage(i % kColumns * (kIcon + 2 * kGapX) + kGapX, i / kColumns * (kIcon + 2 * kGapY) + kGapY, icons[i]);
+  }
+  if (grid.width() > content.width() || grid.height() > content.height()) grid = grid.scaled(content, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+  QImage out(sheet, QImage::Format_RGB32);
+  out.fill(background);
+  QPainter(&out).drawImage((sheet.width() - grid.width()) / 2, (sheet.height() - grid.height()) / 2, grid);
+  return out.save(png, "PNG");
+}
+
 // The shell's icon bitmap as an image. Its pixels are premultiplied BGRA, stored bottom
 // up or top down depending on where the icon came from: GetDIBits asked for top-down
 // rows gets them upright either way, alpha kept (QImage::fromHBITMAP flipped some and
@@ -371,14 +447,16 @@ QImage imageOfBitmap(HBITMAP bitmap) {
 }
 
 QImage AppIconProvider::requestImage(const QString& id, QSize* size, const QSize& requestedSize) {
-  QString parsing;
+  QString parsing, drawing;
   {
     QMutexLocker lock(&gNamesLock);
     parsing = gParsingNames.value(id.section(QLatin1Char('?'), 0, 0));
+    if (id.contains(QLatin1String("?drawn="))) drawing = gDrawnIcons.value(id.section(QLatin1Char('?'), 0, 0));
   }
   QImage image;
   const int edge = requestedSize.width() > 0 ? qMax(requestedSize.width(), requestedSize.height()) : 96;
-  if (!parsing.isEmpty()) {
+  if (!drawing.isEmpty()) image = drawSvg(drawing, edge);
+  if (image.isNull() && !parsing.isEmpty()) {
     // Image providers run on a loader thread of their own.
     const HRESULT init = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const QString path = QStringLiteral("shell:AppsFolder\\") + parsing;

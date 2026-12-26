@@ -1,0 +1,19 @@
+#!/bin/bash
+# A picture of every icon in a set for the picker, as Omarchy's own command makes it with
+# rsvg-convert and ImageMagick; here the shell draws it.
+#   omarchy-icons-preview <icon-set-dir> <preview.png> [theme-dir]
+SET_DIR=${1-} PREVIEW=${2-} THEME=${3:-$HOME/.local/state/omarchy/current/theme}
+[[ -d $SET_DIR && -n $PREVIEW ]] || { echo "Usage: omarchy-icons-preview <icon-set-dir> <preview.png> [theme-dir]" >&2; exit 1; }
+shopt -s nullglob
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/set" "$work/svg"
+for icon in "$SET_DIR"/*.svg "$SET_DIR"/*.svg.tpl; do
+  [[ -f $icon ]] || continue
+  [[ -L $icon && -e $SET_DIR/.git ]] && continue
+  cp "$icon" "$work/set/"
+done
+for icon in "$work/set"/*.svg; do mv "$icon" "$work/svg/"; done
+omarchy-theme-set-templates --icons "$THEME" "$work/svg" "$work/set"
+mkdir -p "$(dirname "$PREVIEW")"
+"$WINAKASE_CLI" --in-shell winakase-icon-sheet "$work/svg" "$PREVIEW" "$(omarchy-theme-color --file "$THEME/colors.toml" background "#1a1b26")"

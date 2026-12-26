@@ -1088,6 +1088,10 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     screensaver::start(command.contains(QLatin1String("force")));
     return true;
   }
+  if (name == QLatin1String("winakase-icon-sheet")) {
+    result.exitCode = command.size() == 4 && drawIconSheet(nativePath(command[1]), nativePath(command[2]), QColor(command[3])) ? 0 : 1;
+    return true;
+  }
   if (name == QLatin1String("omarchy-transcode-ascii")) {
     QString out, error;
     result.exitCode = screensaver::transcode(command.mid(1), out, error) ? 0 : 1;

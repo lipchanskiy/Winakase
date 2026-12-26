@@ -50,6 +50,11 @@ omarchy-hyprland-toggle-disabled       as-is
 omarchy-icons-current                  as-is
 omarchy-icons-list                     as-is
 omarchy-icons-extras                   as-is
+omarchy-icons-set                      as-is
+omarchy-icons-switcher                 as-is
+omarchy-icons-install                  as-is
+omarchy-icons-remove                   as-is
+omarchy-icons-update                   as-is
 omarchy-region                         as-is
 omarchy-region-cn                      as-is
 omarchy-region-global                  as-is

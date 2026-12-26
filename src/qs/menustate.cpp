@@ -7,6 +7,7 @@
 #include "../input_devices.h"
 #include "../wm/wm.h"
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -33,6 +34,13 @@ QJsonObject shellConfig() {
 int test(const QStringList& words) {
   const QString cmd = words.value(0), arg = words.value(1);
   if (cmd == QLatin1String("omarchy-toggle-enabled") && words.size() == 2) return toggled(arg);
+  // Themes and icon sets of the user's that came from a git repository, to update.
+  if (cmd == QLatin1String("omarchy-theme-extras") || cmd == QLatin1String("omarchy-icons-extras")) {
+    const QDir sets(home() + QStringLiteral("/.config/omarchy/") + (cmd.contains(QLatin1String("icons")) ? QStringLiteral("icons") : QStringLiteral("themes")));
+    for (const QFileInfo& set : sets.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot))
+      if (!set.isSymLink() && QFileInfo(set.filePath() + QStringLiteral("/.git")).isDir()) return 1;
+    return 0;
+  }
   if (cmd == QLatin1String("omarchy-hyprland-toggle-enabled") && arg.startsWith(QLatin1String("internal-monitor-"))) { // Windows keeps these itself
     if (arg == QLatin1String("internal-monitor-mirror")) return !arrange::mirrors().isEmpty();
     int code = 0;

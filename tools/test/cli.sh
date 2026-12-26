@@ -2,6 +2,7 @@
 # Checks of the command line that need no running shell: tools/test/cli.sh build/winakase.exe
 cli=${1:-build/winakase.exe}
 failed=0
+export PATH="/c/Qt/6.12.1/msvc2022_64/bin:$PATH" # the development build finds Qt there
 expect() { # <exit code> <text in the output> <arguments...>
   local code=$1 text=$2 out rc
   shift 2
@@ -17,7 +18,7 @@ expect 0 "" theme current
 expect 0 "winakase theme list" theme --help
 expect 0 "Usage:" theme list --help
 expect 127 "Linux only. On Windows:" boot sync
-expect 127 "doesn't work on Windows yet" transcode
+expect 127 "doesn't work on Windows yet" hw webcam
 expect 127 "Unknown" no-such-command
 expect 0 "" cmd present ls
 expect 0 "Weather unavailable" --run omarchy-i18n weather.unavailable

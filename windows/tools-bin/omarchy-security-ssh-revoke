@@ -1,0 +1,20 @@
+#!/bin/bash
+# Opens GitHub's page of SSH keys, to delete this or a lost computer's there by hand. The
+# key file on this computer stays.
+URL=https://github.com/settings/keys
+if (($#)); then
+  echo "Usage: omarchy-security-ssh-revoke"
+  echo
+  echo "Opens GitHub's page of your SSH keys to delete this or a lost computer's."
+  [[ $1 == -h || $1 == --help ]] && exit 0
+  exit 2
+fi
+if omarchy-launch-browser "$URL" >/dev/null 2>&1; then echo "Delete the key on the GitHub page that just opened."
+else echo "Delete the key at $URL."; fi
+folder=$(cygpath -u "$USERPROFILE")/.ssh
+for name in id_ed25519 id_ecdsa id_rsa; do
+  [[ -f $folder/$name.pub ]] || continue
+  read -r _ fingerprint _ < <(ssh-keygen -lf "$folder/$name.pub")
+  echo "This computer's has the fingerprint $fingerprint."
+done
+echo "For a lost or retired computer, delete the key titled with its name."

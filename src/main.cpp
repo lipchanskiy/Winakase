@@ -435,6 +435,7 @@ int main(int argc, char* argv[]) {
   // QML so the dock's first pins (from the taskbar) are in shell.json when it loads.
   qs::DesktopEntries apps(paths.home + QStringLiteral("/.config/omarchy/shell.json"));
   qs::registerApps(&apps);
+  apps.setIcons(paths.home + QStringLiteral("/.local/state/omarchy/current/icons"), winakase::paths().resources + QStringLiteral("/windows/icons.txt"));
   apps.refresh();
   media.start(); // names its players by the apps
   qs::followAccountPath(&app);

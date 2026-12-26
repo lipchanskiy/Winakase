@@ -227,7 +227,12 @@ struct Bluetooth::Windows {
   void run() {
     winrt::init_apartment();
     try {
-      for (const Radio& r : Radio::GetRadiosAsync().get())
+      const auto radios = Radio::GetRadiosAsync().get();
+      // Its own threads outlive the last thing that uses it, and Windows would take the
+      // library away under them as Winakase quits.
+      HMODULE kept = nullptr;
+      GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, L"Windows.Devices.Radios.dll", &kept);
+      for (const Radio& r : radios)
         if (r.Kind() == RadioKind::Bluetooth) radio = r;
       if (!radio) return; // no Bluetooth here: the panel isn't shown
       auto* to = owner;

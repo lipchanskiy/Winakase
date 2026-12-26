@@ -233,6 +233,11 @@ int wmain(int argc, wchar_t** argv) {
   const std::wstring dir = exeDir(), shell = dir + L"\\winakase-shell.exe";
   const std::wstring first = args.empty() ? L"" : args[0];
 
+  // A script that hands its words over untouched (xdg-terminal-exec) means its own call
+  // only. Left set, no program started from here on would find a /c/... path.
+  SetEnvironmentVariableW(L"MSYS_NO_PATHCONV", nullptr);
+  SetEnvironmentVariableW(L"MSYS2_ARG_CONV_EXCL", nullptr);
+
   if (first == L"--in-shell") return args.size() > 1 ? inShell(Strings(args.begin() + 1, args.end())) : 2;
   if (first == L"--open-terminal") return args.size() > 2 ? openTerminal(args[1], args[2], Strings(args.begin() + 3, args.end())) : 2;
   if (first == L"start" && args.size() == 1) return run({shell}, false);

@@ -114,6 +114,11 @@ omarchy-clipboard-paste-text           as-is
 omarchy-clipboard-paste-file           as-is
 omarchy-clipboard-open                 as-is
 omarchy-toggle-idle                    as-is
+omarchy-toggle-screensaver             as-is
+omarchy-launch-screensaver             shell
+omarchy-transcode-ascii                shell
+omarchy-branding-screensaver           as-is
+omarchy-branding-about                 as-is
 omarchy-toggle-fullscreen-desktop      as-is
 omarchy-notification-time              as-is
 omarchy-language                       as-is

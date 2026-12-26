@@ -77,7 +77,7 @@ for id in ["", ".stop", ".no-audio", ".desktop-audio", ".microphone"]:
     items["trigger.capture.screenrecord" + id] = dict(omarchy["trigger.capture.screenrecord" + id])
 for id in ["", ".set", ".show", ".clear"]:
     items["trigger.reminder" + id] = dict(omarchy["trigger.reminder" + id])
-for id in ["", ".idle-lock-on", ".idle-lock-off", ".notifications-on", ".notifications-off", ".nightlight-on", ".nightlight-off"]:
+for id in ["", ".idle-lock-on", ".idle-lock-off", ".screensaver-on", ".screensaver-off", ".notifications-on", ".notifications-off", ".nightlight-on", ".nightlight-off"]:
     items["trigger.toggle" + id] = dict(omarchy["trigger.toggle" + id])
 row("trigger.emoji", "Emoji", G["smile"], action=omarchy["trigger.emoji"]["action"])
 row("trigger.clipboard-history", "Clipboard History", G["clipboard"], action=omarchy["trigger.clipboard-history"]["action"])
@@ -361,7 +361,10 @@ settings("learn.windows", "Windows Shortcuts",
 settings("learn.winget", "winget", "https://learn.microsoft.com/windows/package-manager/winget/", G["package"])
 
 # ---------------------------------------------------------------- system
-settings("system.about", "About", "ms-settings:about", None)
+items["system.about"] = dict(omarchy["system.about"])
+items["system.screensaver"] = dict(omarchy["system.screensaver"])
+for id in omarchy:
+    if id.startswith("appearance.branding"): items[id] = dict(omarchy[id])
 row("system.lock", "Lock", action="winakase-system lock")
 row("system.suspend", "Sleep", action="winakase-system sleep", when="winakase-can sleep")
 row("system.hibernate", "Hibernate", action="winakase-system hibernate", when="winakase-can hibernate")
@@ -370,8 +373,6 @@ row("system.reboot", "Restart", action="winakase-system reboot", alt="system.fir
 row("system.firmware", "Restart to BIOS", description="Restart into the UEFI firmware setup", action="winakase-system firmware")
 row("system.shutdown", "Shut Down", action="winakase-system shutdown")
 row("system.quit", "Quit Winakase", "󰗼", description="Back to the Windows desktop", action="winakase-quit")
-# About keeps Omarchy's glyph for the row.
-items["system.about"]["icon"] = omarchy["system.about"].get("icon", G["info"])
 
 # Omarchy's keys and scripts open menus by these names.
 for id, entry in items.items():

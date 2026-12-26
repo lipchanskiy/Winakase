@@ -1,0 +1,14 @@
+#!/bin/bash
+# System > About: fastfetch with the logo in ~/.config/omarchy/branding/about.txt, in a
+# terminal of its own. Offers to install fastfetch when it is missing.
+if [[ ${1-} != --here ]]; then
+  if ! type -P fastfetch >/dev/null; then
+    exec omarchy-launch-tui --app-id=org.omarchy.about --title=About winakase-offer fastfetch fastfetch omarchy-launch-about
+  fi
+  exec omarchy-launch-tui --app-id=org.omarchy.about --title=About omarchy-launch-about --here
+fi
+logo=$HOME/.config/omarchy/branding/about.txt
+[[ -s $logo ]] || logo=$OMARCHY_PATH/icon.txt
+clear
+fastfetch --file-raw "$(cygpath -w "$logo")" --logo-color-1 blue --logo-padding-top 1 --logo-padding-left 2 --logo-padding-right 4
+read -rsn1

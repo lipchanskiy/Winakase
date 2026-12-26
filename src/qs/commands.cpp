@@ -29,6 +29,7 @@
 #include "io.h"
 #include "wm/wm.h"
 #include "wm/hotkeys.h"
+#include "screensaver.h"
 #include "log.h"
 #include "accountpath.h"
 
@@ -1082,6 +1083,18 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     result.exitCode = hypr ? 0 : 1;
     return true;
   }
+  // System > Screensaver, and when nobody is there (screensaver.cpp).
+  if (name == QLatin1String("omarchy-launch-screensaver")) {
+    screensaver::start(command.contains(QLatin1String("force")));
+    return true;
+  }
+  if (name == QLatin1String("omarchy-transcode-ascii")) {
+    QString out, error;
+    result.exitCode = screensaver::transcode(command.mid(1), out, error) ? 0 : 1;
+    if (!out.isEmpty()) result.out = (out + QLatin1Char('\n')).toUtf8();
+    if (!error.isEmpty()) result.err = (error + QLatin1Char('\n')).toUtf8();
+    return true;
+  }
   if (name == QLatin1String("omarchy-audio-output-volume")) return outputVolume(command.value(1), result);
   if (name == QLatin1String("omarchy-audio-output-switch") && command.size() == 1) return switchOutput(result);
   if (name == QLatin1String("omarchy-battery-status")) {
@@ -1298,7 +1311,7 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
 }
 
 bool canRun(const QStringList& command) {
-  static const QSet<QString> inProcess{QStringLiteral("hyprctl"), QStringLiteral("omarchy-shell"), QStringLiteral("omarchy-launch-browser"),
+  static const QSet<QString> inProcess{QStringLiteral("omarchy-launch-screensaver"), QStringLiteral("omarchy-transcode-ascii"), QStringLiteral("hyprctl"), QStringLiteral("omarchy-shell"), QStringLiteral("omarchy-launch-browser"),
                                        QStringLiteral("omarchy-launch-webapp"), QStringLiteral("omarchy-audio-output-volume"), QStringLiteral("omarchy-input-method"),
                                        QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle"),
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),

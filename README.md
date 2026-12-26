@@ -66,6 +66,10 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
   the dock.
 
 **Themes that reach your apps**
+- **Screensaver.** After 2.5 minutes without input your logo comes up as text, in one of twelve effects and the theme's
+  colours; a key, a click or the mouse ends it. Films, calls, games and remote sessions are left alone, and locking stays
+  with Windows. **System › Screensaver** starts it, **Trigger › Toggle** switches it off, **Appearance › Branding** changes
+  the text, also from a picture.
 - Super + Shift + Ctrl + Space, or **Appearance › Theme** in the menu, picks one of Omarchy's themes. The shell, the
   wallpaper, Windows' light or dark mode and accent colour, Windows Terminal, VS Code and Obsidian change with it, open
   windows included. Chrome and Edge follow Windows' light or dark mode.

@@ -25,6 +25,7 @@
 #include "qs/audio.h"
 #include "qs/networking.h"
 #include "qs/awake.h"
+#include "qs/screensaver.h"
 #include "qs/timers.h"
 #include "qs/tray.h"
 #include "qs/wintoasts.h"
@@ -235,7 +236,15 @@ int main(int argc, char* argv[]) {
   cli.addOption({QStringLiteral("prepare-commands"), QStringLiteral("Prepare the commands `winakase` runs, then exit (no UI).")});
   cli.addOption({QStringLiteral("icon-test"), QStringLiteral("Save some apps' icons as PNG into <dir>, then exit (no UI, no stage)."),
                  QStringLiteral("dir")});
+  cli.addOption({QStringLiteral("screensaver-test"), QStringLiteral("Save pictures of the screensaver's effects into <dir>, then exit."), QStringLiteral("dir")});
   cli.process(app);
+  if (cli.isSet(QStringLiteral("screensaver-test"))) {
+    const QString dir = cli.value(QStringLiteral("screensaver-test"));
+    QDir().mkpath(dir);
+    QFile logo(paths().resources + QStringLiteral("/branding/overlay/logo.txt"));
+    if (!logo.open(QIODevice::ReadOnly)) return 1;
+    return qs::screensaver::savePictures(QString::fromUtf8(logo.readAll()), dir) > 0 ? 0 : 1;
+  }
   if (cli.isSet(QStringLiteral("icon-test"))) {
     // Diagnostics that touch nothing of a running shell: no stage, no log, no windows.
     const QString dir = cli.value(QStringLiteral("icon-test"));
@@ -398,6 +407,7 @@ int main(int argc, char* argv[]) {
   qs::registerHyprland(&hyprland);
   qs::timers::start(paths.sandbox + QStringLiteral("/run/timers.json"));
   qs::followStayAwake(paths.home + QStringLiteral("/.local/state/omarchy/indicators"));
+  qs::screensaver::follow(paths.home, paths.omarchy);
   startBridge();
   offerGit();
   offerWallpapers();

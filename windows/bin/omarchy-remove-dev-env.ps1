@@ -1,6 +1,6 @@
 # omarchy:summary=Remove a development environment
 # omarchy:name=dev-env
-# omarchy:args=<ruby|node|bun|deno|go|php|symfony|python|elixir|phoenix|rust|java|zig|ocaml|dotnet|scala>
+# omarchy:args=<ruby|node|bun|deno|go|laravel|php|symfony|python|elixir|phoenix|rust|java|zig|ocaml|dotnet|clojure|scala>
 # Your projects stay. What another environment also stands on (PHP under Symfony, Java under
 # Scala, Elixir under Phoenix) stays, too.
 . (Join-Path $PSScriptRoot 'winakase-dev-envs.ps1')

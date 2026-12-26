@@ -8,6 +8,8 @@ $script:devEnvs = [ordered]@{
   go = @{ Title = 'Go'; Packages = 'go' }
   php = @{ Title = 'PHP'; Packages = 'php' }
   symfony = @{ Title = 'PHP and Symfony'; Packages = 'php', 'symfony-cli'; Own = @(, 'symfony-cli'); Try = 'symfony new --webapp myproject' }
+  laravel = @{ Title = 'PHP and Laravel'; Packages = 'laravel'; Try = 'laravel new myproject' }
+  clojure = @{ Title = 'Clojure'; Packages = 'jdk-openjdk', 'clojure'; Own = @(, 'clojure'); Try = 'clj' }
   python = @{ Title = 'Python'; Packages = 'python' }
   elixir = @{ Title = 'Elixir'; Packages = 'erlang', 'elixir'; Then = @(, @('mix', 'local.hex', '--force')) }
   phoenix = @{ Title = 'Phoenix Framework'; Packages = 'erlang', 'elixir'; Then = @('mix', 'local.hex', '--force'), @('mix', 'local.rebar', '--force'), @('mix', 'archive.install', 'hex', 'phx_new', '--force')

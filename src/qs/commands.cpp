@@ -53,6 +53,8 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shlwapi.h>
+#include <appmodel.h>
+#include <QDeadlineTimer>
 #include <QHash>
 #include <QStandardPaths>
 #include <QSettings>
@@ -350,6 +352,8 @@ namespace {
 // conditions in a small vocabulary answered here from what Windows knows:
 //   winakase-installed '<regex>'   a program in Apps & features (Uninstall keys) by name
 //   winakase-has <program>         a program on PATH or in App Paths
+//   winakase-file '<path>'         a file or folder, %LOCALAPPDATA% and the like in it
+//   winakase-appx <family>         an app package, the Store's among them
 //   winakase-has-wallpapers        Omarchy's, downloaded
 //   winakase-dns <provider>        the DNS servers, as omarchy-dns names them
 //   winakase-updates on|ask|off    whether its own new versions install by themselves
@@ -361,8 +365,24 @@ namespace {
 // and the conditions of Omarchy's own rows that menustate.cpp knows.
 // A condition outside it gets no answer line: its row shows, unchecked.
 
+// Where programs installed since the shell started are: the PATH it has is of that moment.
+QStringList accountPath() {
+  static QStringList folders;
+  static QDeadlineTimer fresh(0);
+  if (!fresh.hasExpired()) return folders;
+  folders.clear();
+  for (const char* key : {"HKEY_CURRENT_USER\\Environment", "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"}) {
+    const std::wstring raw = QSettings(QLatin1String(key), QSettings::NativeFormat).value(QStringLiteral("Path")).toString().toStdWString();
+    std::wstring full(32768, L'\0');
+    full.resize(std::max<DWORD>(ExpandEnvironmentStringsW(raw.c_str(), full.data(), DWORD(full.size())), 1) - 1);
+    folders << QString::fromStdWString(full).split(QLatin1Char(';'), Qt::SkipEmptyParts);
+  }
+  fresh.setRemainingTime(3000);
+  return folders;
+}
+
 bool hasProgram(const QString& name) {
-  if (!QStandardPaths::findExecutable(name).isEmpty()) return true;
+  if (!QStandardPaths::findExecutable(name).isEmpty() || !QStandardPaths::findExecutable(name, accountPath()).isEmpty()) return true;
   const QString exe = name.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive) ? name : name + QStringLiteral(".exe");
   for (const char* root : {"HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER"}) {
     QSettings reg(QString::fromLatin1(root) + QStringLiteral("\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + exe,
@@ -760,6 +780,7 @@ int guardTerm(QString term, const QStringList& installed) {
     negate = !negate;
     term = term.mid(1).trimmed();
   }
+  if (!term.contains(QLatin1Char('"'))) term.replace(QLatin1Char('\''), QLatin1Char('"')); // splitCommand knows only these
   const QStringList words = QProcess::splitCommand(term);
   if (words.isEmpty()) return -1;
   const QString cmd = words[0], arg = words.value(1);
@@ -778,6 +799,12 @@ int guardTerm(QString term, const QStringList& installed) {
     }
   } else if (cmd == QLatin1String("winakase-has") && !arg.isEmpty()) {
     value = hasProgram(arg) ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-file") && !arg.isEmpty()) {
+    wchar_t full[MAX_PATH] = {};
+    value = ExpandEnvironmentStringsW(reinterpret_cast<const wchar_t*>(arg.utf16()), full, MAX_PATH) && QFileInfo::exists(QString::fromWCharArray(full)) ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-appx") && !arg.isEmpty()) {
+    UINT32 count = 0, length = 0;
+    value = GetPackagesByPackageFamily(reinterpret_cast<const wchar_t*>(arg.utf16()), &count, nullptr, &length, nullptr) == ERROR_INSUFFICIENT_BUFFER && count ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-pkg-manager") && !arg.isEmpty()) {
     value = hasProgram(arg) ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-default") && words.size() == 3) {

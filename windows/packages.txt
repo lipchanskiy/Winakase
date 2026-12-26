@@ -4,11 +4,19 @@
 #
 #   <arch name> <winget id> [appx:<family>]... [scoop:<name>] [choco:<name>] [^<pattern>]
 #
+# For what winget lacks, in place of its id:
+#   npm:<package>     from npm; Node.js is installed first when it is missing
+#   store:<id>        from the Microsoft Store
+#   maker:<address>   its maker's own installer: a PowerShell script (its arguments after a #),
+#                     an .appinstaller or an .msi; {version} is GitHub's newest release
+#
 # How to tell that it is installed, any of:
 #   always      winget's own entry in Apps & features, the key <winget id>_Microsoft.Winget.Source_8wekyb3d8bbwe
 #               (how it registers programs that come without an installer)
 #   appx:       an app package with this family name
 #   scoop: choco:  the manager has it
+#   own:<path>  a file or folder its maker's installer makes, ~ for a space; removing
+#               deletes them all
 #   ^<pattern>  a name in Apps & features, a regular expression up to the end of the line.
 #               Never looked for among winget's own entries: those say their id.
 
@@ -68,7 +76,20 @@ devin-cli                  CognitionAI.DevinCLI
 kilocode-cli               KiloCode.Kilo
 kimi-code                  MoonshotAI.KimiCodeCLI
 oh-my-pi                   can1357.oh-my-pi
-superwhisper-bin           SuperUltra.superwhisper  ^superwhisper( |$)
+pi-coding-agent            EarendilWorks.pi
+qwen-code                  npm:@qwen-code/qwen-code
+minimax-code               npm:@minimax-ai/code
+deepseek-dsh               npm:@deepseek-ai/dsh
+freebuff                   npm:freebuff
+cursor-cli                 maker:https://cursor.com/install?win32=true  own:%LOCALAPPDATA%\cursor-agent\agent.cmd own:%LOCALAPPDATA%\cursor-agent\agent.ps1 own:%LOCALAPPDATA%\cursor-agent\cursor-agent.cmd own:%LOCALAPPDATA%\cursor-agent\cursor-agent.ps1 own:%LOCALAPPDATA%\cursor-agent\versions
+muse-code                  maker:https://dev.meta.ai/install.ps1  own:%LOCALAPPDATA%\Programs\muse
+openrouter-ori             maker:https://openrouter.ai/labs/ori/install.ps1  own:%USERPROFILE%\.local\bin\ori.exe
+amp-desktop-bin            maker:https://static.ampcode.com/windows/Amp.appinstaller  appx:com.ampcode.amp.windows_esf86pvatrydm
+herdr-desktop              maker:https://releases.herdr.dev/app/install.ps1  own:%LOCALAPPDATA%\Programs\herdr-app own:%APPDATA%\Microsoft\Windows\Start~Menu\Programs\Herdr.lnk
+# Its settings and talks, beside the program, stay.
+hermes-desktop             maker:https://hermes-agent.nousresearch.com/install.ps1#-IncludeDesktop  own:%LOCALAPPDATA%\hermes\hermes-agent own:%APPDATA%\Microsoft\Windows\Start~Menu\Programs\Hermes.lnk own:%USERPROFILE%\Desktop\Hermes.lnk
+openclaw                   OpenClaw.OpenClawCompanion  ^OpenClaw
+perplexity                 store:9P9XG917PWCJ  appx:PerplexityAI.PerplexityApp_3jh4kjrg4dzr2
 # One installer for every graphics card.
 ollama                     Ollama.Ollama  choco:ollama  ^Ollama( |$)
 ollama-cuda                Ollama.Ollama  choco:ollama  ^Ollama( |$)
@@ -111,6 +132,8 @@ jdk-openjdk                EclipseAdoptium.Temurin.25.JDK  ^Eclipse Temurin JDK 
 zig                        zig.zig
 dotnet-sdk                 Microsoft.DotNet.SDK.10  ^Microsoft \.NET SDK 10
 opam                       OCaml.opam
+clojure                    maker:https://github.com/casselc/clj-msi/releases/latest/download/clojure-{version}.msi  ^Clojure
+laravel                    maker:https://php.new/install/windows/8.4  own:%USERPROFILE%\.config\herd-lite
 scala-cli                  VirtusLab.ScalaCLI  ^Scala ?CLI
 mise                       jdx.mise
 mise-bin                   jdx.mise
@@ -124,6 +147,10 @@ herdr                      Herdr.Herdr
 
 # Command line
 jq                         jqlang.jq
+hunk                       npm:hunkdiff
+cloudflare-cli             npm:cf
+basecamp-cli               maker:https://raw.githubusercontent.com/basecamp/basecamp-cli/main/scripts/install.ps1  own:%USERPROFILE%\bin\basecamp.exe own:%USERPROFILE%\.local\bin\basecamp.exe
+hey-cli                    maker:https://hey.com/install-cli.ps1  own:%USERPROFILE%\bin\hey.exe own:%USERPROFILE%\.local\bin\hey.exe
 gum                        charmbracelet.gum
 ripgrep                    BurntSushi.ripgrep.MSVC
 fd                         sharkdp.fd
@@ -145,7 +172,7 @@ ttf-jetbrains-mono-nerd    DEVCOM.JetBrainsMonoNerdFont  ^JetBrainsMono Nerd Fon
 ttf-jetbrains-mono-nerd-basic  DEVCOM.JetBrainsMonoNerdFont  ^JetBrainsMono Nerd Font
 
 # Dictation
-superwhisper-bin           SuperUltra.superwhisper  ^superwhisper
+superwhisper-bin           SuperUltra.superwhisper  ^superwhisper( |$)
 handy-bin                  cjpais.Handy  ^Handy$
 openwhispr-bin             OpenWhispr.OpenWhispr  ^OpenWhispr
 typeless-bin               SimplyCA.Typeless  ^Typeless

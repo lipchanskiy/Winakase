@@ -306,7 +306,7 @@ omarchy-restart-helix                  nothing Windows has no signals: helix sho
 omarchy-theme-set-hunk                 nothing Windows has no signals: hunk shows it at its next start
 omarchy-theme-set-tiny                 nothing Windows' own services
 omarchy-theme-set-qt                   nothing the apps' own icons
-omarchy-theme-set-hermes               nothing Hermes has no Windows version
+omarchy-theme-set-hermes               nothing not yet
 omarchy-theme-set-splash               nothing Windows' own boot
 omarchy-theme-set-retroarch            nothing not yet
 omarchy-theme-set-keyboard             nothing Dynamic Lighting, in Windows Settings

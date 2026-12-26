@@ -26,7 +26,8 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - Omarchy's top bar, with workspaces, clock, tray, audio, network and the layout widget. It reserves the top
   of the screen like a taskbar would, and the Windows taskbar stays hidden while the shell runs.
 - The Omarchy menu (Super + Space), rebuilt on Windows' own infrastructure:
-  - **Install / Remove** go through winget, then scoop or choco;
+  - **Install / Remove** go through winget, then scoop or choco, and for the few programs none of them has,
+    through npm, the Microsoft Store or the maker's own installer (`windows/packages.txt` says which);
   - **Setup** opens the matching Windows Settings page;
   - **Update** runs Windows Update and `winget upgrade`;
   - **System** locks, sleeps, restarts and shuts down through Windows.

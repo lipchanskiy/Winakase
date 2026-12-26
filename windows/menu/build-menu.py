@@ -209,7 +209,7 @@ CATALOG = {
         ("Docker Desktop", "Docker.DockerDesktop", "^Docker Desktop$", None, "docker-desktop")],
     ("ai", "AI", "ai"): [],
     ("ai.desktop", "Desktop", "ai"): [
-        ("Claude", "Anthropic.Claude", "^Claude$", None, None),
+        ("Claude", "Anthropic.Claude", "^Claude$|appx:Claude_pzs8sxrjxfjjc", None, None),
         ("ChatGPT", "OpenAI.ChatGPT", "^ChatGPT", None, None),
         ("Antigravity", "Google.Antigravity", "^Antigravity", None, None),
         ("Grok Bot", "xAI.GrokBot", "^Grok Bot", None, None),
@@ -236,7 +236,7 @@ CATALOG = {
         ("Tailscale", "tailscale.tailscale", "^Tailscale", None, "tailscale"),
         ("NordVPN", "NordSecurity.NordVPN", "^NordVPN", None, None),
         ("Notion", "Notion.Notion", "^Notion", None, None),
-        ("Slack", "SlackTechnologies.Slack", "^Slack", None, "slack"),
+        ("Slack", "SlackTechnologies.Slack", "^Slack|appx:com.tinyspeck.slackdesktop_8yrtsj140pw4g|appx:91750D7E.Slack_8she8kybcn", None, "slack"),
         ("Signal", "OpenWhisperSystems.Signal", "^Signal", None, None),
         ("WeChat", "Tencent.WeChat.Universal", "^(WeChat|微信)", None, None),
         ("DingTalk", "Alibaba.DingTalk.Mainland", "^(DingTalk|钉钉)", None, None)],
@@ -278,18 +278,39 @@ for (cid, clabel, cicon), entries in CATALOG.items():
     row("install." + cid, clabel, G[cicon])
     row("remove." + cid, clabel, G[cicon])
     for label, winget, pattern, scoop, choco, *key in entries:
+        pattern, *families = pattern.split("|appx:")
         installed = "winakase-has " + pattern[4:] if pattern.startswith("has:") else 'winakase-installed "%s"' % pattern
+        installed = " || ".join([installed] + ["winakase-appx " + f for f in families])
         args = pkg_args(winget, scoop, choco)
         package(cid, key[0] if key else slug(label), label, G[cicon], "winakase-pkg install " + args, "winakase-pkg remove " + args, installed)
 # The agents' command lines (windows/bin/winakase-agents.ps1).
 for key, agent, label in [("claude", "claude", "Claude Code"), ("codex", "codex", "Codex"), ("opencode", "opencode", "OpenCode"), ("copilot", "copilot", "GitHub Copilot"),
                           ("grok", "grok", "Grok"), ("devin", "devin", "Devin"), ("kimi", "kimi", "Kimi"), ("amp", "amp", "Amp"), ("antigravity", "agy", "Antigravity"),
-                          ("crush", "crush", "Crush"), ("kilo", "kilo", "Kilo Code"), ("oh-my-pi", "omp", "Oh My Pi")]:
+                          ("crush", "crush", "Crush"), ("kilo", "kilo", "Kilo Code"), ("oh-my-pi", "omp", "Oh My Pi"),
+                          ("cursor", "cursor-agent", "Cursor CLI"), ("deepseek", "dsh", "DeepSeek Harness"), ("freebuff", "freebuff", "Freebuff"), ("minimax", "mcode", "MiniMax Code"),
+                          ("muse", "muse", "Muse Code"), ("ori", "ori", "Ori"), ("pi", "pi", "Pi"), ("qwen", "qwen", "Qwen Code")]:
     package("ai.cli", key, label, G["ai"], TERM + "'omarchy-install-ai-cli %s'" % agent, TERM + "'omarchy-remove-ai-cli %s'" % agent, "winakase-has " + agent)
+# What winget lacks: from the Store, npm or the maker (windows/packages.txt).
+for cid, key, name, label, installed in [
+        ("ai.desktop", "amp", "amp-desktop-bin", "Amp Desktop", "winakase-appx com.ampcode.amp.windows_esf86pvatrydm"),
+        ("ai.desktop", "herdr", "herdr-desktop", "Herdr Desktop", "winakase-file '%LOCALAPPDATA%/Programs/herdr-app/herdr-app.exe'"),
+        ("ai.desktop", "hermes", "hermes-desktop", "Hermes Desktop", "winakase-file '%LOCALAPPDATA%/hermes/hermes-agent'"),
+        ("ai.desktop", "openclaw", "openclaw", "OpenClaw", "winakase-installed '^OpenClaw'"),
+        ("ai.desktop", "perplexity", "perplexity", "Perplexity", "winakase-appx PerplexityAI.PerplexityApp_3jh4kjrg4dzr2"),
+        ("cli", "basecamp", "basecamp-cli", "Basecamp", "winakase-has basecamp"), ("cli", "cloudflare", "cloudflare-cli", "Cloudflare", "winakase-has cf"),
+        ("cli", "hey", "hey-cli", "HEY", "winakase-has hey"), ("cli", "hunk", "hunk", "Hunk", "winakase-has hunk")]:
+    package(cid, key, label, G["ai"], TERM + "'omarchy-pkg-add %s'" % name, TERM + "'omarchy-pkg-drop %s'" % name, installed)
+# Dictation: those winget knows go through it, the others through Windows' own list.
+items["remove.dictation"] = dict(omarchy["remove.dictation"], when=" || ".join("winakase-installed '%s'" % p for p in ("^Wispr Flow", "^superwhisper", "^Handy$", "^OpenWhispr", "^Aqua Voice", "^Typeless", "^Willow", "^Voquill")))
+for key, label, pattern, name in [("wispr-flow", "Wispr Flow", "^Wispr Flow", None), ("superwhisper", "Superwhisper", "^superwhisper", "superwhisper-bin"), ("handy", "Handy", "^Handy$", "handy-bin"),
+                                  ("openwhispr", "OpenWhispr", "^OpenWhispr", "openwhispr-bin"), ("aqua-voice", "Aqua Voice", "^Aqua Voice", None), ("typeless", "Typeless", "^Typeless", "typeless-bin"),
+                                  ("willow", "Willow Voice", "^Willow", None), ("voquill", "Voquill", "^Voquill", None)]:
+    row("remove.dictation." + key, label, omarchy["remove.dictation"]["icon"], when="winakase-installed '%s'" % pattern,
+        action=TERM + "'omarchy-pkg-drop %s'" % name if name else "winakase-open ms-settings:appsfeatures", **({} if name else {"description": "In Windows' list of apps"}))
 # Development environments (windows/bin/winakase-dev-envs.ps1), in Omarchy's places.
 for group in ("javascript", "php", "elixir"):
     for verb in ("install", "remove"): items["%s.development.%s" % (verb, group)] = {k: v for k, v in omarchy["install.development." + group].items() if k in ("icon", "iconFont", "label")}
-for key, env, exe in [("rails", "ruby", "rails"), ("javascript.bun", "bun", "bun"), ("javascript.deno", "deno", "deno"), ("php.php", "php", "php"), ("php.symfony", "symfony", "symfony"),
+for key, env, exe in [("rails", "ruby", "rails"), ("javascript.bun", "bun", "bun"), ("javascript.deno", "deno", "deno"), ("php.php", "php", "php"), ("php.symfony", "symfony", "symfony"), ("php.laravel", "laravel", "laravel"), ("clojure", "clojure", "clj"),
                       ("elixir.elixir", "elixir", "elixir"), ("elixir.phoenix", "phoenix", None), ("zig", "zig", "zig"), ("java", "java", "javac"), ("dotnet", "dotnet", "dotnet"),
                       ("ocaml", "ocaml", "opam"), ("scala", "scala", "scala-cli"), ("javascript.node", "node", "node")]:
     package("development", key, env, G["dev"], TERM + "'omarchy-install-dev-env %s'" % env, TERM + "'omarchy-remove-dev-env %s'" % env, "winakase-has " + (exe or "elixir"))

@@ -13,11 +13,12 @@ $script:agentAliases = @{
 # '' : no package for Windows that Winakase knows; one already installed still works.
 $script:agentPackages = [ordered]@{
   claude = 'claude-code'; codex = 'openai-codex'; copilot = 'github-copilot-cli'; opencode = 'opencode'; grok = 'grok-cli'
-  devin = 'devin-cli'; kimi = 'kimi-code'; agy = 'antigravity-cli'; 'cursor-agent' = ''; qwen = ''; amp = 'amp-cli'; pi = ''; omp = 'oh-my-pi'
-  crush = 'crush-bin'; kilo = 'kilocode-cli'
+  devin = 'devin-cli'; kimi = 'kimi-code'; agy = 'antigravity-cli'; 'cursor-agent' = 'cursor-cli'; qwen = 'qwen-code'; amp = 'amp-cli'; pi = 'pi-coding-agent'; omp = 'oh-my-pi'
+  crush = 'crush-bin'; kilo = 'kilocode-cli'; mcode = 'minimax-code'; dsh = 'deepseek-dsh'; freebuff = 'freebuff'; muse = 'muse-code'; ori = 'openrouter-ori'
 }
 $script:agentTitles = @{ claude = 'Claude Code'; codex = 'Codex'; copilot = 'GitHub Copilot'; agy = 'Antigravity'; opencode = 'OpenCode'
-  grok = 'Grok'; devin = 'Devin'; kimi = 'Kimi'; 'cursor-agent' = 'Cursor CLI'; qwen = 'Qwen Code'; amp = 'Amp'; pi = 'Pi'; omp = 'Oh My Pi'; crush = 'Crush'; kilo = 'Kilo Code' }
+  grok = 'Grok'; devin = 'Devin'; kimi = 'Kimi'; 'cursor-agent' = 'Cursor CLI'; qwen = 'Qwen Code'; amp = 'Amp'; pi = 'Pi'; omp = 'Oh My Pi'; crush = 'Crush'; kilo = 'Kilo Code'
+  mcode = 'MiniMax Code'; dsh = 'DeepSeek Harness'; freebuff = 'Freebuff'; muse = 'Muse Code'; ori = 'Ori' }
 
 function Resolve-Agent([string]$name) { if ($script:agentAliases[$name]) { $script:agentAliases[$name] } else { $name } }
 
@@ -39,7 +40,7 @@ function Find-Agent([string]$agent) {
   if (-not $found) {
     $have = $env:Path -split ';'
     $new = foreach ($scope in 'User', 'Machine') { [Environment]::GetEnvironmentVariable('Path', $scope) -split ';' | Where-Object { $_ -and $_ -notin $have } }
-    $new = @($new) + (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links') + (Join-Path $env:USERPROFILE '.local\bin')
+    $new = @($new) + (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links') + (Join-Path $env:USERPROFILE '.local\bin') + (Join-Path $env:APPDATA 'npm')
     $env:Path = (@($env:Path) + $new) -join ';'
     $found = & $find
   }

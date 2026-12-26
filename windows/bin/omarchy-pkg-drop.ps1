@@ -12,7 +12,14 @@ if ($packages | Where-Object { $_.Winget -eq 'Git.Git' }) {
   exit 1
 }
 foreach ($package in $packages) {
-  $command = if (Test-Scoop $package.Scoop) { 'scoop', 'uninstall', $package.Scoop }
+  if ($package.Winget -like 'maker:*') {
+    Remove-Own $package
+    if (-not $script:worked) { [Console]::Error.WriteLine("Error: '$($package.Name)' was not removed."); $failed = $true }
+    continue
+  }
+  $command = if ($package.Winget -like 'npm:*') { 'npm', 'uninstall', '-g', $package.Winget.Substring(4) }
+  elseif ($package.Winget -like 'store:*') { 'winget', 'uninstall', '-e', '--id', $package.Winget.Substring(6), '--source', 'msstore', '--accept-source-agreements' }
+  elseif (Test-Scoop $package.Scoop) { 'scoop', 'uninstall', $package.Scoop }
   elseif (Test-Choco $package.Choco) { 'choco', 'uninstall', '-y', $package.Choco }
   else { 'winget', 'uninstall', '-e', '--id', $package.Winget, '--source', 'winget', '--accept-source-agreements' }
   if (-not (Get-Command $command[0] -ErrorAction SilentlyContinue)) {

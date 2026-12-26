@@ -150,6 +150,9 @@ for key, label, exe in [("chrome", "Chrome", "chrome"), ("edge", "Edge", "msedge
                         ("brave", "Brave", "brave"), ("zen", "Zen", "zen"), ("chromium", "Chromium", "chromium")]:
     row("setup.default.browser." + key, label, checked="winakase-default browser " + key,
         action="omarchy-default-browser " + key, when="winakase-has " + exe)
+row("setup.default.terminal", "Terminal", omarchy["setup.default.terminal"]["icon"], title="Default Terminal", when="winakase-file '%LOCALAPPDATA%/Superlogical/Rex/bin/rex.exe'")
+for key, label in (("wt", "Windows Terminal"), ("rex", "Rex")):
+    row("setup.default.terminal." + key, label, omarchy["setup.default.terminal"]["icon"], checked="winakase-default terminal " + key, action="omarchy-default-terminal " + key)
 row("setup.default.editor", "Editor", title="Default Editor")
 for key, label, value, exe in [("plain", "Notepad", "plain", "notepad"), ("vscode", "VSCode", "code", "code"),
                                ("cursor", "Cursor", "cursor", "cursor"), ("zed", "Zed", "zeditor", "zed"),

@@ -66,6 +66,8 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
   the dock.
 
 **Themes that reach your apps**
+- **Terminal.** **Setup › Defaults › Terminal** makes Super + Enter open Rex, where it is installed, instead of Windows
+  Terminal. Programs with a window of their own stay in Windows Terminal.
 - **SSH key.** **Setup › Security › SSH** makes this computer a key if it has none and takes you to GitHub to add it.
 - **Icons.** Well-known programs wear Omarchy's icon set, drawn in the theme's colours, in the menu, the app grid and the
   dock. **Appearance › Icons** picks another set, or Original for the programs' own.

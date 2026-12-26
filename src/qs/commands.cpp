@@ -388,6 +388,7 @@ QString currentDefault(const QString& kind) {
     if (value == QLatin1String("sublime_text")) value = QStringLiteral("subl");
     return value.isEmpty() ? QStringLiteral("plain") : value;
   }
+  if (value.isEmpty() && kind == QLatin1String("terminal")) return QStringLiteral("wt");
   if (!value.isEmpty() || kind != QLatin1String("browser")) return value;
   // Windows' own answer for https (Windows 11 keeps it in UserChoiceLatest, and the old
   // UserChoice key can be stale).

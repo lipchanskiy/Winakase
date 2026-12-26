@@ -1,3 +1,20 @@
 #!/bin/bash
-[[ -n ${1-} ]] && { echo "On Windows the default terminal is chosen in Settings > System > For developers." >&2; exit 1; }
-echo wt
+# The terminal that Super + Enter opens: Windows Terminal (wt), or Rex. Programs that get a
+# window of their own (btop, an install) stay in Windows Terminal: Rex has one window for all.
+#   omarchy-default-terminal [wt|rex]
+file=$HOME/.local/state/omarchy/defaults/terminal
+rex=$(cygpath -u "$LOCALAPPDATA")/Superlogical/Rex/bin/rex.exe
+case ${1-} in
+"")
+  read -r terminal 2>/dev/null <"$file"
+  [[ $terminal == rex && -x $rex ]] && echo rex || echo wt
+  ;;
+wt | rex)
+  [[ $1 == rex && ! -x $rex ]] && { echo "Rex is not installed." >&2; exit 1; }
+  mkdir -p "${file%/*}" && echo "$1" >"$file"
+  ;;
+*)
+  echo "Usage: omarchy-default-terminal [wt|rex]" >&2
+  exit 1
+  ;;
+esac

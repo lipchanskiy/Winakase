@@ -21,5 +21,9 @@ done
 [[ $title == Omarchy ]] && title=Winakase
 if [[ -n $app ]]; then "$WINAKASE_CLI" --in-shell winakase-app-id "$app" "$title" 2>/dev/null; fi
 dir=$(cygpath -w -- "$dir")
+if (($# == 0)) && [[ $(omarchy-default-terminal) == rex ]]; then
+  [[ -n ${WINAKASE_DRY_RUN-} ]] && { echo "rex app $dir"; exit; }
+  exec omarchy-launch-app -- "$(cygpath -u "$LOCALAPPDATA")/Superlogical/Rex/bin/rex.exe" app "$dir"
+fi
 # The words as they are: Windows Terminal and Git's runtime would both read more into them.
 MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' exec "$WINAKASE_CLI" --open-terminal "$dir" "$title" "$@"

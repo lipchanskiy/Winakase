@@ -1,0 +1,11 @@
+#!/bin/bash
+# omarchy:summary=Put the keys' and window rules' files back to how they come
+# bindings.lua is Omarchy's own; hyprland.lua is Winakase's. What was there is kept beside it.
+omarchy-refresh-config hypr/bindings.lua || exit
+rules=$HOME/.config/hypr/hyprland.lua
+default=$(cygpath -u "$WINAKASE_SCRIPTS")/../hypr/hyprland.lua
+if [[ -f $rules ]] && ! cmp -s "$rules" "$default"; then
+  backup=$rules.bak.$(date +%s)
+  cp -f "$rules" "$backup" && echo "Saved your $rules as $backup"
+fi
+cp -f "$default" "$rules"

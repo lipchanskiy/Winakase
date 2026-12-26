@@ -781,6 +781,10 @@ int guardTerm(QString term, const QStringList& installed) {
     value = hasProgram(arg) ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-default") && words.size() == 3) {
     value = currentDefault(arg) == words[2] ? 1 : 0;
+  } else if (cmd == QLatin1String("winakase-shortcut") && !arg.isEmpty()) { // web or tui, any of them or one by name
+    const QDir folder(QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation) +
+                      (arg == QLatin1String("web") ? QStringLiteral("/Winakase Web Apps") : QStringLiteral("/Winakase Terminal Apps")));
+    value = words.size() > 2 ? QFileInfo::exists(folder.filePath(words[2] + QStringLiteral(".lnk"))) : !folder.entryList({QStringLiteral("*.lnk")}, QDir::Files).isEmpty();
   } else if (cmd == QLatin1String("winakase-has-wallpapers")) {
     value = QFileInfo::exists(qEnvironmentVariable("WINAKASE_WALLPAPERS") + QStringLiteral("/version")) ? 1 : 0;
   } else if (cmd == QLatin1String("winakase-updates") && !arg.isEmpty()) { // its own: on, ask, off

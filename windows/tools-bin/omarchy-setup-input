@@ -1,0 +1,3 @@
+#!/bin/bash
+# Windows' own place for it.
+exec winakase-open ms-settings:regionlanguage

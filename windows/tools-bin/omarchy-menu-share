@@ -1,0 +1,27 @@
+#!/bin/bash
+# omarchy:summary=Share the clipboard, files or a folder through LocalSend
+# omarchy:args=<clipboard|file|folder> [files...]
+# LocalSend's window opens with them chosen; it asks which device they go to.
+mode=${1-}
+shift
+case $mode in clipboard | file | folder) ;; *) echo "Usage: omarchy-menu-share <clipboard|file|folder> [files...]" >&2; exit 1 ;; esac
+localsend=$(type -P localsend_app.exe) || for each in "$PROGRAMFILES/LocalSend" "$LOCALAPPDATA/Programs/LocalSend" "$LOCALAPPDATA/Microsoft/WindowsApps"; do
+  [[ -x $each/localsend_app.exe ]] && { localsend=$each/localsend_app.exe; break; }
+done
+if [[ -z $localsend ]]; then
+  omarchy-notification-send -u critical "$(omarchy-i18n share.couldNot)" "LocalSend isn't installed: Install > Services > LocalSend"
+  exit 1
+fi
+if [[ $mode == clipboard ]]; then
+  file=$(mktemp --suffix=.txt)
+  wl-paste -t text/plain >"$file" || { rm -f "$file"; omarchy-notification-send "$(omarchy-i18n share.couldNot)" "There is no text on the clipboard"; exit 1; }
+  files=("$file")
+elif (($#)); then files=("$@")
+else
+  if [[ $mode == folder ]]; then picked=$(omarchy-file-select --title "$(omarchy-i18n share.folderTitle)" --directory)
+  else picked=$(omarchy-file-select --title "$(omarchy-i18n share.filesTitle)" --multiple); fi
+  [[ -n $picked ]] || exit 0
+  readarray -t files <<<"$picked"
+fi
+for i in "${!files[@]}"; do files[i]=$(cygpath -w -- "${files[i]}"); done
+exec setsid -f "$localsend" "${files[@]}" </dev/null >/dev/null 2>&1

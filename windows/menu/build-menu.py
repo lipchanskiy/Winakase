@@ -82,8 +82,9 @@ for id in ["", ".idle-lock-on", ".idle-lock-off", ".notifications-on", ".notific
 row("trigger.emoji", "Emoji", G["smile"], action=omarchy["trigger.emoji"]["action"])
 row("trigger.clipboard-history", "Clipboard History", G["clipboard"], action=omarchy["trigger.clipboard-history"]["action"])
 row("trigger.share", "Share")
-row("trigger.share.localsend", "LocalSend", omarchy["trigger.share.file"].get("icon"), action="winakase-open localsend_app.exe", when="winakase-has localsend_app",
-    description="Files and text to devices nearby")
+for id in ("clipboard", "file", "folder"): items["trigger.share." + id] = dict(omarchy["trigger.share." + id])
+items["trigger.share.receive"] = dict(omarchy["trigger.share.receive"], action="winakase-open localsend_app.exe", when="winakase-has localsend_app")
+items["trigger.transcode"] = dict(omarchy["trigger.transcode"])
 settings("trigger.share.nearby", "Nearby Sharing", "ms-settings:crossdevice", G["bt"], description="Windows' own, between PCs")
 row("trigger.hardware", "Hardware")
 row("trigger.hardware.project", "Project", G["display"], action="winakase-open DisplaySwitch.exe", description="This screen, the other one, both")
@@ -96,25 +97,32 @@ row("trigger.terminal", "Terminal", G["terminal"], action="winakase-open wt.exe"
 # ---------------------------------------------------------------- setup
 for id, label, uri, icon in [
     ("all", "All Settings", "ms-settings:", "gear"), ("wifi", "Wi-Fi", "ms-settings:network-wifi", "wifi"),
-    ("network", "Network", "ms-settings:network-status", "net"), ("bluetooth", "Bluetooth", "ms-settings:bluetooth", "bt"),
+    ("bluetooth", "Bluetooth", "ms-settings:bluetooth", "bt"),
     ("audio", "Sound", "ms-settings:sound", "sound"), ("display", "Displays", "ms-settings:display", "display"),
-    ("power", "Power & Battery", "ms-settings:powersleep", "power"), ("keyboard", "Language & Keyboard", "ms-settings:regionlanguage", "keyboard"),
-    ("mouse", "Mouse & Touchpad", "ms-settings:mousetouchpad", "mouse"), ("printers", "Printers", "ms-settings:printers", "printer"),
+    ("power", "Power & Battery", "ms-settings:powersleep", "power"), ("mouse", "Mouse & Touchpad", "ms-settings:mousetouchpad", "mouse"), ("printers", "Printers", "ms-settings:printers", "printer"),
     ("defaults", "Windows Default Apps", "ms-settings:defaultapps", "apps"), ("startup", "Startup Apps", "ms-settings:startupapps", "apps"),
-    ("time", "Date & Time", "ms-settings:dateandtime", "clock"), ("notifications", "Notifications", "ms-settings:notifications", "bell"),
+    ("notifications", "Notifications", "ms-settings:notifications", "bell"),
     ("accounts", "Accounts", "ms-settings:yourinfo", "user"), ("security", "Sign-in Options", "ms-settings:signinoptions", "key"),
     ("privacy", "Privacy", "ms-settings:privacy", "lock"), ("defender", "Windows Security", "windowsdefender:", "shield"),
     ("storage", "Storage", "ms-settings:storagesense", "disk"), ("devices", "Device Manager", "devmgmt.msc", "tools"),
     ("control-panel", "Control Panel", "control.exe", "tools")]:
     settings("setup." + id, label, uri, G[icon])
-row("setup.dns", "DNS", omarchy["setup.network.dns"]["icon"], aliases=["dns"], title="DNS Servers")
-for key, name in [("dhcp", "DHCP"), ("cloudflare", "Cloudflare"), ("google", "Google"), ("custom", "Custom")]:
+row("setup.network", omarchy["setup.network"]["label"])
+row("setup.network.dns", "DNS", aliases=["dns"], title="DNS Servers")
+for key, name in [("dhcp", "DHCP"), ("cloudflare", "Cloudflare"), ("google", "Google"), ("alidns", "AliDNS"), ("custom", "Custom")]:
     source = omarchy["setup.network.dns." + key]
-    row("setup.dns." + key, name, source.get("icon"), checked="winakase-dns " + name, action=source["action"],
-        description="The network's own" if key == "dhcp" else None)
-    if key != "dhcp": del items["setup.dns." + key]["description"]
-row("setup.wifi-qr", "Wi-Fi QR Code", omarchy["setup.network.qr"]["icon"], aliases=["wifi-qr"], action=omarchy["setup.network.qr"]["action"],
-    description="For a phone to join the network")
+    row("setup.network.dns." + key, name, source.get("icon"), checked="winakase-dns " + name, action=source["action"])
+items["setup.network.dns.dhcp"]["description"] = "The network's own"
+row("setup.network.hostname", omarchy["setup.network.hostname"]["label"], action="omarchy-setup-hostname", description="Rename this PC, in Windows Settings")
+row("setup.network.qr", omarchy["setup.network.qr"]["label"], aliases=["wifi-qr"], action=omarchy["setup.network.qr"]["action"], description="For a phone to join the Wi-Fi network")
+settings("setup.network.windows", "Windows' Network Settings", "ms-settings:network-status", G["net"])
+row("setup.keyboard", omarchy["setup.keyboard"]["label"], omarchy["setup.keyboard"].get("icon"))
+row("setup.keyboard.keybindings", omarchy["setup.keyboard.keybindings"]["label"], action=omarchy["setup.keyboard.keybindings"]["action"], description="Your own hotkeys")
+for id in ("inputs", "input-methods"): items["setup.keyboard." + id] = dict(omarchy["setup.keyboard." + id])
+row("setup.region", omarchy["setup.region"]["label"])
+settings("setup.region.language", omarchy["setup.region.language"]["label"], "ms-settings:regionlanguage", omarchy["setup.region.language"].get("icon", G["globe"]))
+for id in ("formats", "timezone"): items["setup.region." + id] = dict(omarchy["setup.region." + id])
+items["setup.git"] = dict(omarchy["setup.git"])
 row("trigger.tests", omarchy["trigger.tests"]["label"], omarchy["trigger.tests"].get("icon"))
 for test in ("network", "disk"):
     items["trigger.tests.%s-speedtest" % test] = dict(omarchy["trigger.tests.%s-speedtest" % test])
@@ -151,12 +159,12 @@ for key, label, note in [("wispr-flow", "Wispr Flow", None), ("superwhisper", "S
                          ("windows", "Windows Voice Typing", "Windows' own, Win + H")]:
     row("setup.default.dictation." + key, label, omarchy["setup.default.dictation"]["icon"], checked='[[ "$(omarchy-default-dictation)" == "%s" ]]' % key,
         action="omarchy-default-dictation " + key, **({"description": note} if note else {}))
-row("setup.keybindings", "Keybindings", G["keyboard"], action=omarchy["setup.keyboard.keybindings"]["action"], description="Your own hotkeys")
-row("setup.windowrules", "Window Rules", G["keyboard"], action=omarchy["setup.keyboard.keybindings"]["action"].replace("bindings.lua", "hyprland.lua"), description="What an app's windows do: float, tile, their workspace")
-row("setup.config", "Winakase Config", G["folder"], action="winakase-open config", description="Shell settings, themes and plugins")
+row("setup.config", omarchy["setup.config"]["label"], description="Winakase's own files")
+row("setup.config.hyprland", omarchy["setup.config.hyprland"]["label"], action=omarchy["setup.config.hyprland"]["action"], description="Window rules: float, tile, their workspace")
+row("setup.config.folder", "Folder", G["folder"], action="winakase-open config", description="Shell settings, themes and plugins")
 plugins = {k: v for k, v in omarchy.items() if k.startswith("setup.plugin")}
 row("setup.plugin", "Plugins", plugins["setup.plugin"]["icon"], aliases=["plugin", "plugins"])
-row("setup.plugin.browse", "Browse Plugins", G["globe"], action="omarchy-launch-browser https://omarchyplugins.com", description="Omarchy's plugins, made by its users")
+row("setup.plugin.browse", "Browse Plugins", G["globe"], action="omarchy-launch-browser https://plugins.omarchy.org", description="Omarchy's plugins, made by its users")
 for name in ("add", "enable", "disable", "clone", "remove"):
     p = plugins["setup.plugin." + name]
     row("setup.plugin." + name, p["label"], p["icon"], action=p["action"], **({"when": p["when"]} if "when" in p else {}))
@@ -168,15 +176,20 @@ CATALOG = {
     ("browser", "Browser", "browser"): [
         ("Chrome", "Google.Chrome", "^Google Chrome$", None, "googlechrome"),
         ("Firefox", "Mozilla.Firefox", "^Mozilla Firefox", "firefox", "firefox"),
-        ("Brave", "Brave.Brave", "^Brave", None, "brave"),
+        ("Brave", "Brave.Brave", "^Brave$", None, "brave"),
         ("Zen", "Zen-Team.Zen-Browser", "^Zen Browser", None, None),
-        ("Edge", "Microsoft.Edge", "^Microsoft Edge$", None, None)],
+        ("Edge", "Microsoft.Edge", "^Microsoft Edge$", None, None),
+        ("Chromium", "Hibbiki.Chromium", "^Chromium$", None, None),
+        ("Brave Origin", "Brave.BraveOrigin", "^Brave Origin$", None, None)],
     ("editor", "Editor", "code"): [
-        ("VS Code", "Microsoft.VisualStudioCode", "^Microsoft Visual Studio Code", "vscode", "vscode"),
+        ("VS Code", "Microsoft.VisualStudioCode", "^Microsoft Visual Studio Code", "vscode", "vscode", "vscode"),
         ("Cursor", "Anysphere.Cursor", "^Cursor", None, None),
         ("Zed", "ZedIndustries.Zed", "^Zed", None, None),
         ("Neovim", "Neovim.Neovim", "^Neovim", "neovim", "neovim"),
-        ("Sublime Text", "SublimeHQ.SublimeText.4", "^Sublime Text", None, "sublimetext4"),
+        ("Sublime Text", "SublimeHQ.SublimeText.4", "^Sublime Text", None, "sublimetext4", "sublime"),
+        ("Helix", "Helix.Helix", "has:hx", None, None),
+        ("Vim", "vim.vim", "^Vim", None, None),
+        ("Emacs", "GNU.Emacs", "^(GNU )?Emacs", None, None),
         ("JetBrains Toolbox", "JetBrains.Toolbox", "^JetBrains Toolbox", None, "jetbrainstoolbox")],
     ("terminal", "Terminal", "terminal"): [
         ("Windows Terminal", "Microsoft.WindowsTerminal", "^Windows Terminal", None, "microsoft-windows-terminal"),
@@ -184,20 +197,25 @@ CATALOG = {
         ("Alacritty", "Alacritty.Alacritty", "^Alacritty", "alacritty", "alacritty")],
     ("development", "Development", "dev"): [
         ("Git", "Git.Git", "^Git( version|$)", "git", "git"),
-        ("GitHub CLI", "GitHub.cli", "^GitHub CLI", "gh", "gh"),
-        ("Node.js LTS", "OpenJS.NodeJS.LTS", "^Node\\.js", "nodejs-lts", "nodejs-lts"),
         ("Python", "Python.Python.3.13", "^Python 3\\.", "python", "python"),
         ("Rust", "Rustlang.Rustup", "^Rustup", "rustup", "rustup.install"),
         ("Go", "GoLang.Go", "^Go Programming Language", "go", "golang"),
-        (".NET SDK", "Microsoft.DotNet.SDK.9", "^Microsoft \\.NET SDK", None, "dotnet-sdk"),
         ("Docker Desktop", "Docker.DockerDesktop", "^Docker Desktop$", None, "docker-desktop")],
-    ("ai", "AI", "ai"): [
+    ("ai", "AI", "ai"): [],
+    ("ai.desktop", "Desktop", "ai"): [
         ("Claude", "Anthropic.Claude", "^Claude$", None, None),
-        ("Ollama", "Ollama.Ollama", "^Ollama", None, "ollama"),
-        ("LM Studio", "ElementLabs.LMStudio", "^LM Studio", None, None)],
+        ("ChatGPT", "OpenAI.ChatGPT", "^ChatGPT", None, None),
+        ("Antigravity", "Google.Antigravity", "^Antigravity", None, None),
+        ("Grok Bot", "xAI.GrokBot", "^Grok Bot", None, None),
+        ("LM Studio", "ElementLabs.LMStudio", "^LM Studio", None, None),
+        ("OpenCode", "Anomaly.OpenCode.Desktop", "^OpenCode", None, None),
+        ("T3 Code", "T3Tools.T3Code", "^T3 Code", None, None)],
+    ("ai.cli", "CLI", "ai"): [
+        ("Ollama", "Ollama.Ollama", "^Ollama", None, "ollama")],
+    ("cli", "CLI", "terminal"): [
+        ("GitHub", "GitHub.cli", "^GitHub CLI", "gh", "gh")],
     ("apps", "Apps", "chat"): [
         ("Obsidian", "Obsidian.Obsidian", "^Obsidian", None, "obsidian"),
-        ("Slack", "SlackTechnologies.Slack", "^Slack", None, "slack"),
         ("Telegram", "Telegram.TelegramDesktop", "^Telegram Desktop", None, "telegram"),
         ("Spotify", "Spotify.Spotify", "^Spotify", None, "spotify")],
     ("tools", "Tools", "tools"): [
@@ -209,11 +227,23 @@ CATALOG = {
         ("1Password", "AgileBits.1Password", "^1Password", None, "1password"),
         ("Bitwarden", "Bitwarden.Bitwarden", "^Bitwarden", None, "bitwarden"),
         ("Dropbox", "Dropbox.Dropbox", "^Dropbox", None, "dropbox"),
-        ("Tailscale", "tailscale.tailscale", "^Tailscale", None, "tailscale")],
+        ("Tailscale", "tailscale.tailscale", "^Tailscale", None, "tailscale"),
+        ("NordVPN", "NordSecurity.NordVPN", "^NordVPN", None, None),
+        ("Notion", "Notion.Notion", "^Notion", None, None),
+        ("Slack", "SlackTechnologies.Slack", "^Slack", None, "slack"),
+        ("Signal", "OpenWhisperSystems.Signal", "^Signal", None, None),
+        ("WeChat", "Tencent.WeChat.Universal", "^(WeChat|微信)", None, None),
+        ("DingTalk", "Alibaba.DingTalk.Mainland", "^(DingTalk|钉钉)", None, None)],
     ("gaming", "Gaming", "game"): [
         ("Steam", "Valve.Steam", "^Steam$", None, "steam"),
-        ("Epic Games", "EpicGames.EpicGamesLauncher", "^Epic Games Launcher", None, "epicgameslauncher"),
-        ("GOG Galaxy", "GOG.Galaxy", "^GOG GALAXY", None, "goggalaxy")],
+        ("Epic Games", "EpicGames.EpicGamesLauncher", "^Epic Games Launcher", None, "epicgameslauncher", "epic"),
+        ("GOG Galaxy", "GOG.Galaxy", "^GOG GALAXY", None, "goggalaxy"),
+        ("Battle.net", "Blizzard.BattleNet", "^Battle\\.net", None, None, "battlenet"),
+        ("Minecraft", "Mojang.MinecraftLauncher", "^Minecraft Launcher", None, None),
+        ("GeForce NOW", "Nvidia.GeForceNow", "^NVIDIA GeForce NOW", None, None),
+        ("Moonlight", "MoonlightGameStreamingProject.Moonlight", "^Moonlight", None, None),
+        ("Heroic", "HeroicGamesLauncher.HeroicGamesLauncher", "^Heroic", None, None),
+        ("RetroArch", "Libretro.RetroArch", "^RetroArch", None, None)],
 }
 
 def slug(text):
@@ -229,16 +259,42 @@ row("remove.package", "Package", G["search"], action="winakase-pkg remove", desc
 row("remove.winakase", "Winakase", G["trash"], action="omarchy-launch-floating-terminal-with-presentation '\"$WINAKASE_CLI\" uninstall'",
     description="Can put back how Windows and your apps looked before")
 row("remove.apps", "Installed Apps", G["apps"], action="winakase-open ms-settings:appsfeatures")
+TERM = "omarchy-launch-floating-terminal-with-presentation "
+def package(cid, key, label, icon, install, remove, installed):
+    # Installed software reads as installed in Install (dimmed, ✓) and is what Remove lists.
+    # Omarchy's glyph and name where the row is one of its own.
+    source = omarchy.get("install.%s.%s" % (cid, key), {})
+    look = dict(iconFont=source["iconFont"]) if source.get("iconFont") else {}
+    row("install.%s.%s" % (cid, key), source.get("label", label), source.get("icon", icon), action=install, disabled=installed, **look)
+    row("remove.%s.%s" % (cid, key), source.get("label", label), source.get("icon", icon), action=remove, when=installed, **look)
+
 for (cid, clabel, cicon), entries in CATALOG.items():
     row("install." + cid, clabel, G[cicon])
     row("remove." + cid, clabel, G[cicon])
-    for label, winget, pattern, scoop, choco in entries:
-        installed = 'winakase-installed "%s"' % pattern
+    for label, winget, pattern, scoop, choco, *key in entries:
+        installed = "winakase-has " + pattern[4:] if pattern.startswith("has:") else 'winakase-installed "%s"' % pattern
         args = pkg_args(winget, scoop, choco)
-        # Installed software reads as installed in Install (dimmed, ✓) and is what Remove lists.
-        row("install.%s.%s" % (cid, slug(label)), label, G[cicon], action="winakase-pkg install " + args, disabled=installed)
-        row("remove.%s.%s" % (cid, slug(label)), label, G[cicon], action="winakase-pkg remove " + args, when=installed)
+        package(cid, key[0] if key else slug(label), label, G[cicon], "winakase-pkg install " + args, "winakase-pkg remove " + args, installed)
+# The agents' command lines (windows/bin/winakase-agents.ps1).
+for key, agent, label in [("claude", "claude", "Claude Code"), ("codex", "codex", "Codex"), ("opencode", "opencode", "OpenCode"), ("copilot", "copilot", "GitHub Copilot"),
+                          ("grok", "grok", "Grok"), ("devin", "devin", "Devin"), ("kimi", "kimi", "Kimi"), ("amp", "amp", "Amp"), ("antigravity", "agy", "Antigravity"),
+                          ("crush", "crush", "Crush"), ("kilo", "kilo", "Kilo Code"), ("oh-my-pi", "omp", "Oh My Pi")]:
+    package("ai.cli", key, label, G["ai"], TERM + "'omarchy-install-ai-cli %s'" % agent, TERM + "'omarchy-remove-ai-cli %s'" % agent, "winakase-has " + agent)
+# Development environments (windows/bin/winakase-dev-envs.ps1), in Omarchy's places.
+for group in ("javascript", "php", "elixir"):
+    for verb in ("install", "remove"): items["%s.development.%s" % (verb, group)] = {k: v for k, v in omarchy["install.development." + group].items() if k in ("icon", "iconFont", "label")}
+for key, env, exe in [("rails", "ruby", "rails"), ("javascript.bun", "bun", "bun"), ("javascript.deno", "deno", "deno"), ("php.php", "php", "php"), ("php.symfony", "symfony", "symfony"),
+                      ("elixir.elixir", "elixir", "elixir"), ("elixir.phoenix", "phoenix", None), ("zig", "zig", "zig"), ("java", "java", "javac"), ("dotnet", "dotnet", "dotnet"),
+                      ("ocaml", "ocaml", "opam"), ("scala", "scala", "scala-cli"), ("javascript.node", "node", "node")]:
+    package("development", key, env, G["dev"], TERM + "'omarchy-install-dev-env %s'" % env, TERM + "'omarchy-remove-dev-env %s'" % env, "winakase-has " + (exe or "elixir"))
+del items["install.development.elixir.phoenix"]["disabled"] # Elixir alone doesn't mean Phoenix is here
+row("install.development.docker-dbs", omarchy["install.development.docker-dbs"]["label"], omarchy["install.development.docker-dbs"].get("icon"), action=TERM + "omarchy-install-docker-dbs", when="winakase-has docker")
 
+package("service", "microsoft", "Microsoft", G["cloud"], TERM + "omarchy-install-service-microsoft", TERM + "omarchy-remove-service-microsoft", "winakase-shortcut web 'Microsoft Outlook'")
+package("gaming", "xbox-cloud", "Xbox Cloud Gaming", G["game"], TERM + "omarchy-install-gaming-xbox-cloud", TERM + "omarchy-remove-gaming-xbox-cloud", "winakase-shortcut web 'Xbox Cloud Gaming'")
+for kind, short in (("webapp", "web"), ("tui", "tui")):
+    items["install." + kind] = dict(omarchy["install." + kind])
+    items["remove." + kind] = dict(omarchy["remove." + kind], when="winakase-shortcut " + short)
 row("install.style", omarchy["install.style"]["label"])
 for id in [i for i in omarchy if i.startswith("install.style.") and (i in ("install.style.theme", "install.style.background") or i.startswith("install.style.font"))]:
     entry = {k: v for k, v in omarchy[id].items() if k in ("icon", "iconFont", "label", "action", "disabled")}
@@ -259,6 +315,10 @@ row("update.automatic.on", "Install by Themselves", checked="winakase-updates on
 row("update.automatic.ask", "Tell Me", checked="winakase-updates ask", action="omarchy-autoupdate ask")
 row("update.automatic.off", "Don't Look", checked="winakase-updates off", action="omarchy-autoupdate off")
 row("update.rollback", "Go Back a Version", G["package"], action="omarchy-launch-floating-terminal-with-presentation omarchy-rollback", description="The Winakase before this one")
+for id in ("config", "config.hyprland", "config.shell", "config.dock", "process", "hardware", "hardware.audio", "hardware.wifi", "hardware.bluetooth", "hardware.trackpad", "time"):
+    items["update." + id] = dict(omarchy["update." + id])
+items["update.process.shell"] = dict(omarchy["update.process.shell"], action="omarchy-restart-winakase")
+for id in ("firmware", "password"): items["update." + id] = dict(omarchy["update." + id], action=omarchy["update." + id]["action"].split()[-1])
 settings("update.windows", "Windows Update", "ms-settings:windowsupdate", G["windows"])
 row("update.packages", "Packages", G["package"], action="winakase-pkg upgrade", description="winget, scoop and Chocolatey upgrades")
 settings("update.store", "Store Apps", "ms-windows-store://downloadsandupdates", G["store"])
@@ -266,6 +326,8 @@ settings("update.store", "Store Apps", "ms-windows-store://downloadsandupdates",
 # ---------------------------------------------------------------- learn
 row("learn.keybindings", "Keybindings", action=omarchy["learn.keybindings"]["action"])
 settings("learn.omarchy", "Omarchy Manual", "https://learn.omacom.io/2/the-omarchy-manual", G["book"])
+items["learn.hyprland"] = dict(omarchy["learn.hyprland"])
+items["learn.community"] = {k: v for k, v in omarchy["learn.community"].items() if k != "when"}
 settings("learn.windows", "Windows Shortcuts",
          "https://support.microsoft.com/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec", G["windows"])
 settings("learn.winget", "winget", "https://learn.microsoft.com/windows/package-manager/winget/", G["package"])

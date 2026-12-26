@@ -73,7 +73,7 @@ QByteArray quoted(const QString& text) {
 
 QByteArray stampOf(const QStringList& sources) {
   QCryptographicHash hash(QCryptographicHash::Sha1);
-  hash.addData(QByteArray("9 ") + paths().version.toUtf8()); // the format of what is written below
+  hash.addData(QByteArray("10 ") + paths().version.toUtf8()); // the format of what is written below
   for (const QString& source : sources) {
     const QFileInfo info(source);
     const QFileInfoList files = info.isDir() ? QDir(source).entryInfoList(QDir::Files, QDir::Name) : QFileInfoList{info};
@@ -178,6 +178,8 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
       // names, not those of Omarchy's that lead to them.
       if (name == QLatin1String("omarchy-theme-set") || name == QLatin1String("omarchy-theme-bg-next") || name == QLatin1String("omarchy-theme-bg-switcher"))
         text.replace("/.local/state/omarchy/", "/.local/state/winakase/").replace("/.config/omarchy/", "/.config/winakase/");
+      // Docker Desktop takes its orders from the user.
+      if (name == QLatin1String("omarchy-install-docker-dbs")) text.replace("sudo docker ", "docker ");
       // Git's cp is older than --update=none, which is what -n means.
       text.replace("cp -r --update=none ", "cp -rn ");
       // The shell knows it as /C:/... or C:/...

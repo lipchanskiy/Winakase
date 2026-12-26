@@ -63,6 +63,7 @@ opencode-desktop           Anomaly.OpenCode.Desktop  ^OpenCode( [\d.]+)?$
 t3code-bin                 T3Tools.T3Code  ^T3 Code( |$)
 github-copilot-cli         GitHub.Copilot  ^(GitHub )?Copilot CLI( |$)
 crush-bin                  charmbracelet.crush
+amp-cli                    Sourcegraph.Amp
 devin-cli                  CognitionAI.DevinCLI
 kilocode-cli               KiloCode.Kilo
 kimi-code                  MoonshotAI.KimiCodeCLI
@@ -97,6 +98,20 @@ docker                     Docker.DockerDesktop  choco:docker-desktop  ^Docker D
 docker-compose             Docker.DockerCompose
 podman                     RedHat.Podman  ^Podman( v?[\d.]+)?$
 nodejs                     OpenJS.NodeJS  ^Node\.js$
+nodejs-lts                 OpenJS.NodeJS.LTS  ^Node\.js$
+bun                        Oven-sh.Bun
+deno                       DenoLand.Deno
+go                         GoLang.Go  ^Go Programming Language
+python                     Python.Python.3.13  ^Python 3\.13
+rustup                     Rustlang.Rustup  ^Rustup
+ruby                       RubyInstallerTeam.RubyWithDevKit.3.4  ^Ruby 3\.4
+erlang                     Erlang.ErlangOTP  ^Erlang OTP
+elixir                     Elixir.Elixir  ^Elixir
+jdk-openjdk                EclipseAdoptium.Temurin.25.JDK  ^Eclipse Temurin JDK with Hotspot 25
+zig                        zig.zig
+dotnet-sdk                 Microsoft.DotNet.SDK.10  ^Microsoft \.NET SDK 10
+opam                       OCaml.opam
+scala-cli                  VirtusLab.ScalaCLI  ^Scala ?CLI
 mise                       jdx.mise
 mise-bin                   jdx.mise
 php                        PHP.PHP.8.5

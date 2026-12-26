@@ -18,6 +18,13 @@ namespace winakase::qs {
 
 // --- WlrLayershell ---
 
+void HyprlandWindow::setOpacity(qreal v) {
+  if (qFuzzyCompare(v + 1, mOpacity + 1)) return;
+  mOpacity = v;
+  if (auto* window = qobject_cast<ProxyWindowBase*>(parent())) window->backingWindow()->setOpacity(v);
+  emit changed();
+}
+
 WlrLayershell* WlrLayershell::qmlAttachedProperties(QObject* object) { return new WlrLayershell(object); }
 
 void WlrLayershell::setLayer(int v) {

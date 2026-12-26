@@ -371,7 +371,7 @@ void FileView::load(bool notify) {
   QFile file(nativePath(mPath));
   // Other Linux paths (/run, /etc, ...) resolve to nothing on Windows and simply fail.
   QByteArray linux;
-  if (mPath.startsWith(QLatin1String("/proc/")) || mPath.startsWith(QLatin1String("/sys/"))) {
+  if (mPath.startsWith(QLatin1String("/proc/")) || mPath.startsWith(QLatin1String("/sys/")) || mPath == QLatin1String("/etc/hostname")) {
     linux = plugins::linuxFile(mPath);
     mLoadRetries = 5; // nothing to wait for
   }

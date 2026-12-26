@@ -1,0 +1,13 @@
+#!/bin/bash
+# setpriv: what it takes away from a program has no like on Windows, so the program just runs.
+while [[ ${1-} == -* ]]; do
+  case $1 in
+  --) shift; break ;;
+  --*=* | --clear-groups | --keep-groups | --init-groups | --no-new-privs | --nnp | --reset-env) ;;
+  --pdeathsig | --reuid | --regid | --groups | --inh-caps | --ambient-caps | --bounding-set | --securebits) shift ;;
+  *) echo "setpriv: $1 is not supported on Windows" >&2; exit 127 ;;
+  esac
+  shift
+done
+(($#)) || exit 127
+exec "$@"

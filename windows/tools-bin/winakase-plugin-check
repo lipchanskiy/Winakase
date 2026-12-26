@@ -29,10 +29,10 @@ declare -A linux=(
   [brightnessctl]="omarchy-brightness-display" [ddcutil]="omarchy-brightness-display" [upower]="Quickshell.Services.UPower"
   [pacman]="winget" [yay]="winget" [paru]="winget" [checkupdates]="winget upgrade" [makepkg]="" [flatpak]="winget" [pkexec]="" [sensors]="" [lsblk]="Get-Volume" [lscpu]="Win32_Processor" [lspci]="" [lsusb]="" [udevadm]="" [rfkill]=""
   [grim]="omarchy-capture-screenshot" [slurp]="omarchy-capture-screenshot" [satty]="" [wtype]="winakase-type" [ydotool]="" [xdotool]="" [hyprpicker]="omarchy-capture-color" [wf-recorder]="omarchy-capture-screenrecording" [gpu-screen-recorder]="omarchy-capture-screenrecording"
-  [zenity]="omarchy-menu-select" [walker]="omarchy-menu-select" [fuzzel]="omarchy-menu-select" [rofi]="omarchy-menu-select" [mpvpaper]="" [swww]="" [cliphist]="" [fwupdmgr]="" [localectl]="" [setpriv]="" [xkbcli]="hyprctl devices" [vmstat]="" [iostat]="" [findmnt]="Get-Volume"
+  [zenity]="omarchy-menu-select" [walker]="omarchy-menu-select" [fuzzel]="omarchy-menu-select" [rofi]="omarchy-menu-select" [mpvpaper]="" [swww]="" [cliphist]="" [fwupdmgr]="" [localectl]="" [xkbcli]="hyprctl devices" [vmstat]="" [iostat]="" [findmnt]="Get-Volume"
 )
-installable="python3 python node npm bun deno git gh docker podman ffmpeg ffprobe mpv yt-dlp tailscale ollama claude codex sqlite3 magick rsync tmux nvidia-smi perl ruby go cargo wget socat inotifywait"
-plain="curl jq bash sh xdg-open notify-send wl-copy wl-paste hyprctl gio uwsm-app setsid pgrep pkill ping secret-tool pw-play paplay aplay free uptime ssh pactl wpctl powerprofilesctl qs quickshell flock"
+installable="python3 python node npm bun deno git gh docker podman ffmpeg ffprobe mpv yt-dlp tailscale ollama claude codex sqlite3 magick rsync tmux nvidia-smi perl ruby go cargo wget socat lua"
+plain="curl jq bash sh xdg-open notify-send wl-copy wl-paste hyprctl gio uwsm-app setsid pgrep pkill ping secret-tool pw-play paplay aplay free uptime ssh pactl wpctl powerprofilesctl qs quickshell flock setpriv inotifywait"
 
 files() { find -L "$dir" \( -name .git -o -name node_modules -o -name test -o -name tests -o -name docs -o -name packaging -o -name .github \) -prune -o -type f ! -name 'install*' ! -name 'uninstall*' ! -name 'setup*' ! -name 'release*' ! -name PKGBUILD ! -name Makefile \( "$@" \) -size -600k -print0 2>/dev/null; }
 # In QML and JavaScript a program stands in a string; in a script, where a command does.
@@ -45,7 +45,7 @@ found=$({
   [[ -z $(files -name '*.py' | tr -d '\0') ]] || echo python3
 } | sort -u)
 ours=$(grep -ohP '\bomarchy-[a-z][a-z-]*[a-z]\b(?![/.])' <<<"$strings"$'\n'"$scripts" | sort -u)
-paths=$(grep -ohP '/(?:sys/class|sys/bus|sys/devices|run/user|etc)/[\w/-]+|/proc/(?!stat|meminfo|uptime|net/dev|cpuinfo|self)[\w/]+' <<<"$strings"$'\n'"$scripts" | grep -v '^/sys/class/power_supply' | sort -u | head -5)
+paths=$(grep -ohP '/(?:sys/class|sys/bus|sys/devices|run/user|etc)/[\w/-]+|/proc/(?!stat|meminfo|uptime|net/dev|net/route|loadavg|diskstats|cpuinfo|self)[\w/]+' <<<"$strings"$'\n'"$scripts" | grep -vE '^/sys/class/power_supply|^/etc/hostname' | sort -u | head -5)
 imports=$(files -name '*.qml' | xargs -0 -r grep -hoP '^\s*import\s+\K[A-Z][\w.]+' | sort -u)
 
 missing=() install=()
@@ -60,6 +60,15 @@ done
 for c in $ours; do
   [[ -f $OMARCHY_PATH/bin/$c || -f $bin/$c ]] || continue # a name of its own, not a command
   tail -n 1 "$bin/$c" 2>/dev/null | grep -qx 'exit 127' && missing+=("$c")
+done
+# A program of the plugin's own, or one nobody has heard of: the first word of what its QML runs.
+for p in $(files -name '*.qml' | xargs -0 -r cat | grep -oP '(?:\bcommand\s*[:=]\s*|execDetached\(\s*)\[\s*"\K[a-z][\w.-]*(?=")' | sort -u); do
+  [[ " $found " == *[[:space:]]"$p"[[:space:]]* || $p == omarchy* || -n ${linux[$p]+x} ]] && continue
+  type -P "$p" >/dev/null || missing+=("the program $p")
+done
+# Python that asks for what only a Unix has.
+for w in $(files -name '*.py' -o ! -name '*.*' | xargs -0 -r grep -lIP '^#!.*python|^import ' 2>/dev/null | tr '\n' '\0' | xargs -0 -r grep -ohP '\bos\.(?:fork|getuid|geteuid|setsid|killpg)\b|\bsocket\.AF_UNIX\b|^\s*(?:import|from)\s+\K(?:fcntl|pwd|grp|termios|dbus|gi|prctl)\b' | sort -u); do
+  missing+=("Python's $w")
 done
 for i in $imports; do
   case $i in

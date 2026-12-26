@@ -17,9 +17,11 @@
 #include <QSet>
 
 #include <psapi.h>
+#include <winioctl.h>
 #include <winternl.h>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace winakase::qs::plugins {
@@ -186,13 +188,71 @@ QByteArray meminfo() {
          line("Cached", cached) + line("Shmem", 0) + line("SReclaimable", 0) + line("SwapTotal", swap) + line("SwapFree", swapFree);
 }
 
+// An adapter's name as /proc/net/dev has it.
+QByteArray interfaceName(const MIB_IF_ROW2& row) { return QString::fromWCharArray(row.Alias).simplified().replace(QLatin1Char(' '), QLatin1Char('_')).toUtf8(); }
+
 QByteArray netDev() {
   QByteArray out = "Inter-|   Receive                                                |  Transmit\n"
                    " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n";
   for (const MIB_IF_ROW2& row : hardwareAdapters()) {
     const auto n = [](ULONG64 v) { return ' ' + QByteArray::number(qulonglong(v)); };
-    out += "  " + QString::fromWCharArray(row.Alias).simplified().replace(QLatin1Char(' '), QLatin1Char('_')).toUtf8() + ':' + n(row.InOctets) + n(row.InUcastPkts) + n(row.InErrors) + n(row.InDiscards) +
+    out += "  " + interfaceName(row) + ':' + n(row.InOctets) + n(row.InUcastPkts) + n(row.InErrors) + n(row.InDiscards) +
            " 0 0 0 0" + n(row.OutOctets) + n(row.OutUcastPkts) + n(row.OutErrors) + n(row.OutDiscards) + " 0 0 0 0\n";
+  }
+  return out;
+}
+
+// Windows keeps no load average: the busy processors, smoothed the way Linux smooths its queue.
+QByteArray loadavg() {
+  static double load[3] = {};
+  static ULONGLONG at = 0, idleBefore = 0, allBefore = 0;
+  FILETIME idle, kernel, user;
+  if (!GetSystemTimes(&idle, &kernel, &user)) return {};
+  const auto n = [](const FILETIME& t) { return ULONGLONG(t.dwHighDateTime) << 32 | t.dwLowDateTime; };
+  const ULONGLONG now = GetTickCount64(), all = n(kernel) + n(user);
+  SYSTEM_INFO system;
+  GetNativeSystemInfo(&system);
+  if (all > allBefore) {
+    const double busy = system.dwNumberOfProcessors * (1 - double(n(idle) - idleBefore) / double(all - allBefore));
+    const double minutes[3] = {1, 5, 15};
+    for (int i = 0; i < 3; i++) load[i] = at ? busy + (load[i] - busy) * std::exp(-double(now - at) / 60000 / minutes[i]) : busy;
+    at = now, idleBefore = n(idle), allBefore = all;
+  }
+  return QByteArray::number(load[0], 'f', 2) + ' ' + QByteArray::number(load[1], 'f', 2) + ' ' + QByteArray::number(load[2], 'f', 2) + " 1/1 1\n";
+}
+
+QByteArray netRoute() {
+  QByteArray out = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n";
+  PMIB_IPFORWARD_TABLE2 table = nullptr;
+  if (GetIpForwardTable2(AF_INET, &table) != NO_ERROR) return {};
+  std::vector<std::pair<ULONG, QByteArray>> lines;
+  for (ULONG i = 0; i < table->NumEntries; i++) {
+    const MIB_IPFORWARD_ROW2& route = table->Table[i];
+    MIB_IF_ROW2 row{};
+    row.InterfaceIndex = route.InterfaceIndex;
+    if (route.DestinationPrefix.PrefixLength || GetIfEntry2(&row) != NO_ERROR || row.OperStatus != IfOperStatusUp) continue; // only the ways out
+    lines.push_back({route.Metric, interfaceName(row) + "\t00000000\t" + QByteArray::number(quint32(route.NextHop.Ipv4.sin_addr.s_addr), 16).rightJustified(8, '0').toUpper() +
+                                       "\t0003\t0\t0\t" + QByteArray::number(quint32(route.Metric)) + "\t00000000\t0\t0\t0\n"});
+  }
+  FreeMibTable(table);
+  std::sort(lines.begin(), lines.end());
+  for (const auto& line : lines) out += line.second;
+  return out;
+}
+
+QByteArray diskstats() {
+  QByteArray out;
+  for (int n = 0; n < 16; n++) {
+    const HANDLE disk = CreateFileW(QStringLiteral("\\\\.\\PhysicalDrive%1").arg(n).toStdWString().c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (disk == INVALID_HANDLE_VALUE) continue;
+    DISK_PERFORMANCE p{};
+    DWORD size = 0;
+    if (DeviceIoControl(disk, IOCTL_DISK_PERFORMANCE, nullptr, 0, &p, sizeof p, &size, nullptr)) {
+      const auto num = [](LONGLONG v) { return ' ' + QByteArray::number(qlonglong(v)); };
+      out += "   8 " + QByteArray::number(n * 16).rightJustified(7) + " sd" + char('a' + n) + num(p.ReadCount) + " 0" + num(p.BytesRead.QuadPart / 512) + num(p.ReadTime.QuadPart / 10000) + num(p.WriteCount) + " 0" +
+             num(p.BytesWritten.QuadPart / 512) + num(p.WriteTime.QuadPart / 10000) + num(p.QueueDepth) + num((p.ReadTime.QuadPart + p.WriteTime.QuadPart) / 10000) + " 0\n";
+    }
+    CloseHandle(disk);
   }
   return out;
 }
@@ -217,6 +277,10 @@ QByteArray linuxFile(const QString& path) {
   if (path == QLatin1String("/proc/stat")) return stat();
   if (path == QLatin1String("/proc/meminfo")) return meminfo();
   if (path == QLatin1String("/proc/net/dev")) return netDev();
+  if (path == QLatin1String("/proc/net/route")) return netRoute();
+  if (path == QLatin1String("/proc/loadavg")) return loadavg();
+  if (path == QLatin1String("/proc/diskstats")) return diskstats();
+  if (path == QLatin1String("/etc/hostname")) return QSysInfo::machineHostName().toUtf8() + '\n';
   if (path == QLatin1String("/proc/cpuinfo")) return cpuinfo();
   if (path == QLatin1String("/proc/uptime")) {
     const QByteArray up = QByteArray::number(double(GetTickCount64()) / 1000, 'f', 2);

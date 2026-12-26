@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml QmlPrivate Quick)
 
 qt_standard_project_setup()
 
@@ -67,5 +67,5 @@ target_compile_definitions(winakase PRIVATE WINAKASE_VERSION="${WINAKASE_VERSION
 set_target_properties(winakase PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 target_link_libraries(winakase PRIVATE advapi32 shell32 ws2_32 iphlpapi wlanapi winhttp bcrypt winmm)
 
-target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick shell32 shlwapi d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp advapi32 magnification
+target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::QmlPrivate Qt6::Quick shell32 shlwapi d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp advapi32 magnification
   mfplat mfreadwrite mf mfuuid strmiids dxgi winmm windowscodecs setupapi powrprof dxva2 wbemuuid oleaut32 bthprops cfgmgr32 ksuser msimg32)

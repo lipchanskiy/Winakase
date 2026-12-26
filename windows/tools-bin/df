@@ -1,0 +1,10 @@
+#!/bin/bash
+# Git's df, but its own folder, which it names for the drive it is on ("C:/Program Files/Git"),
+# is written without blanks: readers take a line apart at them.
+root=$(cygpath -m /)
+root=${root%/}
+/usr/bin/df "$@" | while IFS= read -r line; do
+  [[ $line == "$root"* ]] && line=$(printf "%-${#root}s%s" "${root:0:2}" "${line:${#root}}")
+  printf '%s\n' "$line"
+done
+exit "${PIPESTATUS[0]}"

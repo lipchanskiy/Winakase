@@ -54,7 +54,10 @@
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QtPlugin>
+#include <QQmlAbstractUrlInterceptor>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <private/qqmlmetatype_p.h>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <functional>
@@ -68,6 +71,7 @@
 #include <windows.h>
 #include <psapi.h>
 #include <shellapi.h>
+#include <combaseapi.h>
 #include <cstring>
 #include <tlhelp32.h>
 
@@ -171,6 +175,11 @@ int main(int argc, char* argv[]) {
     if (words.size() == 5 && words[0] == QLatin1String("thumbnail")) return drawThumbnail(words[1], words[2], QSize(words[3].toInt(), words[4].toInt())) ? 0 : 1;
     return 2;
   }
+  // Windows takes COM apart, and its libraries out of memory, when the last thread that uses
+  // it is done. Some of them (the radios' ones) have threads of their own still running then,
+  // and Winakase crashed as it quit. This keeps COM until the process is gone.
+  CO_MTA_USAGE_COOKIE untilTheEnd;
+  CoIncrementMTAUsage(&untilTheEnd);
   // For `winakase uninstall`: Windows and the apps as they were before the first theme.
   if (argc > 1 && !std::strcmp(argv[1], "--restore-looks")) {
     QGuiApplication app(argc, argv);
@@ -440,6 +449,27 @@ int main(int argc, char* argv[]) {
   QObject::connect(&app, &QGuiApplication::aboutToQuit, [&] { windowManager.restoreAll(); });
 
   QQmlApplicationEngine engine;
+  // Qt 6.12 brought a Color of its own, in QtQuick, and the engine takes a type written in
+  // C++ before a singleton written in QML, whatever the order of the imports. Plugins mean
+  // the theme's by it (qs.Commons), so Qt's goes.
+  {
+    QQmlComponent quick(&engine);
+    quick.setData("import QtQuick\nItem {}", QUrl());
+    delete quick.create();
+    const QQmlType color = QQmlMetaType::qmlType(QHashedStringRef(QStringLiteral("Color")), QHashedStringRef(QStringLiteral("QtQuick")), QTypeRevision::fromVersion(6, 12));
+    if (color.isValid()) QQmlMetaType::unregisterType(color.index());
+  }
+  // Where Omarchy's package has its files, for the plugins that import them from there.
+  struct Installed : QQmlAbstractUrlInterceptor {
+    QString omarchy;
+    QUrl intercept(const QUrl& url, DataType) override {
+      static const QString there = QStringLiteral("/usr/share/omarchy/");
+      return url.isLocalFile() && url.path().startsWith(there) ? QUrl::fromLocalFile(omarchy + url.path().mid(there.size() - 1)) : url;
+    }
+  };
+  static Installed installed;
+  installed.omarchy = paths.omarchy;
+  engine.addUrlInterceptor(&installed);
   engine.addImportPath(paths.imports);
   engine.addImageProvider(QStringLiteral("wintray"), new qs::TrayImageProvider);
   engine.addImageProvider(QStringLiteral("qsimage"), new qs::TrayImageProvider);

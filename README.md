@@ -85,7 +85,7 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 
 **Omarchy's plugins**
 - `winakase plugin add <git address>`, or **Setup › Plugins** in the menu, adds a plugin; **Browse Plugins** opens
-  [the list its users keep](https://omarchyplugins.com). `winakase plugin update` and `remove` do the rest.
+  [the list its users keep](https://plugins.omarchy.org). `winakase plugin update` and `remove` do the rest.
 - Before one is enabled Winakase says which programs it runs and what of it Windows doesn't have
   (`winakase plugin check <id>`). If something is missing, your default agent can adapt it
   (`winakase plugin adapt <id>`): it works on a copy and asks before each step, and nothing is changed until you have

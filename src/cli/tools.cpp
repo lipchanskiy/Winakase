@@ -1,5 +1,5 @@
 // Linux programs that plugins and scripts call and Git's bash lacks, as much of each as they
-// use: pgrep, pkill, ping, secret-tool, pw-play. windows/tools-bin leads here.
+// use: pgrep, pkill, ping, secret-tool, pw-play, inotifywait. windows/tools-bin leads here.
 
 #include "own.h"
 
@@ -16,7 +16,10 @@
 #include <winternl.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <map>
+#include <memory>
 #include <regex>
 #include <set>
 
@@ -225,9 +228,147 @@ int play(const Strings& args) {
   return 0;
 }
 
+// inotifywait [-m] [-q] [-r] [-t seconds] [-e event[,event]] [--format f] <path...>
+struct Watched {
+  std::wstring dir, only; // `only`: one file of it
+  std::string shown;      // as it is written out, /c/...
+  HANDLE handle = INVALID_HANDLE_VALUE;
+  OVERLAPPED io{};
+  std::vector<DWORD> buffer = std::vector<DWORD>(16384);
+  bool read(bool deep) {
+    return ReadDirectoryChangesW(handle, buffer.data(), DWORD(buffer.size() * sizeof(DWORD)), deep,
+                                 FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE, nullptr, &io, nullptr);
+  }
+};
+
+int watch(const Strings& args) {
+  bool monitor = false, quiet = false, deep = false;
+  ULONGLONG until = 0;
+  std::string format = "%w %e %f";
+  std::set<std::string> wanted;
+  std::vector<std::unique_ptr<Watched>> all;
+  for (size_t i = 0; i < args.size(); i++) {
+    const std::wstring& a = args[i];
+    const auto value = [&](const wchar_t* name) -> std::wstring { // --name=x or the next word
+      const std::wstring with = std::wstring(name) + L"=";
+      if (a.rfind(with, 0) == 0) return a.substr(with.size());
+      return i + 1 < args.size() ? args[++i] : L"";
+    };
+    if (a == L"--monitor") monitor = true;
+    else if (a == L"--quiet") quiet = true;
+    else if (a == L"--recursive") deep = true;
+    else if (a == L"-e" || a.rfind(L"--event", 0) == 0) {
+      std::string list = utf8(value(L"--event")) + ',';
+      for (size_t at = 0, end; (end = list.find(',', at)) != std::string::npos; at = end + 1) wanted.insert(list.substr(at, end - at));
+    } else if (a.rfind(L"--format", 0) == 0) format = utf8(value(L"--format"));
+    else if (a == L"-t" || a.rfind(L"--timeout", 0) == 0) until = GetTickCount64() + ULONGLONG(_wtoi(value(L"--timeout").c_str())) * 1000;
+    else if (a.size() > 1 && a[0] == L'-' && a[1] != L'-') {
+      for (const wchar_t c : a.substr(1)) {
+        if (c == L'm') monitor = true;
+        else if (c == L'q') quiet = true;
+        else if (c == L'r') deep = true;
+        else return fail("inotifywait: -" + utf8(std::wstring(1, c)) + " is not supported on Windows");
+      }
+    } else if (a[0] == L'-') return fail("inotifywait: " + utf8(a) + " is not supported on Windows");
+    else {
+      auto w = std::make_unique<Watched>();
+      std::wstring path = a;
+      std::replace(path.begin(), path.end(), L'\\', L'/');
+      const DWORD is = GetFileAttributesW(path.c_str());
+      if (is == INVALID_FILE_ATTRIBUTES) return fail("Couldn't watch " + utf8(a) + ": No such file or directory");
+      w->dir = path;
+      if (!(is & FILE_ATTRIBUTE_DIRECTORY)) {
+        const size_t cut = path.rfind(L'/');
+        w->only = cut == std::wstring::npos ? path : path.substr(cut + 1);
+        w->dir = cut == std::wstring::npos ? L"." : path.substr(0, cut + 1);
+      }
+      w->shown = utf8(path);
+      if (w->shown.size() > 1 && w->shown[1] == ':') w->shown = std::string("/") + char(std::tolower(w->shown[0])) + w->shown.substr(2);
+      if (w->only.empty() && w->shown.back() != '/') w->shown += '/';
+      w->handle = CreateFileW(w->dir.c_str(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
+      w->io.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+      if (w->handle == INVALID_HANDLE_VALUE || !w->read(deep)) return fail("Couldn't watch " + utf8(a));
+      all.push_back(std::move(w));
+    }
+  }
+  if (all.empty() || all.size() > 60) return fail("No files specified to watch!");
+  if (!quiet) std::fputs("Setting up watches.\nWatches established.\n", stderr);
+
+  bool told = false;
+  const auto tell = [&](const Watched& w, const std::string& file, const char* event) {
+    std::string name = event; // CLOSE_WRITE is asked for as close_write, or close
+    for (char& c : name) c = char(std::tolower(c));
+    if (!wanted.empty() && !wanted.count(name) && !(name == "close_write" && wanted.count("close")) && !(name.rfind("moved", 0) == 0 && wanted.count("move"))) return;
+    if (told && !monitor) return;
+    std::string line;
+    for (size_t i = 0; i < format.size(); i++) {
+      if (format[i] == '%' && i + 1 < format.size()) {
+        const char c = format[++i];
+        line += c == 'w' ? w.shown : c == 'f' ? (w.only.empty() ? file : "") : c == 'e' ? event : c == '%' ? "%" : "";
+      } else if (format[i] == '\\' && i + 1 < format.size() && format[i + 1] == 'n') line += '\n', i++;
+      else line += format[i];
+    }
+    print(line + '\n');
+    std::fflush(stdout);
+    told = true;
+  };
+  // Windows says a file changed, not that its writer is done: it is when nobody has it open to write.
+  std::map<std::pair<const Watched*, std::wstring>, ULONGLONG> written;
+  std::vector<HANDLE> events;
+  for (const auto& w : all) events.push_back(w->io.hEvent);
+  const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+  while (!(told && !monitor)) {
+    if (until && GetTickCount64() >= until) return 2;
+    const DWORD got = WaitForMultipleObjects(DWORD(events.size()), events.data(), FALSE, written.empty() ? 1000 : 30);
+    if (got == WAIT_TIMEOUT && GetFileType(out) == FILE_TYPE_PIPE) { // whoever reads has gone
+      DWORD none = 0;
+      if (!WriteFile(out, "", 0, &none, nullptr) && (GetLastError() == ERROR_NO_DATA || GetLastError() == ERROR_BROKEN_PIPE)) return 0;
+    }
+    if (got < WAIT_OBJECT_0 + events.size()) {
+      Watched& w = *all[got - WAIT_OBJECT_0];
+      DWORD size = 0;
+      if (!GetOverlappedResult(w.handle, &w.io, &size, FALSE)) return 1;
+      ResetEvent(w.io.hEvent);
+      for (const char* at = reinterpret_cast<const char*>(w.buffer.data()); size;) {
+        const auto* info = reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(at);
+        std::wstring name(info->FileName, info->FileNameLength / sizeof(wchar_t));
+        std::replace(name.begin(), name.end(), L'\\', L'/');
+        if (w.only.empty() || !_wcsicmp(w.only.c_str(), name.c_str())) {
+          const std::string file = utf8(name);
+          const DWORD is = GetFileAttributesW((w.dir + L'/' + name).c_str());
+          const bool folder = is != INVALID_FILE_ATTRIBUTES && (is & FILE_ATTRIBUTE_DIRECTORY);
+          switch (info->Action) {
+          case FILE_ACTION_ADDED: tell(w, file, "CREATE"); if (!folder) written[{&w, name}] = GetTickCount64(); break;
+          case FILE_ACTION_REMOVED: written.erase({&w, name}); tell(w, file, "DELETE"); break;
+          case FILE_ACTION_RENAMED_OLD_NAME: written.erase({&w, name}); tell(w, file, "MOVED_FROM"); break;
+          case FILE_ACTION_RENAMED_NEW_NAME: tell(w, file, "MOVED_TO"); break;
+          case FILE_ACTION_MODIFIED: if (!folder) { tell(w, file, "MODIFY"); written[{&w, name}] = GetTickCount64(); } break;
+          }
+        }
+        if (!info->NextEntryOffset) break;
+        at += info->NextEntryOffset;
+      }
+      if (!w.read(deep)) return 1;
+    }
+    for (auto it = written.begin(); it != written.end();) {
+      if (GetTickCount64() - it->second < 40) { ++it; continue; }
+      const auto [w, name] = it->first;
+      const HANDLE file = CreateFileW((w->dir + L'/' + name).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+      if (file == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION && GetTickCount64() - it->second < 60000) { ++it; continue; }
+      if (file != INVALID_HANDLE_VALUE) {
+        CloseHandle(file);
+        tell(*w, utf8(name), "CLOSE_WRITE");
+      }
+      it = written.erase(it);
+    }
+  }
+  return 0;
+}
+
 } // namespace
 
 int linuxTool(const std::string& name, const Strings& args) {
+  if (name == "inotifywait") return watch(args);
   if (name == "pgrep" || name == "pkill") return processes(args, name == "pkill");
   if (name == "ping") return ping(args);
   if (name == "secret-tool") return secret(args);

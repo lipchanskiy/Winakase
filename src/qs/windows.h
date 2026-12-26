@@ -42,6 +42,27 @@ public:
 };
 
 // `WlrLayershell.layer: ...` etc. On Windows: z-order band and focus policy.
+// HyprlandWindow.opacity on a window of the shell's.
+class HyprlandWindow : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(qreal opacity READ opacity WRITE setOpacity NOTIFY changed)
+  Q_PROPERTY(QObject* visibleMask MEMBER mMask NOTIFY changed)
+  QML_ATTACHED(HyprlandWindow)
+
+public:
+  using QObject::QObject;
+  static HyprlandWindow* qmlAttachedProperties(QObject* object) { return new HyprlandWindow(object); }
+  qreal opacity() const { return mOpacity; }
+  void setOpacity(qreal v);
+
+signals:
+  void changed();
+
+private:
+  qreal mOpacity = 1;
+  QObject* mMask = nullptr;
+};
+
 class WlrLayershell : public QObject {
   Q_OBJECT
   Q_PROPERTY(int layer READ layer WRITE setLayer NOTIFY changed)

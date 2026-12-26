@@ -103,6 +103,7 @@ void registerModules(const QString& stubsDir, const QString& shellDir, const QSt
   // --- Quickshell.Hyprland ---
   qmlType("Quickshell.Hyprland", "HyprlandFocusGrab");
   qmlType("Quickshell.Hyprland", "GlobalShortcut");
+  qmlRegisterUncreatableType<HyprlandWindow>("Quickshell.Hyprland", kMajor, kMinor, "HyprlandWindow", QStringLiteral("attached"));
 
   // --- Services (stubs: the Windows backends are the real work) ---
   qmlType("Quickshell.Services.Pipewire", "PwObjectTracker");

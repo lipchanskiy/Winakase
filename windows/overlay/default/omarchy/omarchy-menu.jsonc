@@ -529,6 +529,7 @@
   "learn.keybindings": {"icon":"","label":"Keybindings","action":"omarchy-shell shell summon omarchy.menu '{\"mode\":\"keybindings\"}'"},
   "learn.omarchy": {"icon":"","label":"Omarchy Manual","action":"winakase-open https://learn.omacom.io/2/the-omarchy-manual"},
   "learn.hyprland": {"icon":"","label":"Hyprland","action":"omarchy-launch-webapp 'https://wiki.hypr.land/'"},
+  "learn.herdr-keybindings": {"icon":"","label":"Herdr","action":"omarchy-menu-herdr-keybindings","when":"winakase-has herdr"},
   "learn.community": {"icon":"󰙯","label":"Community","action":"omarchy-launch-discord-community"},
   "learn.windows": {"icon":"","label":"Windows Shortcuts","action":"winakase-open https://support.microsoft.com/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec"},
   "learn.winget": {"icon":"","label":"winget","action":"winakase-open https://learn.microsoft.com/windows/package-manager/winget/"},

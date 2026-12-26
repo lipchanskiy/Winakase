@@ -92,6 +92,10 @@ omarchy-launch-nautilus                as-is
 omarchy-launch-nautilus-cwd            as-is
 omarchy-notification-send              as-is
 omarchy-launch-tui                     as-is
+omarchy-launch-docker-tui              as-is
+omarchy-launch-terminal-herdr          as-is
+omarchy-menu-herdr-keybindings         as-is
+omarchy-sudo-docker                    no
 omarchy-launch-floating-terminal-with-presentation as-is
 omarchy-launch-or-focus                as-is
 omarchy-launch-or-focus-tui            as-is

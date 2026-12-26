@@ -35,6 +35,12 @@ Action lineAction(const QString& line) {
   return [line] { qs::launchDetached({QStringLiteral("bash"), QStringLiteral("-c"), QStringLiteral("{ %1\n}").arg(line)}); };
 }
 
+// The app may come with arguments of its own: the words after "--" stay as written.
+QString launchLine(const QString& app, const QString& focus) {
+  const QStringList line = qs::launchLine(app, focus);
+  return QStringLiteral("omarchy-launch-or-focus %1 -- omarchy-launch-app -- %2").arg(quoted(line.value(1)), app);
+}
+
 Action shellAction(const std::function<QObject*()>& root, const QString& plugin, const QString& payload) {
   return [root, plugin, payload] {
     if (QObject* shell = root()) QMetaObject::invokeMethod(shell, "toggle", Q_ARG(QVariant, plugin), Q_ARG(QVariant, payload));
@@ -62,7 +68,7 @@ Action actionOf(const QString& arg, const QString& description, const std::funct
     if (name == QLatin1String("o.launch_webapp")) return lineAction(QStringLiteral("omarchy-launch-webapp ") + quoted(words[0]));
     if (words.size() < 2) return {};
     if (name == QLatin1String("o.launch_webapp_sole")) return lineAction(QStringLiteral("omarchy-launch-or-focus-webapp %1 %2").arg(quoted(words[0]), quoted(words[1])));
-    return lineAction(QStringLiteral("omarchy-launch-or-focus %1 %2").arg(quoted(words[0]), quoted(QStringLiteral("omarchy-launch-app -- ") + words[1])));
+    return lineAction(launchLine(words[1], words[0]));
   }
   if (arg.startsWith(QLatin1String("hl.dsp."))) return qs::Hyprland::instance() ? qs::Hyprland::instance()->parseDispatch(arg) : Action{};
   if (!arg.startsWith(QLatin1Char('{'))) return {};
@@ -88,7 +94,7 @@ Action actionOf(const QString& arg, const QString& description, const std::funct
     return [target, function] { qs::IpcHandler::call(target, function); };
   }
   if (has("launch") && has("focus"))
-    return lineAction(QStringLiteral("omarchy-launch-or-focus %1 %2").arg(quoted(get("focus")), quoted(QStringLiteral("omarchy-launch-app -- ") + get("launch"))));
+    return lineAction(launchLine(get("launch"), get("focus")));
   if (has("launch")) return lineAction(QStringLiteral("omarchy-launch-app -- ") + get("launch"));
   if (has("webapp") && has("focus")) return lineAction(QStringLiteral("omarchy-launch-or-focus-webapp %1 %2").arg(quoted(description), quoted(get("webapp"))));
   if (has("webapp")) return lineAction(QStringLiteral("omarchy-launch-webapp ") + quoted(get("webapp")));

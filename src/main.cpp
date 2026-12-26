@@ -427,6 +427,7 @@ int main(int argc, char* argv[]) {
   qs::registerApps(&apps);
   apps.refresh();
   media.start(); // names its players by the apps
+  qs::followAccountPath(&app);
   // Installs and uninstalls: Windows tells of them, and their shortcuts come and go.
   apps.watch();
   QFileSystemWatcher startMenu;

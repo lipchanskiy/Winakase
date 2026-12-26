@@ -52,6 +52,15 @@ bool resolveScript(const QStringList& command, QString& program, QStringList& ar
 // Whether the command has an answer here: in-process, a Windows script or Omarchy's own.
 bool canRun(const QStringList& command);
 
+// Keeps the shell's PATH, and so that of all it starts, up with what gets installed.
+void followAccountPath(QObject* parent);
+
+// Omarchy's { launch = "<app>", focus = "<pattern>" }: to its window, or started.
+QStringList launchLine(const QString& app, const QString& focus);
+// A key's command, or the offer to install the program it needs when that isn't here.
+QStringList orOffer(const QStringList& command);
+bool knownOffer(const QString& word);
+
 // The names in Apps & features.
 QStringList installedPrograms();
 

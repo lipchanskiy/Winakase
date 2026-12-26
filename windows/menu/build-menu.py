@@ -354,6 +354,7 @@ settings("update.store", "Store Apps", "ms-windows-store://downloadsandupdates",
 row("learn.keybindings", "Keybindings", action=omarchy["learn.keybindings"]["action"])
 settings("learn.omarchy", "Omarchy Manual", "https://learn.omacom.io/2/the-omarchy-manual", G["book"])
 items["learn.hyprland"] = dict(omarchy["learn.hyprland"])
+items["learn.herdr-keybindings"] = dict(omarchy["learn.herdr-keybindings"], when="winakase-has herdr")
 items["learn.community"] = {k: v for k, v in omarchy["learn.community"].items() if k != "when"}
 settings("learn.windows", "Windows Shortcuts",
          "https://support.microsoft.com/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec", G["windows"])

@@ -113,10 +113,11 @@ void setupBindings(wm::Hotkeys& hotkeys, wm::WindowManager& wm, const QString& o
   // o.bind_toggle(..., "bar"), o.launch_terminal(). A key is taken only when its command
   // runs here; the others would only swallow it.
   static const QRegularExpression commandBind(QStringLiteral(
-      R"re(o\.(bind|bind_toggle)\(\s*"([^"]+)"\s*,\s*"([^"]*)"\s*,\s*(?:"([^"]+)"|(o\.launch_terminal\(\))|\{\s*(omarchy|tui|audio|brightness)\s*=\s*"([^"]+)"(\s*,\s*focus\s*=\s*true)?\s*\})\s*[,)])re"));
+      R"re(o\.(bind|bind_toggle)\(\s*"([^"]+)"\s*,\s*"([^"]*)"\s*,\s*(?:"([^"]+)"|(o\.launch_terminal\(\))|\{\s*(omarchy|tui|launch|audio|brightness)\s*=\s*"([^"]+)"(\s*,\s*focus\s*=\s*(?:true|"([^"]+)"))?\s*\})\s*[,)])re"));
   // Key names looked up for the keyboard's layout: Windows' virtual keys are by name.
   static const QRegularExpression keyLookup(QStringLiteral(R"re("\s*\.\.\s*keyboard\.key\("(\w+)"\))re"));
   int commands = 0, missing = 0;
+  QStringList without;
   for (const auto& name : dir.entryList({QStringLiteral("*.lua")}, QDir::Files)) {
     QFile file(dir.filePath(name));
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
@@ -137,17 +138,20 @@ void setupBindings(wm::Hotkeys& hotkeys, wm::WindowManager& wm, const QString& o
       else if (kind == QLatin1String("audio")) line = QStringLiteral("omarchy-audio-output-volume ") + value;
       else if (kind == QLatin1String("brightness")) line = QStringLiteral("omarchy-brightness-display ") + (value == QLatin1String("raise") ? QStringLiteral("+5%") : QStringLiteral("5%-"));
       else if (kind == QLatin1String("tui")) line = (m.captured(8).isEmpty() ? QStringLiteral("omarchy-launch-tui ") : QStringLiteral("omarchy-launch-or-focus-tui ")) + value;
-      QStringList argv = QProcess::splitCommand(line);
-      if (!qs::canRun(argv)) {
+      const bool app = kind == QLatin1String("launch") || line == QLatin1String("omarchy-launch-1password");
+      QStringList argv = app ? qs::launchLine(kind == QLatin1String("launch") ? value : QStringLiteral("1password"), m.captured(9)) : QProcess::splitCommand(line);
+      // An app Windows has no version of (omawrite) leaves its key free.
+      if (!qs::canRun(argv) || (app && !qs::knownOffer(argv.last()))) {
         missing++;
+        without << (argv.value(0) == QLatin1String("omarchy-launch-app") ? value : argv.value(0));
         continue;
       }
       if (line.contains(QLatin1String("||")) || line.contains(QLatin1String("&&")) || line.contains(QLatin1Char('|')))
         argv = {QStringLiteral("bash"), QStringLiteral("-c"), line};
-      commands += hotkeys.bind(m.captured(2), m.captured(3), [argv] { qs::launchDetached(argv); });
+      commands += hotkeys.bind(m.captured(2), m.captured(3), [argv] { qs::launchDetached(qs::orOffer(argv)); });
     }
   }
-  qInfo("bindings: %d command hotkeys, %d more whose command doesn't run on Windows yet", commands, missing);
+  qInfo("bindings: %d command hotkeys, %d more whose command doesn't run on Windows: %s", commands, missing, qPrintable(without.join(QLatin1Char(' '))));
 
   // clipboard.lua: the app's own Ctrl shortcuts under Super; a terminal's have Shift too.
   hotkeys.bindOnce(QStringLiteral("SUPER + A"), QStringLiteral("Select all"), [&hotkeys] { hotkeys.editKey('A', false); });

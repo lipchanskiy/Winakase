@@ -30,6 +30,7 @@
 #include "wm/wm.h"
 #include "wm/hotkeys.h"
 #include "log.h"
+#include "accountpath.h"
 
 #include <QCoreApplication>
 #include <QJSEngine>
@@ -54,10 +55,10 @@
 #include <shellapi.h>
 #include <shlwapi.h>
 #include <appmodel.h>
-#include <QDeadlineTimer>
 #include <QHash>
 #include <QStandardPaths>
 #include <QSettings>
+#include <QWinEventNotifier>
 
 namespace winakase::qs {
 namespace {
@@ -365,24 +366,8 @@ namespace {
 // and the conditions of Omarchy's own rows that menustate.cpp knows.
 // A condition outside it gets no answer line: its row shows, unchecked.
 
-// Where programs installed since the shell started are: the PATH it has is of that moment.
-QStringList accountPath() {
-  static QStringList folders;
-  static QDeadlineTimer fresh(0);
-  if (!fresh.hasExpired()) return folders;
-  folders.clear();
-  for (const char* key : {"HKEY_CURRENT_USER\\Environment", "HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"}) {
-    const std::wstring raw = QSettings(QLatin1String(key), QSettings::NativeFormat).value(QStringLiteral("Path")).toString().toStdWString();
-    std::wstring full(32768, L'\0');
-    full.resize(std::max<DWORD>(ExpandEnvironmentStringsW(raw.c_str(), full.data(), DWORD(full.size())), 1) - 1);
-    folders << QString::fromStdWString(full).split(QLatin1Char(';'), Qt::SkipEmptyParts);
-  }
-  fresh.setRemainingTime(3000);
-  return folders;
-}
-
 bool hasProgram(const QString& name) {
-  if (!QStandardPaths::findExecutable(name).isEmpty() || !QStandardPaths::findExecutable(name, accountPath()).isEmpty()) return true;
+  if (!QStandardPaths::findExecutable(name).isEmpty()) return true;
   const QString exe = name.endsWith(QLatin1String(".exe"), Qt::CaseInsensitive) ? name : name + QStringLiteral(".exe");
   for (const char* root : {"HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER"}) {
     QSettings reg(QString::fromLatin1(root) + QStringLiteral("\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\") + exe,
@@ -1331,6 +1316,85 @@ bool canRun(const QStringList& command) {
   QString program;
   QStringList args;
   return !command.isEmpty() && (inProcess.contains(command.first()) || resolveScript(command, program, args));
+}
+
+void followAccountPath(QObject* parent) {
+  const auto update = [] {
+    const QString now = qEnvironmentVariable("PATH");
+    const QString all = QString::fromStdWString(withAccountPath(now.toStdWString()));
+    if (all == now) return;
+    _wputenv_s(L"PATH", reinterpret_cast<const wchar_t*>(all.utf16()));
+    qInfo("commands: PATH has new folders: %s", qPrintable(all.mid(now.size() + 1)));
+  };
+  update();
+  for (const auto& [root, name] : kAccountPaths) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(root, name, 0, KEY_NOTIFY, &key) != ERROR_SUCCESS) continue;
+    const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    const auto arm = [key, event] {
+      RegNotifyChangeKeyValue(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, event, TRUE);
+    };
+    auto* notifier = new QWinEventNotifier(event, parent);
+    QObject::connect(notifier, &QWinEventNotifier::activated, notifier, [arm, update] {
+      arm(); // before reading: a change in between is told of again
+      update();
+    });
+    QObject::connect(notifier, &QObject::destroyed, [key, event] {
+      RegCloseKey(key);
+      CloseHandle(event);
+    });
+    arm();
+  }
+}
+
+namespace {
+
+// The programs Omarchy's keys start that Windows doesn't come with. Omarchy has them
+// installed from the beginning, so their keys offer to install them here.
+struct Offer {
+  const char* word; // in the key's command
+  const char* program; // none: an app of the Start menu, by its package's name
+  const char* package;
+  const char* label;
+};
+constexpr Offer kOffers[] = {
+    {"btop", "btop", "btop", "btop"},
+    {"cliamp", "cliamp", "cliamp", "cliamp"},
+    {"omarchy-launch-docker-tui", "lazydocker", "lazydocker", "lazydocker"},
+    {"omarchy-launch-terminal-herdr", "herdr", "herdr", "Herdr"},
+    {"omarchy-menu-herdr-keybindings", "herdr", "herdr", "Herdr"},
+    {"obsidian", nullptr, "obsidian", "Obsidian"},
+    {"1password", nullptr, "1password", "1Password"},
+};
+
+} // namespace
+
+QStringList launchLine(const QString& app, const QString& focus) {
+  const QStringList launch{QStringLiteral("omarchy-launch-app"), QStringLiteral("--"), app};
+  if (focus.isEmpty()) return launch;
+  // A window's class is its program's file name here.
+  QString pattern = focus;
+  if (pattern.endsWith(QLatin1Char('$'))) pattern = pattern.chopped(1) + QStringLiteral("(\\.exe)?$");
+  return QStringList{QStringLiteral("omarchy-launch-or-focus"), pattern, QStringLiteral("--")} + launch;
+}
+
+bool knownOffer(const QString& word) {
+  return std::any_of(std::begin(kOffers), std::end(kOffers), [&](const Offer& o) { return word == QLatin1String(o.word); });
+}
+
+QStringList orOffer(const QStringList& command) {
+  for (const Offer& o : kOffers) {
+    if (!command.contains(QLatin1String(o.word))) continue;
+    const QString package = QString::fromLatin1(o.package), label = QString::fromLatin1(o.label);
+    const bool here = o.program ? hasProgram(QString::fromLatin1(o.program))
+                                : DesktopEntries::instance() && DesktopEntries::instance()->byId(package);
+    qInfo("commands: a key for %s, which is %s", o.label, here ? "here" : "not installed: offered");
+    if (here) break;
+    return QStringList{QStringLiteral("omarchy-launch-tui"), QStringLiteral("--app-id=org.omarchy.terminal"), QStringLiteral("--title=") + label,
+                       QStringLiteral("winakase-offer"), label, package}
+           + command;
+  }
+  return command;
 }
 
 } // namespace winakase::qs

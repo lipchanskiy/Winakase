@@ -161,6 +161,7 @@ zoxide                     ajeetdsouza.zoxide
 starship                   Starship.Starship  ^starship( |$)
 fastfetch                  Fastfetch-cli.Fastfetch
 btop                       aristocratos.btop4win
+lazydocker                 JesseDuffield.Lazydocker
 less                       jftuga.less
 tldr                       tldr-pages.tlrc
 whois                      Microsoft.Sysinternals.Whois

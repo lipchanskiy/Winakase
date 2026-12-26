@@ -1,0 +1,20 @@
+#!/bin/bash
+# A key was pressed for a program that isn't here: offers to install it, then starts it.
+#   winakase-offer <its name> <its package in packages.txt> <command> [arguments...]
+label=$1 package=$2
+shift 2
+printf '%s is not installed.\n\nInstall it now? [Y/n] ' "$label"
+read -r answer || exit 1
+[[ -z $answer || $answer == [Yy]* ]] || exit 0
+echo
+if ! omarchy-pkg-add "$package"; then
+  read -rp $'\nPress Enter to close this window.'
+  exit 1
+fi
+# Windows lists a new app in Start only after some seconds.
+for _ in {1..20}; do
+  "$WINAKASE_CLI" --bash 'exec "$@"' bash "$@" 2>/dev/null && exit 0
+  sleep 1
+done
+read -rp "$label is installed but did not start. Press Enter to close this window."
+exit 1

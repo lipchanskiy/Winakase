@@ -14,6 +14,7 @@
 // Plain Win32: it starts for every command, so it loads nothing it can do without.
 
 #include "../bridge_protocol.h"
+#include "../accountpath.h"
 #include "../git_bash.h"
 #include "own.h"
 
@@ -311,7 +312,7 @@ int wmain(int argc, wchar_t** argv) {
   // jq and gum, which Windows lacks: the shell's copies (src/clicommands.cpp).
   const std::wstring tools = data + L"\\stage\\tools";
   SetEnvironmentVariableW(L"WINAKASE_TOOLS", unixPath(tools).c_str());
-  SetEnvironmentVariableW(L"PATH", (commands + L";" + tools + L";" + env(L"PATH")).c_str());
+  SetEnvironmentVariableW(L"PATH", (commands + L";" + tools + L";" + winakase::withAccountPath(env(L"PATH"))).c_str());
 
   Strings command{bash, L"--noprofile", L"--norc"};
   const bool forShell = first == L"--run" || first == L"--bash";

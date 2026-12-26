@@ -108,7 +108,8 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 **Omarchy's tools, on Windows' own engines**
 - Screenshots of a part of the screen, a window or a monitor. Text from the screen through Windows' text
   recognition. A color picker.
-- Screen recording to MP4 in Videos, silent or with the desktop's and the microphone's sound.
+- Screen recording to MP4 in Videos, silent or with the desktop's and the microphone's sound, or with your camera in the
+  corner: Super + Alt + [ and ] change its size, and it can be dragged.
 - Panels that run the real thing: what plays, sound, Wi-Fi, Bluetooth, the battery and Windows' power mode, the
   screen's brightness and a night light. A remote session has no brightness to set.
 - The display panel sets each screen's scale, resolution, refresh rate, rotation and place, and mirrors the

@@ -17,7 +17,7 @@ add_executable(winakase-shell
   src/paths.cpp src/paths.h
   src/bindings.cpp src/bindings.h
   src/bridge.cpp src/bridge.h src/bridge_protocol.h
-  src/clicommands.cpp src/clicommands.h src/userkeys.cpp src/userkeys.h src/record.cpp src/record.h
+  src/clicommands.cpp src/clicommands.h src/userkeys.cpp src/userkeys.h src/record.cpp src/record.h src/webcam.cpp src/webcam.h
   src/gitoffer.cpp src/welcome.cpp src/welcome.h src/gitoffer.h src/git_bash.h
   src/selftest.cpp src/selftest.h
   src/stage.cpp src/stage.h src/webp.cpp

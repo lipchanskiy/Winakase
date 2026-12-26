@@ -32,6 +32,7 @@
 #include <QLocale>
 #include <QPointer>
 #include <QProcess>
+#include <QTimer>
 #include <QRasterWindow>
 #include <QRegularExpression>
 #include <QScreen>
@@ -442,9 +443,15 @@ void keep(const Picked& picked, bool copy, bool save) {
 
 // ---------------------------------------------------------------- recording
 
-QPointer<QProcess> gRecorder;
+QPointer<QProcess> gRecorder, gWebcam;
 
 void refreshIndicator() { launchDetached({QStringLiteral("omarchy-shell"), QStringLiteral("-q"), QStringLiteral("omarchy.indicators"), QStringLiteral("refresh")}); }
+
+void endWebcam() {
+  if (!gWebcam) return;
+  gWebcam->closeWriteChannel();
+  gWebcam = nullptr; // it deletes itself once it is gone
+}
 
 void recordPart(const QRect& rect, const QStringList& sounds) {
   if (gRecorder || rect.isEmpty()) return;
@@ -469,6 +476,7 @@ void recordPart(const QRect& rect, const QStringList& sounds) {
   });
   QObject::connect(process, &QProcess::finished, process, [process, clock, file, thumbnail, failed](int code, QProcess::ExitStatus status) {
     gRecorder = nullptr;
+    endWebcam();
     process->deleteLater();
     refreshIndicator();
     const QString said = QString::fromLocal8Bit(process->readAllStandardError()).trimmed();
@@ -485,6 +493,7 @@ void recordPart(const QRect& rect, const QStringList& sounds) {
   QObject::connect(process, &QProcess::errorOccurred, process, [process, failed](QProcess::ProcessError error) {
     if (error != QProcess::FailedToStart) return;
     gRecorder = nullptr;
+    endWebcam();
     process->deleteLater();
     failed(process->errorString());
   });
@@ -496,6 +505,59 @@ void recordPart(const QRect& rect, const QStringList& sounds) {
   });
   process->start();
   refreshIndicator();
+}
+
+// The camera first, then the recording: it would show the camera appear.
+void recordWithWebcam(const QRect& rect, const QStringList& sounds, const QString& device, const QString& size) {
+  if (gRecorder || gWebcam || rect.isEmpty()) return;
+  auto* process = new QProcess(qApp);
+  gWebcam = process;
+  process->setProgram(QCoreApplication::applicationFilePath());
+  process->setArguments({QStringLiteral("--webcam"), device, QString::number(rect.x()), QString::number(rect.y()), QString::number(rect.width()),
+                         QString::number(rect.height()), size});
+  auto begun = std::make_shared<bool>(false);
+  const auto begin = [begun, rect, sounds] {
+    if (*begun) return;
+    *begun = true;
+    recordPart(rect, sounds);
+  };
+  const auto failed = [begun, begin](const QString& why) { // told, and recorded without it, as Omarchy does
+    qWarning("capture: webcam failed: %s", qPrintable(why));
+    launchDetached({QStringLiteral("bash"), QStringLiteral("-c"),
+                    QStringLiteral("omarchy-notification-send -u critical -t 3000 \"$(omarchy-i18n capture.noWebcam)\"")});
+    begin();
+  };
+  QObject::connect(process, &QProcess::readyReadStandardOutput, process, [process, begin] {
+    process->readAllStandardOutput(); // "ready"
+    QTimer::singleShot(300, process, [process, begin] {
+      if (gWebcam == process) begin(); // not put away meanwhile
+    });
+  });
+  QObject::connect(process, &QProcess::finished, process, [process, failed](int code, QProcess::ExitStatus status) {
+    process->deleteLater();
+    const bool wanted = gWebcam == process;
+    if (wanted) gWebcam = nullptr;
+    if (wanted || code || status != QProcess::NormalExit) {
+      const QString why = QString::fromLocal8Bit(process->readAllStandardError()).trimmed();
+      if (wanted) failed(why);
+      else qInfo("capture: webcam: %s", qPrintable(why));
+    }
+  });
+  QObject::connect(process, &QProcess::errorOccurred, process, [process, failed](QProcess::ProcessError error) {
+    if (error != QProcess::FailedToStart) return;
+    gWebcam = nullptr;
+    process->deleteLater();
+    failed(process->errorString());
+  });
+  QTimer::singleShot(10000, process, [process, begun] {
+    if (!*begun && gWebcam == process) process->kill(); // a camera that gives no picture
+  });
+  QObject::connect(qApp, &QCoreApplication::aboutToQuit, process, [process] {
+    process->disconnect();
+    process->closeWriteChannel();
+    if (!process->waitForFinished(2000)) process->kill();
+  });
+  process->start();
 }
 
 } // namespace
@@ -512,23 +574,47 @@ bool run(const QStringList& command, int& exitCode, QString& error) {
       gRecorder->write("\n");
       return true;
     }
+    if (gWebcam) { // still starting
+      endWebcam();
+      return true;
+    }
     if (gSession) {
       gSession->finish({});
       return true;
     }
     QStringList sounds;
+    QString device = QStringLiteral("0"), size = QStringLiteral("medium");
+    bool webcam = false;
     for (const QString& arg : command.mid(1)) {
       if (arg == QLatin1String("--with-desktop-audio")) sounds << QStringLiteral("desktop");
       else if (arg == QLatin1String("--with-microphone-audio")) sounds << QStringLiteral("microphone");
+      else if (arg == QLatin1String("--with-webcam")) webcam = true;
+      else if (arg.startsWith(QLatin1String("--webcam-device="))) device = arg.section(QLatin1Char('='), 1).remove(QStringLiteral("video"));
+      else if (arg.startsWith(QLatin1String("--webcam-size="))) size = arg.section(QLatin1Char('='), 1);
       else if (arg != QLatin1String("--fullscreen")) error = arg + QStringLiteral(" is not supported on Windows");
     }
+    if (size != QLatin1String("small") && size != QLatin1String("medium") && size != QLatin1String("large"))
+      error = QStringLiteral("Invalid webcam size: %1 (expected small, medium, or large)").arg(size);
     if (!error.isEmpty()) return true;
+    const auto start = [sounds, webcam, device, size](const QRect& rect) {
+      if (webcam) recordWithWebcam(rect, sounds, device, size);
+      else recordPart(rect, sounds);
+    };
     if (command.contains(QStringLiteral("--fullscreen"))) {
       auto* wm = wm::WindowManager::instance();
-      if (wm && !wm->monitors().isEmpty()) recordPart(monitorRects().value(wm->monitors()[wm->focusedMonitor()].name), sounds);
+      const auto part = qEnvironmentVariable("WINAKASE_RECORD_AREA").split(QLatin1Char(',')); // for tests
+      if (part.size() == 4) start(QRect(part[0].toInt(), part[1].toInt(), part[2].toInt(), part[3].toInt()));
+      else if (wm && !wm->monitors().isEmpty()) start(monitorRects().value(wm->monitors()[wm->focusedMonitor()].name));
       return true;
     }
-    pick(false, [sounds](const Picked& p) { recordPart(p.rect, sounds); }, error);
+    pick(false, [start](const Picked& p) { start(p.rect); }, error);
+    return true;
+  }
+  if (name == QLatin1String("omarchy-capture-webcam-resize")) {
+    static const QStringList sizes{QStringLiteral("smaller"), QStringLiteral("larger"), QStringLiteral("reset"),
+                                   QStringLiteral("small"), QStringLiteral("medium"), QStringLiteral("large")};
+    if (command.size() != 2 || !sizes.contains(command[1])) error = QStringLiteral("Usage: omarchy-capture-webcam-resize <smaller|larger|reset|small|medium|large>");
+    else if (gWebcam) gWebcam->write(command[1].toLatin1() + '\n');
     return true;
   }
   const bool shot = name == QLatin1String("omarchy-capture-screenshot"), text = name == QLatin1String("omarchy-capture-text"),

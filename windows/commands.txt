@@ -140,6 +140,9 @@ omarchy-capture-screenshot             shell
 omarchy-capture-text                   shell
 omarchy-capture-color                  shell
 omarchy-capture-screenrecording        shell
+omarchy-capture-screenrecording-with-webcam as-is
+omarchy-capture-webcam-list            shell
+omarchy-capture-webcam-resize          shell
 omarchy-audio-output-switch            shell
 omarchy-battery-status                 shell
 omarchy-battery-present                shell
@@ -343,7 +346,7 @@ omarchy-font-set                       shell
 
 omarchy-hw-laptop*                     planned
 omarchy-hw-display                     planned
-omarchy-hw-webcam                      planned
+omarchy-hw-webcam                      shell
 omarchy-hw-nvidia                      planned
 omarchy-hw-*                           no
 omarchy-n1x-*                          linux   Windows' own drivers

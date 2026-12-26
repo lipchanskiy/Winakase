@@ -18,7 +18,7 @@ expect 0 "" theme current
 expect 0 "winakase theme list" theme --help
 expect 0 "Usage:" theme list --help
 expect 127 "Linux only. On Windows:" boot sync
-expect 127 "doesn't work on Windows yet" hw webcam
+expect 127 "doesn't work on Windows yet" hw display
 expect 127 "Unknown" no-such-command
 expect 0 "" cmd present ls
 expect 0 "Weather unavailable" --run omarchy-i18n weather.unavailable

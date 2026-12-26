@@ -73,7 +73,7 @@ for id in omarchy:
 row("trigger.capture", "Capture", G["camera"])
 for id in ["screenshot", "text", "qr", "color"]:
     row("trigger.capture." + id, omarchy["trigger.capture." + id]["label"], action=omarchy["trigger.capture." + id]["action"])
-for id in ["", ".stop", ".no-audio", ".desktop-audio", ".microphone"]:
+for id in ["", ".stop", ".no-audio", ".desktop-audio", ".microphone", ".webcam"]:
     items["trigger.capture.screenrecord" + id] = dict(omarchy["trigger.capture.screenrecord" + id])
 for id in ["", ".set", ".show", ".clear"]:
     items["trigger.reminder" + id] = dict(omarchy["trigger.reminder" + id])

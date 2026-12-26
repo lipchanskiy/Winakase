@@ -6,6 +6,7 @@
 
 #include "bindings.h"
 #include "record.h"
+#include "webcam.h"
 #include "userkeys.h"
 #include "bridge.h"
 #include "clicommands.h"
@@ -166,6 +167,11 @@ int main(int argc, char* argv[]) {
     int count = 0;
     wchar_t** words = CommandLineToArgvW(GetCommandLineW(), &count);
     return recordMain(count, words);
+  }
+  if (argc > 1 && !std::strcmp(argv[1], "--webcam")) {
+    int count = 0;
+    wchar_t** words = CommandLineToArgvW(GetCommandLineW(), &count);
+    return webcamMain(count, words);
   }
   // Pictures for Omarchy's scripts, in a process of their own: large ones take a while.
   if (argc > 1 && !std::strcmp(argv[1], "--image")) {

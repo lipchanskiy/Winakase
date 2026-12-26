@@ -5,6 +5,7 @@
 #include "arrange.h"
 #include "io.h"
 #include "../input_devices.h"
+#include "../webcam.h"
 #include "../wm/wm.h"
 
 #include <QDir>
@@ -52,6 +53,7 @@ int test(const QStringList& words) {
   if (cmd == QLatin1String("omarchy-hyprland-animations-off")) return toggled(QStringLiteral("hypr/no-animations.lua"));
   if (cmd == QLatin1String("omarchy-hw-laptop")) return readBattery().present;
   if (cmd == QLatin1String("omarchy-hw-touchpad")) return hasTouchpad();
+  if (cmd == QLatin1String("omarchy-hw-webcam")) return hasWebcam();
   if (cmd == QLatin1String("omarchy-hw-touchscreen")) return hasTouchscreen();
   if (cmd == QLatin1String("winakase-input") && words.size() == 3) { // touchpad or touchscreen, on or off
     const bool off = toggled(QStringLiteral("hypr/") + arg + QStringLiteral("-disabled-name"));

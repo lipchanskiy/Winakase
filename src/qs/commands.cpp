@@ -32,6 +32,7 @@
 #include "screensaver.h"
 #include "log.h"
 #include "accountpath.h"
+#include "webcam.h"
 
 #include <QCoreApplication>
 #include <QJSEngine>
@@ -1019,6 +1020,15 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     result.exitCode = said.isEmpty() ? 1 : 0;
     return true;
   }
+  if (name == QLatin1String("omarchy-hw-webcam")) {
+    result.exitCode = hasWebcam() ? 0 : 1;
+    return true;
+  }
+  if (name == QLatin1String("omarchy-capture-webcam-list")) {
+    int n = 0;
+    for (const std::wstring& camera : webcams()) result.out += "video" + QByteArray::number(n++) + "  " + QString::fromStdWString(camera).toUtf8() + '\n';
+    return true;
+  }
   if (name.startsWith(QLatin1String("omarchy-capture-"))) {
     QString error;
     if (capture::run(QStringList{name} + command.mid(1), result.exitCode, error)) {
@@ -1320,7 +1330,7 @@ bool canRun(const QStringList& command) {
                                        QStringLiteral("omarchy-launch-webapp"), QStringLiteral("omarchy-audio-output-volume"), QStringLiteral("omarchy-input-method"),
                                        QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle"),
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),
-                                       QStringLiteral("omarchy-capture-color"), QStringLiteral("omarchy-capture-screenrecording"),
+                                       QStringLiteral("omarchy-capture-color"), QStringLiteral("omarchy-capture-screenrecording"), QStringLiteral("omarchy-capture-webcam-resize"),
                                        QStringLiteral("omarchy-audio-output-switch"), QStringLiteral("omarchy-battery-status"), QStringLiteral("omarchy-dictation"), QStringLiteral("omarchy-voice"),
                                        QStringLiteral("omarchy-bluetooth"), QStringLiteral("omarchy-bluetooth-device"), QStringLiteral("omarchy-bluetooth-power"),
                                        QStringLiteral("omarchy-battery-present"), QStringLiteral("omarchy-brightness-display"), QStringLiteral("omarchy-monitor-state"),

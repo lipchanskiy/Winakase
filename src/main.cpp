@@ -427,17 +427,14 @@ int main(int argc, char* argv[]) {
   qs::registerApps(&apps);
   apps.refresh();
   media.start(); // names its players by the apps
-  // Installs and uninstalls show up as their Start menu shortcuts come and go.
+  // Installs and uninstalls: Windows tells of them, and their shortcuts come and go.
+  apps.watch();
   QFileSystemWatcher startMenu;
-  QTimer appsRefresh;
-  appsRefresh.setSingleShot(true);
-  appsRefresh.setInterval(2000);
-  QObject::connect(&appsRefresh, &QTimer::timeout, &apps, &qs::DesktopEntries::refresh);
   for (const QString& dir : {qEnvironmentVariable("APPDATA") + QStringLiteral("/Microsoft/Windows/Start Menu/Programs"),
                              qEnvironmentVariable("ProgramData") + QStringLiteral("/Microsoft/Windows/Start Menu/Programs")}) {
     if (QFileInfo::exists(dir)) startMenu.addPath(dir);
   }
-  QObject::connect(&startMenu, &QFileSystemWatcher::directoryChanged, &appsRefresh, qOverload<>(&QTimer::start));
+  QObject::connect(&startMenu, &QFileSystemWatcher::directoryChanged, &apps, &qs::DesktopEntries::changed);
   qs::SystemTray tray;
   qs::registerTray(&tray);
   if (!qEnvironmentVariableIsSet("WINAKASE_NO_TRAY")) tray.start();

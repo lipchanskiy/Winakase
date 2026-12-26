@@ -17,9 +17,9 @@ expect() { # <exit code> <the whole output, or a pattern> <arguments...>
   [[ $rc == "$code" && $out == $text ]] && ok "pkg $*" || fail "pkg $* -> $rc: ${out:0:300}"
 }
 
-# The table: every line is understood, no name twice, ids as winget writes them.
+# The table: every line is understood, no name twice, ids as winget writes them, or npm's, the Store's or the maker's address.
 lines=$(grep -v '^ *\(#\|$\)' "$root/windows/packages.txt")
-bad=$(grep -vP '^\S+\s+[\w+-]+(\.[\w+-]+)+(\s+(appx:[\w.-]+_[a-z0-9]{13}|(scoop|choco):[\w.-]+))*(\s+\^.*\S)?$' <<<"$lines")
+bad=$(grep -vP '^\S+\s+([\w+-]+(\.[\w+-]+)+|npm:(@[\w.-]+/)?[\w.-]+|store:[A-Z0-9]{12}|maker:https://\S+)(\s+(appx:[\w.-]+_[a-z0-9]{13}|(scoop|choco):[\w.-]+|own:%[A-Z]+%\\\S+))*(\s+\^.*\S)?$' <<<"$lines")
 [[ -z $bad ]] && ok "packages.txt: $(wc -l <<<"$lines") packages" || fail "packages.txt: $bad"
 twice=$(awk '{print $1}' <<<"$lines" | sort | uniq -d)
 [[ -z $twice ]] && ok "packages.txt names each once" || fail "packages.txt: twice $twice"

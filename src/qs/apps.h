@@ -16,6 +16,7 @@
 #include <QObject>
 #include <QQuickImageProvider>
 #include <QStringList>
+#include <QTimer>
 
 #include "hyprland.h"
 
@@ -57,6 +58,7 @@ class DesktopEntries : public QObject {
   Q_PROPERTY(winakase::qs::ObjectList* applications READ applications CONSTANT)
 public:
   explicit DesktopEntries(const QString& shellJson, QObject* parent = nullptr);
+  ~DesktopEntries() override;
   static DesktopEntries* instance();
 
   ObjectList* applications() const { return mList; }
@@ -65,6 +67,10 @@ public:
   Q_INVOKABLE QObject* heuristicLookup(const QString& name) const;
 
   void refresh();
+  // Follows installs and uninstalls from here on.
+  void watch();
+  // Something changed: read the list again shortly, and once more later.
+  void changed();
   // `gtk-launch <id>.desktop`, as Omarchy's launcher calls it.
   bool launch(const QString& id) const;
   QString parsingNameOf(const QString& id) const;
@@ -76,6 +82,10 @@ private:
   void seedPins();
 
   QString mShellJson;
+  QStringList mSeen; // what the list was made of, to leave it alone when nothing changed
+  QTimer mSoon, mLater;
+  HWND mWatcher = nullptr;
+  ULONG mRegistration = 0;
   ObjectList* mList;
   QHash<QString, DesktopEntry*> mById;
   QHash<QString, DesktopEntry*> mByAumid;   // lower case

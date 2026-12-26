@@ -97,7 +97,50 @@ DesktopEntries::DesktopEntries(const QString& shellJson, QObject* parent)
   gInstance = this;
 }
 
+DesktopEntries::~DesktopEntries() {
+  if (mRegistration) SHChangeNotifyDeregister(mRegistration);
+  if (mWatcher) DestroyWindow(mWatcher);
+  if (gInstance == this) gInstance = nullptr;
+}
+
 DesktopEntries* DesktopEntries::instance() { return gInstance; }
+
+// Windows lists a new app a few seconds after its shortcut appears, and a Store app has no
+// shortcut at all, so it is the list itself (shell:AppsFolder) that is followed.
+void DesktopEntries::watch() {
+  mSoon.setSingleShot(true);
+  mSoon.setInterval(1000);
+  mLater.setSingleShot(true);
+  mLater.setInterval(10000);
+  connect(&mSoon, &QTimer::timeout, this, &DesktopEntries::refresh);
+  connect(&mLater, &QTimer::timeout, this, &DesktopEntries::refresh);
+
+  static constexpr UINT kChanged = WM_APP + 1;
+  WNDCLASSW wc{};
+  wc.lpszClassName = L"winakase-apps-watch";
+  wc.hInstance = GetModuleHandleW(nullptr);
+  wc.lpfnWndProc = [](HWND hwnd, UINT message, WPARAM wp, LPARAM lp) -> LRESULT {
+    if (message != kChanged) return DefWindowProcW(hwnd, message, wp, lp);
+    if (gInstance) gInstance->changed();
+    return 0;
+  };
+  RegisterClassW(&wc);
+  mWatcher = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
+  PIDLIST_ABSOLUTE folder = nullptr;
+  if (mWatcher && SUCCEEDED(SHGetKnownFolderIDList(FOLDERID_AppsFolder, KF_FLAG_DEFAULT, nullptr, &folder))) {
+    const SHChangeNotifyEntry entry{folder, TRUE};
+    mRegistration = SHChangeNotifyRegister(mWatcher, SHCNRF_ShellLevel | SHCNRF_InterruptLevel | SHCNRF_NewDelivery,
+                                           SHCNE_UPDATEDIR | SHCNE_UPDATEITEM | SHCNE_CREATE | SHCNE_DELETE | SHCNE_RENAMEITEM,
+                                           kChanged, 1, &entry);
+    CoTaskMemFree(folder);
+  }
+  if (!mRegistration) qWarning("apps: Windows does not tell of new apps");
+}
+
+void DesktopEntries::changed() {
+  if (!mSoon.isActive()) mSoon.start(); // not put off by a stream of changes
+  mLater.start();
+}
 
 void DesktopEntries::refresh() {
   const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -113,6 +156,7 @@ void DesktopEntries::refresh() {
   QList<QObject*> values;
   QHash<QString, DesktopEntry*> byId, byAumid, byProgram;
   QHash<QString, QString> names;
+  QStringList seen;
   IShellItem* child = nullptr;
   while (items->Next(1, &child, nullptr) == S_OK) {
     PWSTR text = nullptr;
@@ -151,11 +195,19 @@ void DesktopEntries::refresh() {
     values << entry;
     byId.insert(id, entry);
     names.insert(id, parsing);
+    seen << id + QLatin1Char('\n') + name + QLatin1Char('\n') + parsing + QLatin1Char('\n') + aumid + QLatin1Char('\n') + target;
     if (!aumid.isEmpty()) byAumid.insert(aumid.toLower(), entry);
     if (!entry->startupClass.isEmpty() && !byProgram.contains(entry->startupClass)) byProgram.insert(entry->startupClass, entry);
   }
   items->Release();
   folder->Release();
+  seen.sort();
+  if (seen == mSeen) {
+    qDeleteAll(values);
+    if (SUCCEEDED(init)) CoUninitialize();
+    return;
+  }
+  mSeen = seen;
 
   std::sort(values.begin(), values.end(), [](QObject* a, QObject* b) {
     return static_cast<DesktopEntry*>(a)->name.compare(static_cast<DesktopEntry*>(b)->name, Qt::CaseInsensitive) < 0;

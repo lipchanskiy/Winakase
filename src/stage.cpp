@@ -1,12 +1,16 @@
 #include "stage.h"
 
 #include "clicommands.h"
+#include "parallel.h"
 #include "paths.h"
+#include "unpacking.h"
 
 #include <QDir>
 #include <QDirIterator>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
 #include <QJsonDocument>
@@ -18,6 +22,9 @@
 #include <QTextStream>
 
 #include <windows.h>
+
+#include <optional>
+#include <thread>
 
 namespace winakase {
 namespace {
@@ -86,21 +93,34 @@ bool linkBackground(const QString& link, const QString& target) {
   return QFile::copy(target, link);
 }
 
-bool copyTree(const QString& from, const QString& to) {
-  QDir src(from);
-  if (!src.exists()) return false;
+// The folders at once, and the files to copy into them.
+void planCopy(const QString& from, const QString& to, QList<std::pair<QString, QString>>& files) {
   QDir().mkpath(to);
-  for (const auto& entry : src.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)) {
+  for (const auto& entry : QDir(from).entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)) {
     if (entry.fileName() == QLatin1String(".git")) continue;
     const QString target = to + QLatin1Char('/') + entry.fileName();
-    if (entry.isDir()) {
-      if (!copyTree(entry.absoluteFilePath(), target)) return false;
-    } else {
-      QFile::remove(target);
-      if (!QFile::copy(entry.absoluteFilePath(), target)) return false;
-    }
+    if (entry.isDir()) planCopy(entry.absoluteFilePath(), target, files);
+    else files.append({entry.absoluteFilePath(), target});
   }
-  return true;
+}
+
+bool copyTree(const QString& from, const QString& to) {
+  if (!QDir(from).exists()) return false;
+  QList<std::pair<QString, QString>> files;
+  planCopy(from, to, files);
+  return inParallel(files.size(), [&files = std::as_const(files)](qsizetype i) {
+    QFile::remove(files[i].second);
+    return QFile::copy(files[i].first, files[i].second);
+  });
+}
+
+// What an update leaves behind goes while the shell already runs; what a quick exit left
+// of it, at the next start.
+void removeOldStages(const QString& stage) {
+  std::thread([stage] {
+    const QDir dir(stage);
+    for (const QString& name : dir.entryList({QStringLiteral("omarchy.old-*")}, QDir::Dirs | QDir::NoDotAndDotDot)) QDir(dir.filePath(name)).removeRecursively();
+  }).detach();
 }
 
 struct QmlEntry {
@@ -262,9 +282,13 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
   if (restage) {
     // rmdir on a junction removes the link only; never recurse through it.
     QDir().rmdir(out.imports + QStringLiteral("/qs"));
-    QDir(out.omarchy).removeRecursively();
+    if (!QDir().rename(out.omarchy, out.omarchy + QStringLiteral(".old-") + QString::number(GetTickCount64()))) QDir(out.omarchy).removeRecursively();
   }
+  std::optional<UnpackingNotice> notice;
+  QElapsedTimer time;
+  time.start();
   if (!QFileInfo::exists(out.shell + QStringLiteral("/shell.qml"))) {
+    if (paths().installed && QGuiApplication::platformName() != QLatin1String("offscreen")) notice.emplace();
     qInfo("staging %s -> %s", qPrintable(omarchySource), qPrintable(out.omarchy));
     if (!copyTree(omarchySource, out.omarchy)) {
       qCritical("failed to copy Omarchy checkout from %s", qPrintable(omarchySource));
@@ -274,11 +298,12 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
     // A checkout on Windows has CR LF; bash takes the CR for a part of the line.
     for (QDirIterator it(out.omarchy, {QStringLiteral("*.sh"), QStringLiteral("*.toml"), QStringLiteral("*.tpl")}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
       QFile f(it.next());
-      if (!f.open(QIODevice::ReadWrite)) continue;
+      if (!f.open(QIODevice::ReadOnly)) continue;
       QByteArray text = f.readAll();
       if (!text.contains("\r\n")) continue;
       text.replace("\r\n", "\n");
-      f.resize(0);
+      f.close();
+      if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) continue;
       f.write(text);
     }
     if (QFile f(stampFile); f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write((stamp + QLatin1Char('\n')).toUtf8());
@@ -303,13 +328,19 @@ bool prepareStage(const QString& omarchySource, bool restage, StagePaths& out) {
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
   };
   if (textOf(commands.filePath(QStringLiteral(".stamp"))) != textOf(out.omarchy + QStringLiteral("/bin/.stamp"))) {
-    for (const QString& name : commands.entryList(QDir::Files | QDir::Hidden)) {
-      const QByteArray text = textOf(commands.filePath(name));
-      if (text.endsWith(">&2\nexit 127\n")) continue;
-      QFile f(out.omarchy + QStringLiteral("/bin/") + name);
-      if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(text) != text.size()) qWarning("cannot put %s in Omarchy's place", qPrintable(name));
-    }
+    const QStringList names = commands.entryList(QDir::Files | QDir::Hidden);
+    inParallel(names.size(), [&](qsizetype i) {
+      if (names[i] == QLatin1String(".stamp")) return true; // last, below
+      const QByteArray text = textOf(commands.filePath(names[i]));
+      if (text.endsWith(">&2\nexit 127\n")) return true;
+      QFile f(out.omarchy + QStringLiteral("/bin/") + names[i]);
+      if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(text) != text.size()) qWarning("cannot put %s in Omarchy's place", qPrintable(names[i]));
+      return true;
+    });
+    if (QFile f(out.omarchy + QStringLiteral("/bin/.stamp")); f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(textOf(commands.filePath(QStringLiteral(".stamp"))));
   }
+  if (time.elapsed() > 1000) qInfo("stage: ready in %.1f s", double(time.elapsed()) / 1000);
+  removeOldStages(stage);
 
   // Winakase's defaults where they differ from Omarchy's: an opaque bar (Omarchy's
   // default is none, see-through). Only the defaults: a user's own shell.json wins.

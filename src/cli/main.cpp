@@ -241,6 +241,7 @@ int wmain(int argc, wchar_t** argv) {
 
   if (first == L"--in-shell") return args.size() > 1 ? inShell(Strings(args.begin() + 1, args.end())) : 2;
   if (first == L"--open-terminal") return args.size() > 2 ? openTerminal(args[1], args[2], Strings(args.begin() + 3, args.end())) : 2;
+  if (first == L"--version") return puts(WINAKASE_VERSION) < 0;
   if (first == L"start" && args.size() == 1) return run({shell}, false);
   if (first == L"quit" && args.size() == 1) return run({shell, L"--quit"});
   if (first == L"--quit" || first == L"--restore" || first == L"--image" || first == L"--restore-looks") {

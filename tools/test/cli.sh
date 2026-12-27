@@ -14,6 +14,8 @@ expect() { # <exit code> <text in the output> <arguments...>
 out=$("$cli" 2>&1)
 [[ $out != *"boot loader"* && $out != *"Boot loader"* && $out == *"Theme management"* ]] && echo "ok    help lists only groups that work" || { echo "FAIL  help groups"; failed=1; }
 expect 0 "Tokyo Night" theme list
+expect 0 "" version
+expect 0 "" --version
 expect 0 "" theme current
 expect 0 "winakase theme list" theme --help
 expect 0 "Usage:" theme list --help

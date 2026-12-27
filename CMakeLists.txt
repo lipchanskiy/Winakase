@@ -20,7 +20,7 @@ add_executable(winakase-shell
   src/clicommands.cpp src/clicommands.h src/userkeys.cpp src/userkeys.h src/record.cpp src/record.h src/webcam.cpp src/webcam.h
   src/gitoffer.cpp src/welcome.cpp src/welcome.h src/gitoffer.h src/git_bash.h
   src/selftest.cpp src/selftest.h
-  src/stage.cpp src/stage.h src/webp.cpp
+  src/stage.cpp src/stage.h src/unpacking.cpp src/unpacking.h src/parallel.h src/webp.cpp
   src/log.cpp src/log.h
   src/qs/register.cpp src/qs/register.h
   src/qs/core.cpp src/qs/core.h

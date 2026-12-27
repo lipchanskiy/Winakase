@@ -2,6 +2,7 @@
 
 #include "clicommands.h"
 
+#include "parallel.h"
 #include "paths.h"
 
 #include <QCoreApplication>
@@ -134,6 +135,7 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
   QStringList names = QDir(bin).entryList({QStringLiteral("omarchy-*")}, QDir::Files);
   names << QStringLiteral("hyprctl");
   QHash<QString, int> counts;
+  QList<std::pair<QString, QByteArray>> files;
   // jq ends its lines with CR LF on Windows unless asked not to, and the CR ends up in the
   // scripts' variables.
   if (!writeText(target + QStringLiteral("/jq"), "#!/bin/bash\nexec \"$WINAKASE_TOOLS/jq.exe\" --binary \"$@\"\n")) return false;
@@ -229,13 +231,14 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
                                                          : QStringLiteral("%1 doesn't work on Windows yet.").arg(name);
       text += header(original, true) + "echo " + quoted(why) + " >&2\nexit 127\n";
     }
-    if (!writeText(target + QLatin1Char('/') + name, text)) return false;
+    files.append({target + QLatin1Char('/') + name, text});
     if (name.startsWith(QLatin1String("omarchy-")) && !text.contains("\n# omarchy:hidden=true")) {
       static const QRegularExpression group(QStringLiteral("^# omarchy:group=(.+)$"), QRegularExpression::MultilineOption);
       const auto m = group.match(QString::fromUtf8(text));
       groups << (m.hasMatch() ? m.captured(1).trimmed() : name.section(QLatin1Char('-'), 1, 1)).toUtf8();
     }
   }
+  if (!inParallel(files.size(), [&files = std::as_const(files)](qsizetype i) { return writeText(files[i].first, files[i].second); })) return false;
   QByteArray shown;
   for (const QByteArray& line : router.split('\n')) {
     if (line.startsWith("GROUP_DESCRIPTIONS[") && !groups.contains(line.mid(19, line.indexOf(']') - 19))) continue;

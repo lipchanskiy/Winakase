@@ -30,12 +30,15 @@ if (-not $agent) { $agent = Get-AgentDefault agent }
 if ($provider) { $agent = 'opencode' }
 if (-not $agent) {
   if (-not $pick) { [Console]::Error.WriteLine('Choose default agent with: omarchy default agent <name>'); exit 1 }
-  # Omarchy's agents panel: its star sets the default. It lists agents that are there; the
-  # menu installs one too.
-  if ($null -ne $prompt) { Set-Clipboard $prompt }
-  if ($script:agentPackages.Keys | Where-Object { Find-Agent $_ } | Select-Object -First 1) { & $script:winakase --in-shell omarchy-shell omarchy.agents open | Out-Null }
-  else { & $script:winakase --in-shell omarchy-shell shell summon omarchy.menu '{"menu":"setup.default.agent"}' | Out-Null }
-  exit 0
+  # Asked in the terminal the agent then starts in, so the console is never left empty.
+  if (-not $inline) {
+    if ($env:WINAKASE_AGENT_DRYRUN) { 'choose in a terminal'; exit 0 }
+    & $script:winakase --open-terminal $env:USERPROFILE 'Agent' $script:winakase --run omarchy-agent --inline @args
+    exit $LASTEXITCODE
+  }
+  $agent = Select-Agent
+  if (-not $agent) { exit 0 }
+  Set-AgentDefault agent $agent
 }
 $agent = Resolve-Agent $agent
 

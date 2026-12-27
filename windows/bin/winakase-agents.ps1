@@ -46,3 +46,25 @@ function Find-Agent([string]$agent) {
   }
   $found
 }
+
+# Asks which agent to start from now on, those that are here first. Nothing when it is left.
+function Select-Agent {
+  $here = @(); $others = @(); $byLabel = @{}
+  foreach ($id in $script:agentPackages.Keys) {
+    $title = if ($script:agentTitles[$id]) { $script:agentTitles[$id] } else { $id }
+    if (Find-Agent $id) { $here += $title } else { $title += '  (will be installed)'; $others += $title }
+    $byLabel[$title] = $id
+  }
+  $labels = $here + $others
+  $header = 'Which agent should start here? Setup > Defaults > Agent changes it later.'
+  $gum = Get-Command gum -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($gum) {
+    $said = & $gum.Source choose --height 14 --header $header @labels
+  } else {
+    Write-Host $header
+    for ($i = 0; $i -lt $labels.Count; $i++) { Write-Host ('{0,3}  {1}' -f ($i + 1), $labels[$i]) }
+    $n = 0
+    if ([int]::TryParse((Read-Host 'Number'), [ref]$n) -and $n -ge 1 -and $n -le $labels.Count) { $said = $labels[$n - 1] }
+  }
+  if ($said) { $byLabel[([string]$said).TrimEnd()] }
+}

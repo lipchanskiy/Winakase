@@ -76,7 +76,8 @@ function Install-Release($release, [switch]$older) {
   if (-not $asset) { Stop-With "$($release.tag_name) has no package for $arch." }
   $file = "$folder\Winakase-$number-$arch.msix"
   if (-not (Test-Path $file)) {
-    Get-ChildItem $folder -File | Where-Object Name -match '\.(msix|part)$' | Remove-Item -Force
+    # The package of the version that runs stays: the way back, also when its release is gone.
+    Get-ChildItem $folder -File | Where-Object { $_.Name -match '\.(msix|part)$' -and $_.Name -ne "Winakase-$have-$arch.msix" } | Remove-Item -Force
     if ($dry -and $asset.browser_download_url -like 'file:*') { Copy-Item ([uri]$asset.browser_download_url).LocalPath "$file.part" }
     else {
       try { Invoke-WebRequest $asset.browser_download_url -OutFile "$file.part" -UseBasicParsing }

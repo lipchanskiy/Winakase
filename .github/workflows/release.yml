@@ -142,14 +142,14 @@ jobs:
           # v0.9.0-dev1 is a test version: not offered to anyone who doesn't run one.
           prerelease: ${{ contains(github.ref_name, '-') }}
 
-      # A release is out: its test versions (v*-dev<n>, nothing else) and their tags go.
+      # A version is out: the test versions before it (v*-dev<n>, nothing else) and their tags go.
       - name: Remove test versions
-        if: ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
+        if: ${{ github.ref_type == 'tag' }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           gh release list --limit 200 --json tagName --jq '.[].tagName' |
-            Where-Object { $_ -match '^v\d+\.\d+\.\d+-dev\d+$' } |
+            Where-Object { $_ -match '^v\d+\.\d+\.\d+-dev\d+$' -and $_ -ne $env:GITHUB_REF_NAME } |
             ForEach-Object { gh release delete $_ --yes --cleanup-tag }

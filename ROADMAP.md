@@ -6,7 +6,7 @@ panels, themes and commands, most of the plugins, and the same feel.
 | Version | Theme | What it brings |
 | --- | --- | --- |
 | 0.1 | The shell | Omarchy's desktop runs on Windows, with tiling and notifications. **Out now.** |
-| **0.2** | The command | `winakase` works as `omarchy` does. **In progress.** |
+| **0.2** | The command | `winakase` works as `omarchy` does |
 | **0.3** | Keys and menu | Every key and every menu row does its job |
 | **0.4** | The agent | A default agent, one key away in the Quake console |
 | **0.5** | Themes | One theme for the shell, Windows and your apps |
@@ -15,6 +15,9 @@ panels, themes and commands, most of the plugins, and the same feel.
 | **0.8** | Monitors and feel | Any set of monitors, and Omarchy's look in motion |
 | **0.9** | Beta | Easy to install, update and leave |
 | **1.0** | Omarchy on Windows | No visible difference, no notable bugs |
+
+**Where it is now:** most of 0.2 to 0.9 is written and on `main`, not released yet. What is left is a few
+loose ends and testing on real machines; a version counts as done when its "Ready when" holds.
 
 ## 0.2: The command
 

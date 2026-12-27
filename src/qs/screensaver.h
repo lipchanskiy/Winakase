@@ -9,7 +9,7 @@ namespace winakase::qs::screensaver {
 // ~/.config/omarchy/branding/screensaver.txt, brought in by one effect after another in the
 // theme's colours, on every screen, until a key, a click or the mouse moves.
 
-// Starts it after idle.screensaver seconds without input (shell.json, 150), as Omarchy's
+// Starts it after idle.screensaver seconds without input (shell.json; 300), as Omarchy's
 // idle service does. Locking is left to Windows.
 void follow(const QString& home, const QString& omarchy);
 // `force`: also while it is switched off. False when it isn't started.

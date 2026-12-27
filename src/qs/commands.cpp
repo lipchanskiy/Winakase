@@ -1103,7 +1103,7 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     result.exitCode = command.size() == 4 && drawIconSheet(nativePath(command[1]), nativePath(command[2]), QColor(command[3])) ? 0 : 1;
     return true;
   }
-  if (name == QLatin1String("omarchy-transcode-ascii")) {
+  if (name == QLatin1String("omarchy-media-ascii") || name == QLatin1String("omarchy-transcode-ascii")) {
     QString out, error;
     result.exitCode = screensaver::transcode(command.mid(1), out, error) ? 0 : 1;
     if (!out.isEmpty()) result.out = (out + QLatin1Char('\n')).toUtf8();
@@ -1326,7 +1326,7 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
 }
 
 bool canRun(const QStringList& command) {
-  static const QSet<QString> inProcess{QStringLiteral("omarchy-launch-screensaver"), QStringLiteral("omarchy-transcode-ascii"), QStringLiteral("hyprctl"), QStringLiteral("omarchy-shell"), QStringLiteral("omarchy-launch-browser"),
+  static const QSet<QString> inProcess{QStringLiteral("omarchy-launch-screensaver"), QStringLiteral("omarchy-transcode-ascii"), QStringLiteral("omarchy-media-ascii"), QStringLiteral("hyprctl"), QStringLiteral("omarchy-shell"), QStringLiteral("omarchy-launch-browser"),
                                        QStringLiteral("omarchy-launch-webapp"), QStringLiteral("omarchy-audio-output-volume"), QStringLiteral("omarchy-input-method"),
                                        QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle"),
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),

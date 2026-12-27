@@ -323,7 +323,13 @@ void DesktopEntries::seedPins() {
 QObject* DesktopEntries::byId(const QString& id) const {
   QString key = id;
   if (key.endsWith(QLatin1String(".desktop"))) key.chop(8);
-  return mById.value(key);
+  if (auto* entry = mById.value(key)) return entry;
+  // The agents' apps by the names Omarchy's agents panel asks for.
+  static const QHash<QString, QString> names{{QStringLiteral("com.anthropic.Claude"), QStringLiteral("claude")},
+                                             {QStringLiteral("chatgpt"), QStringLiteral("codex")},
+                                             {QStringLiteral("ai.opencode.desktop"), QStringLiteral("opencode")},
+                                             {QStringLiteral("hermes-desktop"), QStringLiteral("hermes")}};
+  return mById.value(names.value(key));
 }
 
 QObject* DesktopEntries::heuristicLookup(const QString& name) const {

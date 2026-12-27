@@ -14,6 +14,7 @@
 #include "log.h"
 #include "qs/appbar.h"
 #include "qs/commands.h"
+#include "qs/menustate.h"
 #include "qs/bluetooth.h"
 #include "qs/display.h"
 #include "qs/fonts.h"
@@ -585,9 +586,12 @@ int main(int argc, char* argv[]) {
     });
     if (manageWindows) hotkeys.start();
     // Omarchy's qconsole.lua: a console with nothing in it gets the default agent, or the
-    // agents panel to choose one.
+    // agents panel to choose one; or a terminal (Setup > Keyboard > Qconsole).
     QObject::connect(&windowManager, &wm::WindowManager::consoleEmpty, &app,
-                     [] { qs::launchDetached({QStringLiteral("omarchy-agent"), QStringLiteral("--pick")}); });
+                     [] {
+                       if (qs::menustate::consoleStarts() == QLatin1String("terminal")) qs::launchDetached({QStringLiteral("omarchy-launch-terminal")});
+                       else qs::launchDetached({QStringLiteral("omarchy-agent"), QStringLiteral("--pick")});
+                     });
     if (qEnvironmentVariableIsSet("WINAKASE_SELFTEST")) QTimer::singleShot(3000, &app, runSelfTest);
   }
   // Testing aid: run one command (a JSON argv) through Quickshell.execDetached's path.

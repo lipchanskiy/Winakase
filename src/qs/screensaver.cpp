@@ -27,7 +27,11 @@
 #include <memory>
 #include <vector>
 
+#include <winrt/base.h>
+
 #include <windows.h>
+#include <endpointvolume.h>
+#include <mmdeviceapi.h>
 #include <powrprof.h>
 #include <shellapi.h>
 
@@ -342,6 +346,22 @@ bool locked() {
   return !own;
 }
 
+// Not every player asks for the screen to stay on: whatever is heard counts as well, and so
+// does a quiet minute after it.
+bool soundPlays() {
+  static ULONGLONG heard = 0;
+  winrt::com_ptr<IMMDeviceEnumerator> devices;
+  winrt::com_ptr<IMMDevice> device;
+  winrt::com_ptr<IAudioMeterInformation> meter;
+  float peak = 0;
+  if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(devices.put()))) &&
+      SUCCEEDED(devices->GetDefaultAudioEndpoint(eRender, eConsole, device.put())) &&
+      SUCCEEDED(device->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr, meter.put_void())) &&
+      SUCCEEDED(meter->GetPeakValue(&peak)) && peak > 0.0001f)
+    heard = GetTickCount64();
+  return heard && GetTickCount64() - heard < 60000;
+}
+
 // A film, a call or a presentation keeps the screen on; a game has it for itself.
 bool screenInUse() {
   ULONG state = 0;
@@ -355,7 +375,9 @@ bool switchedOff() { return QFileInfo::exists(gHome + QStringLiteral("/.local/st
 int idleSeconds() {
   const QJsonValue value = QJsonDocument::fromJson(read(gHome + QStringLiteral("/.config/omarchy/shell.json"))).object()
                                .value(QStringLiteral("idle")).toObject().value(QStringLiteral("screensaver"));
-  return value.isDouble() && value.toDouble() >= 0 ? value.toInt() : 150;
+  // 150 is what Omarchy's file comes with, not anyone's choice: too soon for a desk where one reads.
+  const int seconds = value.isDouble() && value.toDouble() >= 0 ? value.toInt() : 150;
+  return seconds == 150 ? 300 : seconds;
 }
 
 void tick() {
@@ -417,8 +439,9 @@ void follow(const QString& home, const QString& omarchy) {
   QObject::connect(timer, &QTimer::timeout, qApp, [] {
     const DWORD idle = (GetTickCount() - lastInput()) / 1000;
     if (gRunning || idle < 10 || GetSystemMetrics(SM_REMOTESESSION)) return; // no animations over the network
+    const bool sound = soundPlays(); // asked each time: it remembers
     const int after = idleSeconds();
-    if (after == 0 || idle < DWORD(after) || switchedOff() || screenInUse()) return;
+    if (after == 0 || idle < DWORD(after) || switchedOff() || sound || screenInUse()) return;
     start(false);
   });
   timer->start(5000);

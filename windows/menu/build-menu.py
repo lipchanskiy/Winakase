@@ -52,9 +52,17 @@ items["setup"]["aliases"] = ["settings"]
 items["system"]["aliases"] = ["power-menu"]
 
 # ---------------------------------------------------------------- appearance
-row("appearance.theme", "Theme", action=omarchy["appearance.theme"]["action"])
-row("appearance.background", "Background", action=omarchy["appearance.background"]["action"])
-items["appearance.font"] = {k: v for k, v in omarchy["appearance.font"].items() if k in ("icon", "iconFont", "label", "provider")}
+for id in ("theme", "theme.choose", "theme.install", "theme.update", "theme.remove", "background", "background.choose", "background.install",
+           "icons", "icons.choose", "icons.install", "icons.update", "icons.remove"): items["appearance." + id] = dict(omarchy["appearance." + id])
+items["appearance.font"] = {k: v for k, v in omarchy["appearance.font"].items() if k != "when"}
+for id in [i for i in omarchy if i.startswith("appearance.font.install")]:
+    entry = {k: v for k, v in omarchy[id].items() if k != "disabled"} # that asks pacman; an installed font is only chosen again
+    if entry.get("action", "").startswith("omarchy-install-font"): entry["action"] = "omarchy-launch-floating-terminal-with-presentation " + shlex.quote(entry["action"])
+    items[id] = entry
+wallpapers = "omarchy-launch-floating-terminal-with-presentation 'winakase-wallpapers %s'"
+row("appearance.background.wallpapers", "Omarchy's Wallpapers", omarchy["appearance.background.install"].get("icon"), action=wallpapers % "install",
+    when="! winakase-has-wallpapers", description="About 80 MB, from Omarchy's repository on GitHub")
+row("appearance.background.wallpapers-remove", "Remove Omarchy's Wallpapers", omarchy["appearance.background.install"].get("icon"), action=wallpapers % "remove", when="winakase-has-wallpapers")
 row("appearance.follows", "Apps That Follow", G["brush"], description="What the theme reaches; one left out gets its own look back")
 for app, label, icon, there in [("windows", "Windows", G["windows"], None), ("terminal", "Windows Terminal", G["terminal"], "winakase-has wt"),
                                 ("vscode", "VS Code", G["code"], "winakase-has code || winakase-has codium || winakase-has cursor"),
@@ -125,6 +133,9 @@ settings("setup.network.windows", "Windows' Network Settings", "ms-settings:netw
 row("setup.keyboard", omarchy["setup.keyboard"]["label"], omarchy["setup.keyboard"].get("icon"))
 row("setup.keyboard.keybindings", omarchy["setup.keyboard.keybindings"]["label"], action=omarchy["setup.keyboard.keybindings"]["action"], description="Your own hotkeys")
 for id in ("inputs", "input-methods"): items["setup.keyboard." + id] = dict(omarchy["setup.keyboard." + id])
+for id in ("", ".agent", ".terminal"): items["setup.keyboard.qconsole" + id] = dict(omarchy["setup.keyboard.qconsole" + id])
+for id in ("hardware", "hardware.bluetooth", "hardware.audio", "hardware.display", "hardware.power", "network.wifi"): items["setup." + id] = dict(omarchy["setup." + id])
+settings("setup.hardware.input", omarchy["setup.hardware.input"]["label"], "ms-settings:mousetouchpad", omarchy["setup.hardware.input"]["icon"])
 row("setup.region", omarchy["setup.region"]["label"])
 settings("setup.region.language", omarchy["setup.region.language"]["label"], "ms-settings:regionlanguage", omarchy["setup.region.language"].get("icon", G["globe"]))
 for id in ("formats", "timezone"): items["setup.region." + id] = dict(omarchy["setup.region." + id])
@@ -210,6 +221,12 @@ CATALOG = {
         ("Rust", "Rustlang.Rustup", "^Rustup", "rustup", "rustup.install"),
         ("Go", "GoLang.Go", "^Go Programming Language", "go", "golang"),
         ("Docker Desktop", "Docker.DockerDesktop", "^Docker Desktop$", None, "docker-desktop")],
+    ("media", "Media", "sound"): [
+        ("Audacity", "Audacity.Audacity", "^Audacity", None, None),
+        ("Blender", "BlenderFoundation.Blender", "^blender", None, None),
+        ("Kdenlive", "KDE.Kdenlive", "^kdenlive", None, None),
+        ("OBS Studio", "OBSProject.OBSStudio", "^OBS Studio", None, None, "obs"),
+        ("Pinta", "Pinta.Pinta", "^Pinta", None, None)],
     ("ai", "AI", "ai"): [],
     ("ai.desktop", "Desktop", "ai"): [
         ("Claude", "Anthropic.Claude", "^Claude$|appx:Claude_pzs8sxrjxfjjc", None, None),
@@ -321,21 +338,11 @@ del items["install.development.elixir.phoenix"]["disabled"] # Elixir alone doesn
 row("install.development.docker-dbs", omarchy["install.development.docker-dbs"]["label"], omarchy["install.development.docker-dbs"].get("icon"), action=TERM + "omarchy-install-docker-dbs", when="winakase-has docker")
 
 package("service", "microsoft", "Microsoft", G["cloud"], TERM + "omarchy-install-service-microsoft", TERM + "omarchy-remove-service-microsoft", "winakase-shortcut web 'Microsoft Outlook'")
+package("service", "google", "Google", G["cloud"], TERM + "omarchy-install-service-google", TERM + "omarchy-remove-service-google", "winakase-shortcut web 'Google Drive'")
 package("gaming", "xbox-cloud", "Xbox Cloud Gaming", G["game"], TERM + "omarchy-install-gaming-xbox-cloud", TERM + "omarchy-remove-gaming-xbox-cloud", "winakase-shortcut web 'Xbox Cloud Gaming'")
 for kind, short in (("webapp", "web"), ("tui", "tui")):
     items["install." + kind] = dict(omarchy["install." + kind])
     items["remove." + kind] = dict(omarchy["remove." + kind], when="winakase-shortcut " + short)
-row("install.style", omarchy["install.style"]["label"])
-for id in [i for i in omarchy if i.startswith("install.style.") and (i in ("install.style.theme", "install.style.background") or i.startswith("install.style.font"))]:
-    entry = {k: v for k, v in omarchy[id].items() if k in ("icon", "iconFont", "label", "action", "disabled")}
-    entry.pop("disabled", None) # asks pacman; an installed font is only chosen again
-    if entry.get("action", "").startswith("omarchy-install-font"): entry["action"] = "omarchy-launch-floating-terminal-with-presentation " + shlex.quote(entry["action"])
-    items[id] = entry
-for id in ("remove.theme", "update.themes", "appearance.icons", "install.style.icons", "remove.icons", "update.icons"): items[id] = dict(omarchy[id])
-wallpapers = "omarchy-launch-floating-terminal-with-presentation 'winakase-wallpapers %s'"
-row("install.style.wallpapers", "Omarchy's Wallpapers", omarchy["install.style.background"].get("icon"), action=wallpapers % "install",
-    when="! winakase-has-wallpapers", description="About 80 MB, from Omarchy's repository on GitHub")
-row("remove.wallpapers", "Omarchy's Wallpapers", omarchy["install.style.background"].get("icon"), action=wallpapers % "remove", when="winakase-has-wallpapers")
 
 # ---------------------------------------------------------------- update
 row("update.everything", "Everything", G["package"], action="omarchy-launch-floating-terminal-with-presentation omarchy-update", description="Apps, the Store, themes, Windows and Winakase")

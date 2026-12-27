@@ -40,6 +40,7 @@ omarchy-hook-install                   as-is
 omarchy-install-docker-dbs             as-is
 omarchy-setup-git                      as-is
 omarchy-transcode                      as-is
+omarchy-media-transcode                as-is
 omarchy-launch-discord-community       as-is
 omarchy-refresh-config                 as-is
 omarchy-refresh-shell                  as-is
@@ -122,6 +123,7 @@ omarchy-toggle-idle                    as-is
 omarchy-toggle-screensaver             as-is
 omarchy-launch-screensaver             shell
 omarchy-transcode-ascii                shell
+omarchy-media-ascii                    shell
 omarchy-branding-screensaver           as-is
 omarchy-branding-about                 as-is
 omarchy-toggle-fullscreen-desktop      as-is
@@ -322,6 +324,8 @@ omarchy-restart-opencode               nothing Windows has no signals: opencode 
 omarchy-restart-helix                  nothing Windows has no signals: helix shows it at its next start
 omarchy-theme-set-hunk                 nothing Windows has no signals: hunk shows it at its next start
 omarchy-theme-set-tiny                 nothing Windows' own services
+omarchy-theme-set-cloud                nothing Omarchy's own cloud
+omarchy-theme-set-cursors              nothing not yet
 omarchy-theme-set-qt                   nothing the apps' own icons
 omarchy-theme-set-hermes               nothing not yet
 omarchy-theme-set-splash               nothing Windows' own boot
@@ -364,6 +368,14 @@ omarchy-refresh-limine                 linux   Windows' own boot
 omarchy-refresh-pacman                 linux   winakase pkg
 omarchy-update-pacman*                 linux   winget, scoop and Chocolatey
 omarchy-update-aur-pkgs                linux   winget, scoop and Chocolatey
+omarchy-update-memory                  linux   Windows' own memory management
+omarchy-network-captive-dns            linux   Windows opens a network's sign-in page itself
+omarchy-plymouth-set                   linux   Windows' own boot
+omarchy-disk-lock                      linux   BitLocker, in Windows Settings
+omarchy-desktop-icons                  linux   the desktop's own icons
+omarchy-voxtype-local                  linux   Setup > Defaults > Dictation
+omarchy-cloud-headless                 linux   for Omarchy's own cloud
+omarchy-update-keyring-wkd-sync        linux   winget, scoop and Chocolatey
 omarchy-update-keyring                 linux   winget, scoop and Chocolatey
 omarchy-update-orphan-pkgs             linux   winget, scoop and Chocolatey
 omarchy-update-boot*                   linux   Windows' own boot

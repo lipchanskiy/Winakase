@@ -68,6 +68,11 @@ int test(const QStringList& words) {
   return -1;
 }
 
+QString consoleStarts() {
+  QFile file(home() + QStringLiteral("/.config/omarchy/defaults/qconsole"));
+  return file.open(QIODevice::ReadOnly) && file.readAll().trimmed() == "terminal" ? QStringLiteral("terminal") : QStringLiteral("agent");
+}
+
 bool value(const QStringList& words, QString* out) {
   const QString cmd = words.value(0), what = words.value(1);
   if (cmd == QLatin1String("omarchy-bar") && words.size() >= 2) {
@@ -107,6 +112,7 @@ bool value(const QStringList& words, QString* out) {
     if (!wm) return false;
     *out = wm->defaultLayout();
   } else if (cmd == QLatin1String("omarchy-default-dictation")) *out = dictation::current();
+  else if (cmd == QLatin1String("omarchy-default-qconsole")) *out = consoleStarts();
   else return false;
   return true;
 }

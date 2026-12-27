@@ -73,7 +73,7 @@ QByteArray quoted(const QString& text) {
 
 QByteArray stampOf(const QStringList& sources) {
   QCryptographicHash hash(QCryptographicHash::Sha1);
-  hash.addData(QByteArray("10 ") + paths().version.toUtf8()); // the format of what is written below
+  hash.addData(QByteArray("11 ") + paths().version.toUtf8()); // the format of what is written below
   for (const QString& source : sources) {
     const QFileInfo info(source);
     const QFileInfoList files = info.isDir() ? QDir(source).entryInfoList(QDir::Files, QDir::Name) : QFileInfoList{info};
@@ -190,6 +190,12 @@ bool prepareCommands(const QString& omarchySource, const QString& target) {
       // part of them. The clone keeps the setting.
       text.replace("git clone --", "git clone -c core.autocrlf=false --");
       // Git's /proc/meminfo has only this one, and means by it what is available.
+      // It has every picture opened by ImageMagick or ffmpeg first, which Windows doesn't come with.
+      if (name == QLatin1String("omarchy-theme-bg-set")) {
+        const auto from = text.indexOf("BACKGROUND_VALID=false\n"), to = text.indexOf("if [[ $BACKGROUND_VALID == false ]]; then\n  echo");
+        if (from > 0 && to > from) text.replace(from, to - from, "BACKGROUND_VALID=false\n[[ $MIME_TYPE != image/* && $MIME_TYPE != video/* ]] || BACKGROUND_VALID=true\n\n");
+        else qWarning("commands: omarchy-theme-bg-set has changed, its check of the picture stays");
+      }
       if (name == QLatin1String("omarchy-system-stats")) text.replace("MemAvailable:", "MemFree:");
       // The menu has no terminal to ask in, which a plugin that lacks something needs.
       if (name == QLatin1String("omarchy-menu-plugin"))

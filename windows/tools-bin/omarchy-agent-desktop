@@ -1,0 +1,27 @@
+#!/bin/bash
+# omarchy:summary=Open a coding agent's desktop app
+# omarchy:args=[agy|claude|codex|cursor-agent|grok|hermes|opencode]
+# Omarchy's on Windows: the app from the Start menu, or an offer to install it. One account
+# for each agent so far, so --account changes nothing.
+agent=
+while (($#)); do
+  case $1 in
+  --account | --prompt | --dir) shift ;;
+  -*) echo "Unexpected argument: $1" >&2; exit 2 ;;
+  *) agent=$1 ;;
+  esac
+  shift
+done
+[[ -n $agent ]] || agent=$(omarchy-default-agent)
+case $agent in
+agy) id=antigravity package=antigravity ;;
+claude) id=com.anthropic.Claude package=claude-desktop ;;
+codex) id=chatgpt package=openai-codex-desktop ;;
+cursor | cursor-agent) id=cursor package=cursor-bin ;;
+grok) id=grok-bot package=grok-bot ;;
+hermes) id=hermes-desktop package=hermes-desktop ;;
+opencode) id=ai.opencode.desktop package=opencode-desktop ;;
+*) echo "No desktop app for ${agent:-no agent}" >&2; exit 3 ;;
+esac
+"$WINAKASE_CLI" --in-shell omarchy-launch-app -- gtk-launch "$id" 2>/dev/null && exit
+exec omarchy-launch-floating-terminal-with-presentation "omarchy-pkg-add $package"

@@ -18,4 +18,7 @@ bool value(const QStringList& words, QString* out);
 // [[ "$(command)" == "text" ]], with != too. 1, 0, or -1.
 int comparison(const QString& term);
 
+// Setup > Keyboard > Qconsole: what the empty console starts, "agent" or "terminal".
+QString consoleStarts();
+
 } // namespace winakase::qs::menustate

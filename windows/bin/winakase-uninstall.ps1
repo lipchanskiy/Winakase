@@ -27,6 +27,7 @@ if ($dry) { "would quit $env:WINAKASE_EXE" } else {
   # Its data has the list of windows to bring back: nothing goes while it still runs.
   if ($LASTEXITCODE) { [Console]::Error.WriteLine("Winakase didn't quit, so nothing was removed. Quit it from its menu and run this again."); exit 1 }
 }
+. (Join-Path $PSScriptRoot 'winakase-outside.ps1')
 $browser = Join-Path $PSScriptRoot 'winakase-browser-theme.ps1'
 $failed = $false
 if ($restore -and $dry -and -not $env:WINAKASE_INSTANCE) { 'would put the looks back' }
@@ -73,7 +74,6 @@ if (-not $package) { "This copy of Winakase isn't installed. Delete its folder: 
 if (-not $purge) { 'Your settings stay in ~/.config/winakase, ~/.config/hypr and ~/.local/state/winakase.' }
 'Removing Winakase...'
 # Windows ends the package's programs as it goes, this one among them: another process does it.
-$command = "powershell.exe -NoProfile -WindowStyle Hidden -Command `"Start-Sleep 2; Remove-AppxPackage -Package '$($package.PackageFullName)'`""
+$command = "Start-Sleep 2; Remove-AppxPackage -Package '$($package.PackageFullName)'"
 if ($dry) { "would run $command"; exit 0 }
-$made = Invoke-CimMethod Win32_Process Create @{ CommandLine = $command }
-if ($made.ReturnValue) { [Console]::Error.WriteLine('Windows did not start the removal. Remove Winakase in Settings > Apps.'); exit 1 }
+if (-not (Start-Outside $command)) { [Console]::Error.WriteLine('Windows did not start the removal. Remove Winakase in Settings > Apps.'); exit 1 }

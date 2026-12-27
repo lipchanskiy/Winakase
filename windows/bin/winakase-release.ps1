@@ -19,6 +19,7 @@ function Stop-With($text, $code = 1) { [Console]::Error.WriteLine($text); exit $
 function Read-State($name) { $f = "$folder\$name"; if (Test-Path $f) { (Get-Content $f -Raw).Trim() } }
 function Write-State($name, $text) { Set-Content "$folder\$name" $text -Encoding ascii }
 . (Join-Path $PSScriptRoot 'winakase-version.ps1')
+. (Join-Path $PSScriptRoot 'winakase-outside.ps1')
 function Get-Name($text) { "$text" -replace '^v' }
 
 $mode = Read-State 'mode'
@@ -93,10 +94,11 @@ function Install-Release($release, [switch]$older) {
     # Over a newer version, and at once: Windows ends the package's programs for it, this
     # one among them, so another process does it.
     $app = "shell:AppsFolder\$($package.PackageFamilyName)!Winakase"
-    $line = "Start-Sleep 2; Add-AppxPackage -Path '$file' -ForceUpdateFromAnyVersion -ForceApplicationShutdown; explorer.exe '$app'"
+    # Winakase quits by itself first, which gives the windows and the taskbar back; it starts
+    # again whatever came of the installation.
+    $line = "Start-Sleep 3`n" + (Get-WaitLine $package.InstallLocation) + "try { Add-AppxPackage -Path '$file' -ForceUpdateFromAnyVersion -ForceApplicationShutdown } finally { explorer.exe '$app' }"
+    if (-not (Start-Outside $line)) { Stop-With 'Windows did not start the installation. Nothing was changed.' }
     & $env:WINAKASE_EXE quit | Out-Null
-    $made = Invoke-CimMethod Win32_Process Create @{ CommandLine = "powershell.exe -NoProfile -WindowStyle Hidden -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($line)))" }
-    if ($made.ReturnValue) { Stop-With 'Windows did not start the installation.' }
   } else {
     Add-AppxPackage -Path $file -DeferRegistrationWhenPackagesAreInUse
   }

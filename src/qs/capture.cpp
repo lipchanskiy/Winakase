@@ -306,7 +306,7 @@ bool pick(bool color, Done done, QString& error) {
   if (!color) session->windows = visibleWindows();
   const auto rects = monitorRects();
   for (QScreen* screen : QGuiApplication::screens()) {
-    const QRect rect = rects.value(screenName(screen->name()));
+    const QRect rect = rects.value(screenName(screen));
     const QImage image = rect.isEmpty() ? QImage() : grab(rect);
     if (!image.isNull()) session->overlays << new Overlay(screen, rect, image);
   }

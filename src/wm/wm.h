@@ -37,6 +37,9 @@ namespace winakase::wm {
 bool takeForeground(HWND hwnd);
 
 QString screenName(const QString& deviceName); // as ShellScreen::name() has it
+// The same for a screen of Qt's, whose own name is the monitor's model when it has one
+// ("TYPE-C", twice for two alike) and Windows' name only when it has none.
+QString screenName(const QScreen* screen);
 
 // A monitor as Windows has it now, in physical pixels.
 struct LiveMonitor {

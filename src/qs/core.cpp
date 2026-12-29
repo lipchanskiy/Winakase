@@ -1,4 +1,5 @@
 #include "core.h"
+#include "../wm/wm.h"
 
 #include <windows.h>
 
@@ -28,11 +29,8 @@ ShellScreen::ShellScreen(QScreen* screen, QObject* parent): QObject(parent), mSc
 }
 
 QString ShellScreen::name() const {
-  if (!mScreen) return {};
-  // Windows reports "\\.\DISPLAY1"; keep the short form, it's what scripts will see.
-  QString n = mScreen->name();
-  if (n.startsWith(QLatin1String("\\\\.\\"))) n = n.mid(4);
-  return n;
+  // The short form of Windows' "\\.\DISPLAY1": what scripts and the window manager know it by.
+  return wm::screenName(mScreen);
 }
 
 QuickshellGlobal::QuickshellGlobal(const QString& shellDir, const QString& home, QObject* parent)

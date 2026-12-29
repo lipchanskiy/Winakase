@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <QGuiApplication>
 #include <QScreen>
+#include <QtGui/qscreen_platform.h>
 #include <QSet>
 #include <QTextStream>
 #include <QTimer>
@@ -27,6 +28,16 @@ QString screenName(const QString& deviceName) {
   QString n = deviceName;
   if (n.startsWith(QLatin1String("\\\\.\\"))) n = n.mid(4);
   return n;
+}
+
+QString screenName(const QScreen* screen) {
+  if (!screen) return {};
+  if (const auto* native = screen->nativeInterface<QNativeInterface::QWindowsScreen>()) {
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (GetMonitorInfoW(native->handle(), &info)) return screenName(QString::fromWCharArray(info.szDevice));
+  }
+  return screenName(screen->name()); // gone already, or no screen of Windows' (the tests)
 }
 
 namespace {

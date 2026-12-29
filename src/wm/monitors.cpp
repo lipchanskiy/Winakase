@@ -126,7 +126,7 @@ void WindowManager::rebuildMonitors() {
     for (auto& m : live) {
       m.id = identityOf(m.name);
       for (QScreen* s : QGuiApplication::screens())
-        if (screenName(s->name()) == m.name) m.screen = s;
+        if (screenName(s) == m.name) m.screen = s;
     }
     live.removeIf([](const LiveMonitor& m) { return !m.screen; });
   }

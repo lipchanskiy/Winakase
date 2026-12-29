@@ -11,6 +11,9 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QScreen>
+
+#include "wm/wm.h"
+
 #include <QSet>
 
 #include <algorithm>
@@ -277,7 +280,7 @@ QJsonObject describe(const QString& screen) {
   }
   QSizeF size(0, 0);
   for (const QScreen* s : QGuiApplication::screens())
-    if (s->name().endsWith(screen) && !remote) size = s->physicalSize();
+    if (wm::screenName(s) == screen && !remote) size = s->physicalSize();
   if (turned) size.transpose();
   o.insert(QStringLiteral("make"), QString());
   o.insert(QStringLiteral("model"), model);

@@ -1,6 +1,7 @@
 #include "monitors.h"
 
 #include <QScreen>
+#include <QtGui/qscreen_platform.h>
 
 #include "wm.h"
 
@@ -64,6 +65,7 @@ BOOL CALLBACK liveProc(HMONITOR monitor, HDC, LPRECT, LPARAM param) {
   info.cbSize = sizeof(info);
   if (!GetMonitorInfoW(monitor, &info)) return TRUE;
   LiveMonitor m;
+  m.handle = monitor;
   m.name = screenName(QString::fromWCharArray(info.szDevice));
   m.full = fromRect(info.rcMonitor);
   m.work = fromRect(info.rcWork);
@@ -126,9 +128,21 @@ void WindowManager::rebuildMonitors() {
     for (auto& m : live) {
       m.id = identityOf(m.name);
       for (QScreen* s : QGuiApplication::screens())
-        if (screenName(s) == m.name) m.screen = s;
+        if (const auto* native = s->nativeInterface<QNativeInterface::QWindowsScreen>(); native ? native->handle() == m.handle : screenName(s) == m.name) m.screen = s;
     }
-    live.removeIf([](const LiveMonitor& m) { return !m.screen; });
+    // Qt hears of a monitor a moment after Windows has it: asked again, and said. One it never
+    // gets is a monitor all the same, which windows can be on.
+    QStringList unknown;
+    for (const auto& m : std::as_const(live))
+      if (!m.screen) unknown << m.name;
+    if (unknown.isEmpty()) {
+      mMonitorTries = 0;
+    } else if (QGuiApplication::platformName() != QLatin1String("windows") || mMonitorTries < 6) {
+      live.removeIf([](const LiveMonitor& m) { return !m.screen; });
+      if (mMonitorTimer && mMonitorTries++ < 6) mMonitorTimer->start();
+    } else {
+      qWarning("wm: Qt has no screen for %s", qPrintable(unknown.join(QStringLiteral(", "))));
+    }
   }
   // None at all, for the moment a session or a dock changes: what there was stays known.
   if (live.isEmpty()) return;
@@ -174,6 +188,7 @@ void WindowManager::rebuildMonitors() {
   }
   moved |= next.size() != mMonitors.size();
   mMonitors = next;
+  mPointerIn = {};
   QStringList names;
   for (const auto& m : std::as_const(next)) names << QStringLiteral("%1 (workspace %2)").arg(m.name).arg(m.activeWorkspace);
   qInfo("wm: monitors: %s", qPrintable(names.join(QStringLiteral(", "))));

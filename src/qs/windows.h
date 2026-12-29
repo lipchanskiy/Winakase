@@ -10,6 +10,7 @@
 #include <QQmlParserStatus>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QtQml/qqml.h>
 
 #include <memory>
@@ -224,6 +225,7 @@ private:
   qint32 mImplicitHeight = 0;
   QColor mColor = Qt::white;
   QPointer<QObject> mScreen;
+  mutable QPointer<QScreen> mOutput; // where it opened, when it names no screen
   QString mLoggedPlace; // what the log last said about where it is
   QPointer<QScreen> mWatchedScreen; // its screen, whose size and scale it follows
   QPointer<Region> mMask;

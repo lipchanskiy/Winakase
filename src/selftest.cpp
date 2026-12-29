@@ -403,7 +403,38 @@ static void runMonitorsTest() {
   QGuiApplication::quit();
 }
 
+// With two test monitors (WINAKASE_TEST_MONITORS): the monitor in use is the pointer's, also
+// where it has no windows. No pointer is moved and no window is touched.
+static void runPointerTest() {
+  auto* wm = wm::WindowManager::instance();
+  int failures = 0;
+  const auto live = wm::liveMonitors();
+  const auto named = [wm] { return wm->monitors()[wm->focusedMonitor()].name; };
+  const auto to = [&](const QPoint& p, const QString& expected, const char* what) {
+    wm->focusUnderPointer(POINT{p.x(), p.y()});
+    const bool ok = named() == expected;
+    failures += !ok;
+    qInfo("selftest: %s %s", ok ? "PASS" : "FAIL", what);
+  };
+  if (live.size() != 2 || wm->monitors().size() != 2) {
+    qWarning("selftest: FAIL needs two monitors, has %d", int(wm->monitors().size()));
+  } else {
+    to(live[1].full.center(), live[1].name, "pointer on the second monitor: it is in use");
+    to(live[1].full.topLeft() + QPoint(5, 5), live[1].name, "still there");
+    to(live[0].full.center(), live[0].name, "back on the first");
+    to(live[1].full.center(), live[1].name, "and over again");
+    wm->focusSlot(3);
+    const auto& m = wm->monitors()[wm->focusedMonitor()];
+    const bool own = m.name == live[1].name && m.activeWorkspace % 10 == 3 && wm->monitors()[1 - wm->focusedMonitor()].activeWorkspace % 10 == 1;
+    failures += !own;
+    qInfo("selftest: %s workspace 3 there leaves the other monitor on 1", own ? "PASS" : "FAIL");
+  }
+  qInfo("selftest: done, %d failure(s)", failures);
+  QGuiApplication::quit();
+}
+
 void runSelfTest() {
+  if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("pointer")) return runPointerTest();
   if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("monitors")) return runMonitorsTest();
   if (qEnvironmentVariable("WINAKASE_SELFTEST") == QLatin1String("tile")) {
     runTilingTest();

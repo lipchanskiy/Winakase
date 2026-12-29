@@ -13,6 +13,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QRect>
+#include <QScreen>
 #include <QSet>
 #include <QSize>
 #include <QString>
@@ -28,7 +29,7 @@
 #include "scrolling.h"
 #include "groupbar.h"
 
-class QScreen;
+
 
 namespace winakase::wm {
 
@@ -47,6 +48,7 @@ struct LiveMonitor {
   QString name;
   QRect full, work;
   QScreen* screen = nullptr;
+  HMONITOR handle = nullptr; // what Qt's screen is matched by
 };
 QList<LiveMonitor> liveMonitors();
 
@@ -133,6 +135,8 @@ public:
   const QList<Monitor>& monitors() const { return mMonitors; }
   QList<Window> windows() const { return mWindows.values(); }
   int focusedMonitor() const { return mFocusedMonitor; }
+  // Where a window that names no screen opens, as on Hyprland. Null when that isn't known.
+  QScreen* focusedScreen() const { return mFocusedMonitor >= 0 && mFocusedMonitor < mMonitors.size() ? mMonitors[mFocusedMonitor].screen : nullptr; }
   int monitorIndexByName(const QString& name) const;
   int monitorOfWorkspace(int id) const;
   HWND activeWindow() const { return mActive; }
@@ -249,6 +253,7 @@ private:
   QHash<int, Guest> mGuests;
   QHash<QString, int> mBlocks, mLastShown; // by monitor, also those that are gone
   QTimer* mMonitorTimer = nullptr;
+  int mMonitorTries = 0; // for a monitor Windows has and Qt doesn't yet
   qint64 mMonitorsChangedAt = 0;
   void scanWindows();
   bool isManageable(HWND hwnd) const;
@@ -313,6 +318,8 @@ private:
   void hideTaskbar();
   void rehideTaskbar(HWND hwnd);
   bool mTaskbarHidden = false;
+  void followPointerTo(POINT at, bool overWindow);
+  QRect mPointerIn; // the monitor the pointer was last seen on
   HWND mHoverWindow = nullptr; // the window the pointer last entered
   UINT mTaskbarState = 0; // ABM_GETSTATE before we changed it
   void settle();

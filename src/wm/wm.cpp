@@ -19,6 +19,7 @@
 
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <shellscalingapi.h>
 
 #include <algorithm>
 #include <utility>
@@ -537,6 +538,7 @@ void WindowManager::placeByRule(Window& w) {
 // A display took another size. For a game in full screen that is its own doing, and over
 // when it ends: the tiles don't go through it.
 void WindowManager::displayResized() {
+  mPointerIn = {};
   const auto a = mWindows.constFind(mActive);
   if (a != mWindows.cend() && a->game && coversMonitor(mActive)) {
     if (!mGameScreen) mMonitorsChangedAt = QDateTime::currentMSecsSinceEpoch();
@@ -1433,7 +1435,14 @@ bool WindowManager::monitorRects(int monitor, QRect* full, QRect* work) const {
 }
 
 qreal WindowManager::scaleOf(int monitor) const {
-  if (monitor < 0 || monitor >= mMonitors.size() || !mMonitors[monitor].screen) return 1.0;
+  if (monitor < 0 || monitor >= mMonitors.size()) return 1.0;
+  if (!mMonitors[monitor].screen) {
+    for (const auto& l : liveMonitors()) {
+      UINT x = 0, y = 0;
+      if (l.name == mMonitors[monitor].name && l.handle && SUCCEEDED(GetDpiForMonitor(l.handle, MDT_EFFECTIVE_DPI, &x, &y))) return x / 96.0;
+    }
+    return 1.0;
+  }
   return mMonitors[monitor].screen->devicePixelRatio();
 }
 
@@ -2510,6 +2519,7 @@ void WindowManager::focusUnderPointer(POINT at) {
     if (GetAsyncKeyState(button) & 0x8000) return; // a selection or drag in progress
   }
   HWND hwnd = GetAncestor(WindowFromPoint(at), GA_ROOT);
+  if (!mPointerIn.contains(at.x, at.y)) followPointerTo(at, mWindows.contains(hwnd));
   if (hwnd == mHoverWindow) return;
   mHoverWindow = hwnd;
   // Why a window under the pointer isn't focused: not logged, it comes with every move.
@@ -2529,6 +2539,31 @@ void WindowManager::focusUnderPointer(POINT at) {
   if (fg && !mWindows.contains(fg) && GetWindow(fg, GW_OWNER)) return skip("a popup has the focus");
   activate(hwnd);
   if (GetForegroundWindow() != hwnd) qInfo("wm: follow mouse: %s refused the focus", qPrintable(it->processName));
+}
+
+// The pointer came to another monitor: that is the one the keys, the menu and new windows are
+// for now, also when there is no window under the pointer that would take the focus.
+void WindowManager::followPointerTo(POINT at, bool overWindow) {
+  HWND fg = GetForegroundWindow();
+  DWORD pid = 0;
+  GetWindowThreadProcessId(fg, &pid);
+  if (pid == GetCurrentProcessId()) return; // our menu keeps the focus; looked at again after
+  if (fg && !mWindows.contains(fg) && GetWindow(fg, GW_OWNER)) return; // so does an app's popup
+  for (const auto& l : liveMonitors()) {
+    if (!l.full.contains(at.x, at.y)) continue;
+    const int i = monitorIndexByName(l.name);
+    if (i < 0) return;
+    mPointerIn = l.full;
+    if (i == mFocusedMonitor) return;
+    qInfo("wm: the pointer is on %s", qPrintable(l.name));
+    if (overWindow) { // which takes the focus itself
+      mFocusedMonitor = i;
+      emit monitorsChanged();
+    } else {
+      focusWorkspace(mMonitors[i].activeWorkspace);
+    }
+    return;
+  }
 }
 
 // The user dragged or resized a tiled window by hand: a drag dropped onto another tile

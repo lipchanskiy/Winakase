@@ -166,6 +166,9 @@ ProxyWindowBase::ProxyWindowBase(QObject* parent)
   connect(mWindow, &QWindow::heightChanged, this, &ProxyWindowBase::heightChanged);
   connect(mWindow, &QWindow::visibleChanged, this, &ProxyWindowBase::visibleChanged);
   connect(mWindow, &QWindow::screenChanged, this, &ProxyWindowBase::devicePixelRatioChanged);
+  connect(mWindow, &QWindow::screenChanged, this, [this] {
+    if (!mScreen) emit screenChanged();
+  });
   connect(mSurfaceFormat, &SurfaceFormat::changed, this, &ProxyWindowBase::scheduleUpdate);
   // An Exclusive layer surface keeps the keyboard for as long as it is mapped: on Wayland
   // no other window can take it, so a menu stays modal. Windows lets a click, Alt+Tab or
@@ -229,7 +232,7 @@ void ProxyWindowBase::applyNow() {
   if (mVisible && !mWindow->title().isEmpty()) {
     const auto* shellScreen = qobject_cast<ShellScreen*>(mScreen.data());
     const QString place = mWindow->title() + QLatin1Char(' ') +
-                          (shellScreen ? shellScreen->name() : QStringLiteral("(no screen of its own)")) + QLatin1Char(' ') +
+                          (shellScreen ? shellScreen->name() : wm::screenName(mWindow->screen())) + QLatin1Char(' ') +
                           QStringLiteral("%1x%2").arg(mWindow->width()).arg(mWindow->height());
     if (place != mLoggedPlace) {
       mLoggedPlace = place;
@@ -297,6 +300,11 @@ void ProxyWindowBase::updateHitTest() {
 void ProxyWindowBase::setVisible(bool visible) {
   if (visible == mVisible) return;
   mVisible = visible;
+  if (visible && !mScreen) {
+    mOutput = nullptr;
+    // Before anything in it asks which screen it is on.
+    if (QScreen* target = targetScreen(); mComplete && target && !mWindow->isVisible() && mWindow->screen() != target) mWindow->setScreen(target);
+  }
   emit visibleChanged();
   scheduleUpdate();
 }
@@ -332,7 +340,13 @@ QScreen* ProxyWindowBase::targetScreen() const {
   if (auto* shellScreen = qobject_cast<ShellScreen*>(mScreen.data()); shellScreen && shellScreen->screen()) {
     return shellScreen->screen();
   }
-  return QGuiApplication::primaryScreen();
+  // One that names no screen (the menu, the launcher, the clipboard) opens on the monitor in
+  // use and stays there for as long as it is shown.
+  if (!mOutput) {
+    auto* wm = wm::WindowManager::instance();
+    mOutput = wm ? wm->focusedScreen() : nullptr;
+  }
+  return mOutput ? mOutput.data() : QGuiApplication::primaryScreen();
 }
 
 void ProxyWindowBase::setColor(const QColor& color) {

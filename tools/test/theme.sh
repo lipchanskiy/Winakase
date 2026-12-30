@@ -7,7 +7,7 @@ rc=0
 check() { if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2', not '$3'"; rc=1; fi; }
 state=$data/home/.local/state/omarchy
 mkdir -p "$state/toggles"
-for app in windows terminal vscode vscode-insiders codium cursor obsidian chrome claude herdr-app pi t3code; do touch "$state/toggles/skip-$app-theme-changes"; done
+for app in windows terminal vscode zed vscode-insiders codium cursor obsidian chrome claude herdr-app pi t3code; do touch "$state/toggles/skip-$app-theme-changes"; done
 colours() { reg query 'HKCU\Software\Microsoft\Windows\DWM' //v AccentColor; reg query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' //v AppsUseLightTheme; }
 before=$(colours)
 for theme in nord gruvbox; do

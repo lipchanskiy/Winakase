@@ -351,6 +351,121 @@ bool restoreEditors(QString& error) {
   return true;
 }
 
+// ---------------------------------------------------------------- Zed
+
+const QStringList kZedTheme{QStringLiteral("theme")};
+QString zedFolder() { return folder("APPDATA") + QStringLiteral("/Zed"); }
+QString zedTheme() { return zedFolder() + QStringLiteral("/themes/winakase.json"); }
+
+// Zed takes themes from a folder and follows them there. The colours go where Omarchy's
+// theme for VS Code has them.
+QJsonObject zedStyle(const Theme& t) {
+  const auto c = [&t](const char* key, const char* other = "foreground", const char* alpha = "ff") { return QString(t.color(key, other) + QLatin1String(alpha)); };
+  QJsonObject style;
+  const struct { const char *color, *other, *alpha; std::initializer_list<const char*> keys; } groups[] = {
+      {"background", "background", "ff", {"background", "surface.background", "elevated_surface.background", "status_bar.background", "title_bar.background",
+                                          "title_bar.inactive_background", "toolbar.background", "tab_bar.background", "tab.inactive_background", "tab.active_background",
+                                          "panel.background", "editor.background", "editor.gutter.background", "editor.subheader.background", "terminal.background",
+                                          "terminal.ansi.black", "scrollbar.track.border", "element.disabled"}},
+      {"background", "background", "00", {"border.transparent", "ghost_element.background", "ghost_element.disabled", "scrollbar.track.background"}},
+      {"foreground", "foreground", "ff", {"text", "icon", "editor.foreground", "editor.active_line_number", "terminal.foreground", "terminal.ansi.white"}},
+      {"bright_foreground", "foreground", "ff", {"terminal.bright_foreground", "terminal.ansi.bright_white"}},
+      {"dark_foreground", "muted", "ff", {"text.muted", "text.placeholder", "text.disabled", "icon.muted", "icon.disabled", "icon.placeholder", "editor.line_number",
+                                          "editor.hover_line_number", "terminal.dim_foreground", "hidden", "ignored", "hint", "predictive", "unreachable"}},
+      {"muted", "foreground", "ff", {"border", "border.disabled", "terminal.ansi.bright_black", "editor.invisible", "hidden.border", "ignored.border", "hint.border",
+                                     "predictive.border", "unreachable.border"}},
+      {"muted", "foreground", "80", {"border.variant", "element.active", "element.selected", "scrollbar.thumb.hover_background"}},
+      {"muted", "foreground", "40", {"element.background", "element.hover", "editor.active_line.background", "editor.highlighted_line.background", "editor.wrap_guide",
+                                     "editor.active_wrap_guide", "scrollbar.thumb.background", "scrollbar.thumb.border", "hidden.background", "ignored.background",
+                                     "hint.background", "predictive.background", "unreachable.background"}},
+      {"accent", "blue", "ff", {"border.focused", "border.selected", "text.accent", "icon.accent", "link_text.hover"}},
+      {"accent", "blue", "30", {"ghost_element.active", "ghost_element.selected", "drop_target.background", "search.match_background",
+                                "editor.document_highlight.read_background", "editor.document_highlight.write_background"}},
+      {"accent", "blue", "20", {"ghost_element.hover"}},
+      {"yellow", "yellow", "60", {"search.active_match_background"}},
+      {"green", "green", "20", {"version_control.conflict_marker.ours"}},
+      {"blue", "blue", "20", {"version_control.conflict_marker.theirs"}},
+      {"green", "green", "40", {"version_control.word_added"}},
+      {"red", "red", "40", {"version_control.word_deleted"}},
+      {"green", "green", "ff", {"version_control.added"}},
+      {"yellow", "yellow", "ff", {"version_control.modified"}},
+      {"red", "red", "ff", {"version_control.deleted"}}};
+  for (const auto& g : groups)
+    for (const char* key : g.keys) style.insert(QLatin1String(key), c(g.color, g.other, g.alpha));
+  for (const char* color : {"red", "green", "yellow", "blue", "magenta", "cyan"}) {
+    const QByteArray bright = QByteArray("bright_") + color;
+    style.insert(QStringLiteral("terminal.ansi.") + QLatin1String(color), c(color));
+    style.insert(QStringLiteral("terminal.ansi.") + QLatin1String(bright), c(bright.constData(), color));
+  }
+  const struct { const char *status, *color; } statuses[] = {{"conflict", "yellow"}, {"created", "green"}, {"deleted", "red"}, {"error", "red"}, {"info", "blue"},
+                                                             {"modified", "yellow"}, {"renamed", "blue"}, {"success", "green"}, {"warning", "yellow"}};
+  for (const auto& s : statuses) {
+    const QString name = QLatin1String(s.status);
+    style.insert(name, c(s.color));
+    style.insert(name + QStringLiteral(".background"), c(s.color, s.color, "20"));
+    style.insert(name + QStringLiteral(".border"), c(s.color, s.color, "60"));
+  }
+  QJsonArray players; // the first is the user's own cursor
+  for (const char* color : {"bright_foreground", "magenta", "orange", "cyan", "green", "yellow", "red", "blue"}) {
+    const bool own = players.isEmpty();
+    players.append(QJsonObject{{QStringLiteral("cursor"), c(color)}, {QStringLiteral("background"), c(color)},
+                               {QStringLiteral("selection"), own ? c("selection", "muted") : c(color, "foreground", "40")}});
+  }
+  style.insert(QStringLiteral("players"), players);
+
+  QJsonObject syntax;
+  const struct { const char *color, *other; std::initializer_list<const char*> names; } code[] = {
+      {"muted", "foreground", {"comment", "comment.doc"}},
+      {"dark_foreground", "muted", {"hint", "predictive"}},
+      {"foreground", "foreground", {"variable", "primary", "embedded", "punctuation", "punctuation.bracket", "punctuation.delimiter"}},
+      {"cyan", "blue", {"property", "variable.parameter", "attribute", "link_uri"}},
+      {"blue", "blue", {"function", "constructor", "namespace", "label", "link_text", "title", "variant"}},
+      {"yellow", "yellow", {"type", "enum", "selector"}},
+      {"orange", "yellow", {"number", "boolean", "constant", "emphasis.strong"}},
+      {"green", "green", {"string", "text.literal", "diff.plus"}},
+      {"bright_cyan", "cyan", {"string.escape", "string.regex", "string.special", "string.special.symbol"}},
+      {"bright_blue", "blue", {"operator", "punctuation.special", "selector.pseudo"}},
+      {"bright_magenta", "magenta", {"keyword", "preproc"}},
+      {"red", "red", {"tag", "variable.special", "punctuation.list_marker", "punctuation.markup", "diff.minus"}},
+      {"accent", "blue", {"emphasis"}}};
+  for (const auto& s : code)
+    for (const char* name : s.names) syntax.insert(QLatin1String(name), QJsonObject{{QStringLiteral("color"), c(s.color, s.other)}});
+  for (const char* name : {"comment", "comment.doc", "predictive", "emphasis"}) {
+    QJsonObject slanted = syntax.value(QLatin1String(name)).toObject();
+    slanted.insert(QStringLiteral("font_style"), QStringLiteral("italic"));
+    syntax.insert(QLatin1String(name), slanted);
+  }
+  QJsonObject strong = syntax.value(QStringLiteral("emphasis.strong")).toObject();
+  strong.insert(QStringLiteral("font_weight"), 700);
+  syntax.insert(QStringLiteral("emphasis.strong"), strong);
+  style.insert(QStringLiteral("syntax"), syntax);
+  return style;
+}
+
+bool applyZed(const Theme& theme, QString& error) {
+  if (!QFileInfo::exists(zedFolder())) return true;
+  for (const char* color : {"background", "foreground", "muted", "red", "green", "yellow", "blue", "magenta", "cyan"})
+    if (theme.color(color, color).isEmpty()) {
+      error = QStringLiteral("the theme has no colour %1").arg(QLatin1String(color));
+      return false;
+    }
+  const QJsonObject one{{QStringLiteral("name"), QStringLiteral("Winakase")}, {QStringLiteral("appearance"), theme.light() ? QStringLiteral("light") : QStringLiteral("dark")},
+                        {QStringLiteral("style"), zedStyle(theme)}};
+  const QJsonObject all{{QStringLiteral("$schema"), QStringLiteral("https://zed.dev/schema/themes/v0.2.0.json")}, {QStringLiteral("name"), QStringLiteral("Winakase")},
+                        {QStringLiteral("author"), QStringLiteral("Winakase")}, {QStringLiteral("themes"), QJsonArray{one}}};
+  if (!write(zedTheme(), QJsonDocument(all).toJson())) {
+    error = QStringLiteral("cannot write %1").arg(QDir::toNativeSeparators(zedTheme()));
+    return false;
+  }
+  return setValue(QStringLiteral("zed"), zedFolder() + QStringLiteral("/settings.json"), kZedTheme, QStringLiteral("\"Winakase\""), error);
+}
+
+bool restoreZed(QString& error) {
+  if (!restoreValues(QStringLiteral("zed"), kZedTheme, QStringLiteral("Winakase\""), error)) return false;
+  QFile::remove(zedTheme());
+  return true;
+}
+
 // ---------------------------------------------------------------- Obsidian
 
 const QStringList kCssTheme{QStringLiteral("cssTheme")};
@@ -405,7 +520,7 @@ bool applyChrome(const Theme& theme, QString&) {
   return true;
 }
 
-constexpr App kApps[] = {{"windows", applyWindows, restoreWindows}, {"terminal", applyTerminal, restoreTerminal}, {"vscode", applyEditors, restoreEditors},
+constexpr App kApps[] = {{"windows", applyWindows, restoreWindows}, {"terminal", applyTerminal, restoreTerminal}, {"vscode", applyEditors, restoreEditors}, {"zed", applyZed, restoreZed},
                          {"obsidian", applyObsidian, restoreObsidian}, {"chrome", applyChrome, nullptr}, {"claude", nullptr, nullptr}, {"herdr-app", nullptr, nullptr}, {"pi", nullptr, nullptr}, {"t3code", nullptr, nullptr}};
 const App* find(const QString& name) {
   for (const App& app : kApps)

@@ -1139,8 +1139,14 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     QString error;
     bool ok = themeapps::names().contains(app) && (how.isEmpty() || how == QLatin1String("on") || how == QLatin1String("off") || how == QLatin1String("toggle"));
     if (!ok) error = QStringLiteral("Usage: winakase-theme-app <%1> [on|off|toggle]").arg(themeapps::names().join(QLatin1Char('|')));
-    else if (how.isEmpty()) ok = themeapps::apply(app, error);
-    else ok = themeapps::include(app, how == QLatin1String("toggle") ? !themeapps::included(app) : how == QLatin1String("on"), error);
+    else if (how.isEmpty()) {
+      ok = themeapps::apply(app, error);
+      // Omarchy has no command for Zed: it goes with the other editors.
+      if (QString other; name == QLatin1String("omarchy-theme-set-vscode") && !themeapps::apply(QStringLiteral("zed"), other)) {
+        ok = false;
+        error += (error.isEmpty() ? QString() : QStringLiteral("; ")) + other;
+      }
+    } else ok = themeapps::include(app, how == QLatin1String("toggle") ? !themeapps::included(app) : how == QLatin1String("on"), error);
     if (!error.isEmpty()) result.err = (error + QLatin1Char('\n')).toUtf8();
     result.exitCode = ok ? 0 : 1;
     return true;

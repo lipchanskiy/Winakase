@@ -16,7 +16,7 @@ panels, themes and commands, most of the plugins, and the same feel.
 | **0.9** | Beta | Easy to install, update and leave |
 | **1.0** | Omarchy on Windows | No visible difference, no notable bugs |
 
-**Where it is now:** most of 0.2 to 0.9 is written and on `main`, not released yet. What is left is a few
+**Where it is now:** 0.9 is out as a beta, with most of 0.2 to 0.8 in it. What is left is a few
 loose ends and testing on real machines; a version counts as done when its "Ready when" holds.
 
 ## 0.2: The command

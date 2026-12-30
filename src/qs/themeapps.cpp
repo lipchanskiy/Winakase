@@ -7,6 +7,7 @@
 
 #include <QColor>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -41,6 +42,21 @@ bool write(const QString& path, const QByteArray& text) {
   QDir().mkpath(QFileInfo(real).path());
   QSaveFile file(real);
   return file.open(QIODevice::WriteOnly) && file.write(text) == text.size() && file.commit();
+}
+
+// Windows doesn't delete a folder marked read-only, not even an empty one, and OneDrive marks
+// every folder it keeps.
+bool removeFolder(const QString& path) {
+  if (!QFileInfo::exists(path)) return true;
+  QStringList folders{path};
+  for (QDirIterator it(path, QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDirIterator::Subdirectories); it.hasNext();) folders << it.next();
+  for (const QString& folder : std::as_const(folders)) {
+    const std::wstring name = QDir::toNativeSeparators(folder).toStdWString();
+    if (const DWORD is = GetFileAttributesW(name.c_str()); is != INVALID_FILE_ATTRIBUTES && (is & FILE_ATTRIBUTE_READONLY)) SetFileAttributesW(name.c_str(), is & ~FILE_ATTRIBUTE_READONLY);
+  }
+  if (QDir(path).removeRecursively()) return true;
+  qWarning("theme: cannot remove %s", qPrintable(QDir::toNativeSeparators(path)));
+  return false;
 }
 
 // ---------------------------------------------------------------- how things were
@@ -346,7 +362,7 @@ bool restoreEditors(QString& error) {
     for (const auto& x : document.array())
       if (x.toObject().value(QStringLiteral("relativeLocation")).toString() != QLatin1String(kExtension)) left.append(x);
     if (document.isArray() && left.size() != document.array().size()) write(list, QJsonDocument(left).toJson(QJsonDocument::Compact));
-    QDir(extensions + QLatin1Char('/') + QLatin1String(kExtension)).removeRecursively();
+    removeFolder(extensions + QLatin1Char('/') + QLatin1String(kExtension));
   }
   return true;
 }
@@ -497,7 +513,7 @@ bool applyObsidian(const Theme&, QString& error) {
 
 bool restoreObsidian(QString& error) {
   if (!restoreValues(QStringLiteral("obsidian"), kCssTheme, QStringLiteral("Winakase\""), error)) return false;
-  for (const QString& vault : vaults()) QDir(vault + QStringLiteral("/themes/Winakase")).removeRecursively();
+  for (const QString& vault : vaults()) removeFolder(vault + QStringLiteral("/themes/Winakase"));
   return true;
 }
 

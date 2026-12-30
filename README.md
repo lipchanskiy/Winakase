@@ -17,7 +17,7 @@ The shell isn't a port or a fork. Omarchy's QML interface runs **unmodified**. W
 underneath: a C++/Qt program that re-implements the Quickshell API Omarchy is written against, and backs it
 with Windows: the window manager, the notification centre, Start-menu apps, the tray, Wi-Fi, audio, winget.
 
-> **Status: early and experimental.** Daily-driven on one work machine, single monitor so far. Expect rough
+> **Status: early and experimental.** Daily-driven on one work machine, with one monitor and two. Expect rough
 > edges; the shell always puts every window back the way it found it when it exits or crashes.
 
 ## What you get
@@ -76,7 +76,7 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
   remote sessions, and locking stays with Windows. **System › Screensaver** starts it, **Trigger › Toggle** switches it off, **Appearance › Branding** changes
   the text, also from a picture.
 - Super + Shift + Ctrl + Space, or **Appearance › Theme** in the menu, picks one of Omarchy's themes. The shell, the
-  wallpaper, Windows' light or dark mode and accent colour, Windows Terminal, VS Code and Obsidian change with it, open
+  wallpaper, Windows' light or dark mode and accent colour, Windows Terminal, VS Code, Zed and Obsidian change with it, open
   windows included. Chrome and Edge follow Windows' light or dark mode.
 - Chrome and Brave can take the theme's own colour too. They accept it only as a policy, so turning it on in
   **Apps That Follow** asks for an administrator once, and the browser then says it is managed. Turning it off

@@ -1094,9 +1094,24 @@ bool runBuiltin(const QStringList& wrapped, BuiltinResult& result) {
     result.exitCode = hypr ? 0 : 1;
     return true;
   }
-  // System > Screensaver, and when nobody is there (screensaver.cpp).
+  // System > Screensaver. When nobody is there Windows starts it (screensaver.cpp).
   if (name == QLatin1String("omarchy-launch-screensaver")) {
-    screensaver::start(command.contains(QLatin1String("force")));
+    if (command.contains(QLatin1String("force")) || screensaver::on()) screensaver::start();
+    return true;
+  }
+  if (name == QLatin1String("omarchy-toggle-screensaver")) {
+    if (screensaver::toggle())
+      launchDetached({QStringLiteral("omarchy-notification-send"), QStringLiteral("-u"), QStringLiteral("low"), QStringLiteral("-g"), QStringLiteral("\U000f1104"),
+                      screensaver::on() ? QStringLiteral("Screensaver enabled") : QStringLiteral("Screensaver disabled")});
+    return true;
+  }
+  if (name == QLatin1String("winakase-screensaver")) {
+    if (command.value(1) == QLatin1String("on")) result.exitCode = screensaver::on() ? 0 : 1;
+    else if (command.value(1) == QLatin1String("settings")) screensaver::settings();
+    else {
+      result.exitCode = 2;
+      result.err = "Usage: winakase-screensaver on|settings\n";
+    }
     return true;
   }
   if (name == QLatin1String("winakase-icon-sheet")) {
@@ -1332,7 +1347,7 @@ bool resolveScript(const QStringList& wrapped, QString& program, QStringList& ar
 }
 
 bool canRun(const QStringList& command) {
-  static const QSet<QString> inProcess{QStringLiteral("omarchy-launch-screensaver"), QStringLiteral("omarchy-transcode-ascii"), QStringLiteral("omarchy-media-ascii"), QStringLiteral("hyprctl"), QStringLiteral("omarchy-shell"), QStringLiteral("omarchy-launch-browser"),
+  static const QSet<QString> inProcess{QStringLiteral("omarchy-launch-screensaver"), QStringLiteral("omarchy-toggle-screensaver"), QStringLiteral("winakase-screensaver"), QStringLiteral("omarchy-transcode-ascii"), QStringLiteral("omarchy-media-ascii"), QStringLiteral("hyprctl"), QStringLiteral("omarchy-shell"), QStringLiteral("omarchy-launch-browser"),
                                        QStringLiteral("omarchy-launch-webapp"), QStringLiteral("omarchy-audio-output-volume"), QStringLiteral("omarchy-input-method"),
                                        QStringLiteral("omarchy-menu-keybindings"), QStringLiteral("omarchy-hyprland-workspace-layout-toggle"),
                                        QStringLiteral("omarchy-capture-screenshot"), QStringLiteral("omarchy-capture-text"),

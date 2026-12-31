@@ -198,6 +198,15 @@ int main(int argc, char* argv[]) {
     for (const QString& e : errors) std::fprintf(__acrt_iob_func(2), "%s\n", qPrintable(e));
     return errors.isEmpty() ? 0 : 1;
   }
+  // The screensaver, started by Winakase.scr or the menu: <the process it ends with> [window].
+  if (argc > 2 && !std::strcmp(argv[1], "--screensaver")) {
+    QGuiApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
+    initPaths({});
+    qputenv("HOME", qs::posixPath(paths().home).toUtf8());
+    qs::fonts::useMonospace();
+    return qs::screensaver::show(paths().home, paths().data + QStringLiteral("/stage/omarchy"), QByteArray(argv[2]).toUInt(), argc > 3 ? quintptr(QByteArray(argv[3]).toULongLong()) : 0);
+  }
   // A GUI build run from a terminal (--restore, --icon-test): print to that terminal.
   if (!GetConsoleWindow() && GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN && AttachConsole(ATTACH_PARENT_PROCESS)) {
     // stdout/stderr are #undef-ed by qs/io.h (Quickshell names); the CRT streams directly.
@@ -414,7 +423,7 @@ int main(int argc, char* argv[]) {
   qs::registerHyprland(&hyprland);
   qs::timers::start(paths.sandbox + QStringLiteral("/run/timers.json"));
   qs::followStayAwake(paths.home + QStringLiteral("/.local/state/omarchy/indicators"));
-  qs::screensaver::follow(paths.home, paths.omarchy);
+  qs::screensaver::prepare(paths.home, paths.omarchy, paths.sandbox);
   startBridge();
   offerGit();
   offerWallpapers();

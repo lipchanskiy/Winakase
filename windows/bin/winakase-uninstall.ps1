@@ -47,6 +47,13 @@ if ($failed) {
 if ($restore) { 'Windows and your apps look as they did before.' }
 $data = if ($env:WINAKASE_DATA) { $env:WINAKASE_DATA } else { "$env:LOCALAPPDATA\Winakase" }
 
+# Windows' screensaver, while it is ours: its file goes with the data.
+$desktop = 'HKCU:\Control Panel\Desktop'
+$saver = (Get-ItemProperty $desktop -ErrorAction SilentlyContinue).'SCRNSAVE.EXE'
+if ($saver -and (Test-Path -LiteralPath $saver) -and (Get-Item -LiteralPath $saver).FullName -eq [IO.Path]::GetFullPath("$data\Winakase.scr")) {
+  if ($dry) { "would leave Windows without a screensaver" } else { Remove-ItemProperty $desktop 'SCRNSAVE.EXE' }
+}
+
 # rmdir takes a junction away without touching what it leads to; Remove-Item didn't always.
 function Remove-Tree($path) {
   if (-not (Test-Path -LiteralPath $path)) { return }

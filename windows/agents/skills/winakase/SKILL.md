@@ -14,7 +14,7 @@ This machine runs Windows. Use PowerShell, Windows paths and Windows tools. Omar
 
 | What | Where |
 | --- | --- |
-| Bar layout, dock, idle settings | `~/.config/winakase/shell.json` |
+| Bar layout, dock | `~/.config/winakase/shell.json` |
 | Your own bar plugins | `~/.config/winakase/plugins/<id>/` |
 | Your own themes | `~/.config/winakase/themes/<slug>/` |
 | The current theme (a copy) | `~/.local/state/winakase/current/theme/` |

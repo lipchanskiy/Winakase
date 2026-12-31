@@ -3,7 +3,6 @@
 #include "commands.h"
 #include "fonts.h"
 #include "io.h"
-#include "wm/hotkeys.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -13,10 +12,8 @@
 #include <QGuiApplication>
 #include <QHash>
 #include <QImageReader>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QPainter>
-#include <QPointer>
+#include <QProcess>
 #include <QRandomGenerator>
 #include <QRasterWindow>
 #include <QRegularExpression>
@@ -24,21 +21,17 @@
 #include <QTimer>
 #include <QtMath>
 
+#include <cstdio>
 #include <memory>
 #include <vector>
 
-#include <winrt/base.h>
-
 #include <windows.h>
-#include <endpointvolume.h>
-#include <mmdeviceapi.h>
-#include <powrprof.h>
-#include <shellapi.h>
+#include <appmodel.h>
 
 namespace winakase::qs::screensaver {
 namespace {
 
-QString gHome, gOmarchy;
+QString gHome, gData;
 
 QByteArray read(const QString& path) {
   QFile file(path);
@@ -92,7 +85,8 @@ public:
     int columns = 1;
     for (const QString& line : lines) columns = qMax(columns, int(line.size()));
     const int rows = qMax(1, int(lines.size()));
-    const int width = qBound(4, qMin(int(canvas.width() * 0.62 / columns), int(canvas.height() * 0.6 / rows / 2)), 26);
+    const int width = qBound(canvas.width() < 500 ? 1 : 4, // the small picture in Windows' settings
+                             qMin(int(canvas.width() * 0.62 / columns), int(canvas.height() * 0.6 / rows / 2)), 26);
     mCell = QSize(width, width * 2);
     mOrigin = QPoint((canvas.width() - columns * width) / 2, (canvas.height() - rows * width * 2) / 2);
     mColumns = columns;
@@ -279,18 +273,43 @@ private:
   QHash<quint32, QPixmap> mPictures;
 };
 
+// One effect after another, never the same twice running.
+class Show {
+public:
+  Show(const QString& text, const Palette& palette) : mText(text), mPalette(palette) {}
+  void advance(QSize size) {
+    if (mScene && !mScene->over(mClock.elapsed() / 1000.0)) return;
+    int effect = QRandomGenerator::global()->bounded(int(EffectCount));
+    if (effect == mLast) effect = (effect + 1) % EffectCount;
+    mLast = effect;
+    mScene = std::make_unique<Scene>(mText, size, mPalette, Effect(effect), QRandomGenerator::global()->generate());
+    mClock.restart();
+  }
+  void paint(QPainter& p, QSize size) {
+    if (mScene) mScene->paint(p, mClock.elapsed() / 1000.0);
+    else p.fillRect(QRect(QPoint(), size), mPalette.back);
+  }
+
+private:
+  QString mText;
+  Palette mPalette;
+  std::unique_ptr<Scene> mScene;
+  QElapsedTimer mClock;
+  int mLast = -1;
+};
+
 class Window : public QRasterWindow {
 public:
-  Window(QScreen* screen, const QString& text, const Palette& palette) : mText(text), mPalette(palette) {
+  Window(QScreen* screen, const QString& text, const Palette& palette) : mShow(text, palette) {
     setTitle(QStringLiteral("winakase-screensaver"));
-    setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus);
+    setFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     setCursor(Qt::BlankCursor);
     setScreen(screen);
     setGeometry(screen->geometry());
   }
   void advance() {
     if (mRest) return;
-    if (!mScene || mScene->over(mClock.elapsed() / 1000.0)) next();
+    mShow.advance(size());
     update();
   }
   void rest() { // black, for a screen nobody has looked at in a long while
@@ -301,24 +320,12 @@ public:
 protected:
   void paintEvent(QPaintEvent*) override {
     QPainter p(this);
-    if (mRest || !mScene) p.fillRect(QRect(QPoint(), size()), mRest ? QColor(Qt::black) : mPalette.back);
-    else mScene->paint(p, mClock.elapsed() / 1000.0);
+    if (mRest) p.fillRect(QRect(QPoint(), size()), Qt::black);
+    else mShow.paint(p, size());
   }
 
 private:
-  void next() {
-    int effect = QRandomGenerator::global()->bounded(int(EffectCount));
-    if (effect == mLast) effect = (effect + 1) % EffectCount;
-    mLast = effect;
-    mScene = std::make_unique<Scene>(mText, size(), mPalette, Effect(effect), QRandomGenerator::global()->generate());
-    mClock.restart();
-  }
-
-  QString mText;
-  Palette mPalette;
-  std::unique_ptr<Scene> mScene;
-  QElapsedTimer mClock;
-  int mLast = -1;
+  Show mShow;
   bool mRest = false;
 };
 
@@ -328,7 +335,6 @@ struct Running {
   QElapsedTimer since;
   DWORD input = 0;
 };
-std::unique_ptr<Running> gRunning;
 
 DWORD lastInput() {
   LASTINPUTINFO info{sizeof(info), 0};
@@ -336,115 +342,170 @@ DWORD lastInput() {
   return info.dwTime;
 }
 
-bool locked() {
-  const HDESK desk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-  if (!desk) return true;
-  wchar_t name[64] = {};
-  DWORD size = 0;
-  const bool own = GetUserObjectInformationW(desk, UOI_NAME, name, sizeof(name), &size) && _wcsicmp(name, L"Default") == 0;
-  CloseDesktop(desk);
-  return !own;
+QString scr() { return QDir::toNativeSeparators(gData + QStringLiteral("/Winakase.scr")); }
+
+// Windows' choice of a screensaver has no function to ask, only this value.
+bool chosen() {
+  wchar_t path[MAX_PATH] = {}, whole[MAX_PATH] = {};
+  DWORD size = sizeof(path);
+  if (RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\Desktop", L"SCRNSAVE.EXE", RRF_RT_REG_SZ, nullptr, path, &size) != ERROR_SUCCESS) return false;
+  if (!GetLongPathNameW(path, whole, MAX_PATH)) return false; // Windows may keep the short names
+  return QString::fromWCharArray(whole).compare(scr(), Qt::CaseInsensitive) == 0;
 }
 
-// Not every player asks for the screen to stay on: whatever is heard counts as well, and so
-// does a quiet minute after it.
-bool soundPlays() {
-  static ULONGLONG heard = 0;
-  winrt::com_ptr<IMMDeviceEnumerator> devices;
-  winrt::com_ptr<IMMDevice> device;
-  winrt::com_ptr<IAudioMeterInformation> meter;
-  float peak = 0;
-  if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(devices.put()))) &&
-      SUCCEEDED(devices->GetDefaultAudioEndpoint(eRender, eConsole, device.put())) &&
-      SUCCEEDED(device->Activate(__uuidof(IAudioMeterInformation), CLSCTX_ALL, nullptr, meter.put_void())) &&
-      SUCCEEDED(meter->GetPeakValue(&peak)) && peak > 0.0001f)
-    heard = GetTickCount64();
-  return heard && GetTickCount64() - heard < 60000;
-}
+bool offscreen() { return QGuiApplication::platformName() == QLatin1String("offscreen"); }
 
-// A film, a call or a presentation keeps the screen on; a game has it for itself.
-bool screenInUse() {
-  ULONG state = 0;
-  if (CallNtPowerInformation(SystemExecutionState, nullptr, 0, &state, sizeof(state)) == 0 && (state & ES_DISPLAY_REQUIRED)) return true;
-  QUERY_USER_NOTIFICATION_STATE now{};
-  return SUCCEEDED(SHQueryUserNotificationState(&now)) && (now == QUNS_BUSY || now == QUNS_RUNNING_D3D_FULL_SCREEN || now == QUNS_PRESENTATION_MODE);
-}
-
-bool switchedOff() { return QFileInfo::exists(gHome + QStringLiteral("/.local/state/omarchy/toggles/screensaver-off")); }
-
-int idleSeconds() {
-  const QJsonValue value = QJsonDocument::fromJson(read(gHome + QStringLiteral("/.config/omarchy/shell.json"))).object()
-                               .value(QStringLiteral("idle")).toObject().value(QStringLiteral("screensaver"));
-  // 150 is what Omarchy's file comes with, not anyone's choice: too soon for a desk where one reads.
-  const int seconds = value.isDouble() && value.toDouble() >= 0 ? value.toInt() : 150;
-  return seconds == 150 ? 300 : seconds;
-}
-
-void tick() {
-  if (!gRunning) return;
-  const DWORD input = lastInput();
-  // The key or click that started it is still on its way up.
-  if (gRunning->since.elapsed() < 700) gRunning->input = input;
-  if (input != gRunning->input || locked()) return stop();
-  if (gRunning->since.elapsed() > 30 * 60 * 1000 && gRunning->frames.interval() != 500) {
-    gRunning->frames.setInterval(500);
-    for (const auto& window : gRunning->windows) window->rest();
-  }
-  for (const auto& window : gRunning->windows) window->advance();
+void write(const QString& path, const QByteArray& bytes) {
+  if (read(path) == bytes) return;
+  // While Windows shows it the file is taken: the next start has another go.
+  QFile file(path);
+  if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) qWarning("screensaver: cannot write %s", qPrintable(path));
 }
 
 } // namespace
 
-bool running() { return bool(gRunning); }
+bool on() {
+  BOOL active = FALSE;
+  return chosen() && SystemParametersInfoW(SPI_GETSCREENSAVEACTIVE, 0, &active, 0) && active;
+}
 
-bool start(bool force) {
-  if (gRunning || locked() || (!force && switchedOff())) return false;
-  QString text = QString::fromUtf8(read(brandingFile("screensaver.txt")));
-  if (text.trimmed().isEmpty()) text = QString::fromUtf8(read(gOmarchy + QStringLiteral("/logo.txt")));
-  if (text.trimmed().isEmpty()) return false;
-  const Palette palette = themePalette();
-  gRunning = std::make_unique<Running>();
-  gRunning->input = lastInput();
-  gRunning->since.start();
-  for (QScreen* screen : QGuiApplication::screens()) {
-    gRunning->windows.push_back(std::make_unique<Window>(screen, text, palette));
-    gRunning->windows.back()->show();
+void start() {
+  qInfo("screensaver: started from Winakase");
+  if (offscreen()) return;
+  qint64 pid = 0;
+  if (QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--screensaver"), QString::number(GetCurrentProcessId())}, {}, &pid)) AllowSetForegroundWindow(DWORD(pid));
+}
+
+void settings() {
+  // Not chosen yet: the same as Install in the file's own menu, which chooses it and opens the settings.
+  const bool install = !chosen();
+  const QString own = install ? QStringLiteral("desk.cpl,InstallScreenSaver ") + scr() : QStringLiteral("desk.cpl,,@screensaver");
+  qInfo("screensaver: Windows' settings (%s)", qPrintable(own));
+  if (offscreen()) return;
+  QProcess rundll;
+  rundll.setProgram(install ? QStringLiteral("rundll32.exe") : QStringLiteral("control.exe"));
+  rundll.setNativeArguments(own); // unquoted, as the library wants it
+  rundll.startDetached();
+}
+
+bool toggle() {
+  const bool now = !on();
+  if (now && !chosen()) {
+    settings();
+    return false;
   }
-  // The keys that end it aren't typed into the window under it.
-  if (auto* hotkeys = wm::Hotkeys::instance()) hotkeys->setGrab([](DWORD, quint8) { stop(); });
-  QObject::connect(&gRunning->frames, &QTimer::timeout, qApp, &tick);
-  gRunning->frames.start(33);
-  qInfo("screensaver: on %d screens", int(gRunning->windows.size()));
+  if (!offscreen()) SystemParametersInfoW(SPI_SETSCREENSAVEACTIVE, now, nullptr, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
   return true;
 }
 
-void stop() {
-  if (!gRunning) return;
-  if (auto* hotkeys = wm::Hotkeys::instance()) hotkeys->setGrab({});
-  gRunning->frames.stop();
-  // Not from under its own timer or window.
-  QTimer::singleShot(0, qApp, [over = std::shared_ptr<Running>(std::move(gRunning))] {});
-  qInfo("screensaver: ended");
-}
-
-void follow(const QString& home, const QString& omarchy) {
+void prepare(const QString& home, const QString& omarchy, const QString& data) {
   gHome = home;
-  gOmarchy = omarchy;
+  gData = data;
   // Omarchy's installer puts them there, for the menu's Appearance > Branding.
   QDir().mkpath(home + QStringLiteral("/.config/omarchy/branding"));
   if (!QFileInfo::exists(brandingFile("screensaver.txt"))) QFile::copy(omarchy + QStringLiteral("/logo.txt"), brandingFile("screensaver.txt"));
   if (!QFileInfo::exists(brandingFile("about.txt"))) QFile::copy(omarchy + QStringLiteral("/icon.txt"), brandingFile("about.txt"));
-  if (QGuiApplication::platformName() == QLatin1String("offscreen")) return;
-  auto* timer = new QTimer(qApp);
-  QObject::connect(timer, &QTimer::timeout, qApp, [] {
-    const DWORD idle = (GetTickCount() - lastInput()) / 1000;
-    if (gRunning || idle < 10 || GetSystemMetrics(SM_REMOTESESSION)) return; // no animations over the network
-    const bool sound = soundPlays(); // asked each time: it remembers
-    const int after = idleSeconds();
-    if (after == 0 || idle < DWORD(after) || switchedOff() || sound || screenInUse()) return;
-    start(false);
+
+  // What Windows starts, and where that finds Winakase (src/scr/main.cpp).
+  const QByteArray program = read(QCoreApplication::applicationDirPath() + QStringLiteral("/winakase-screensaver.exe"));
+  if (program.isEmpty()) return qWarning("screensaver: winakase-screensaver.exe is missing");
+  wchar_t family[PACKAGE_FAMILY_NAME_MAX_LENGTH + 1] = {};
+  UINT32 length = PACKAGE_FAMILY_NAME_MAX_LENGTH + 1;
+  const QString where = GetCurrentPackageFamilyName(&length, family) == ERROR_SUCCESS ? QString::fromWCharArray(family) : QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
+  write(scr(), program);
+  write(data + QStringLiteral("/screensaver.txt"), (where + QLatin1Char('\n') + QDir::toNativeSeparators(home) + QLatin1Char('\n')).toUtf8());
+}
+
+namespace {
+
+// The small picture, in a window of another process: a plain one, as Qt doesn't survive it
+// when that window goes and takes its own along.
+QImage gSmall;
+
+LRESULT CALLBACK smallProc(HWND window, UINT message, WPARAM w, LPARAM l) {
+  if (message == WM_ERASEBKGND) return 1;
+  if (message != WM_PAINT && message != WM_PRINTCLIENT) return DefWindowProcW(window, message, w, l);
+  PAINTSTRUCT paint{};
+  const HDC dc = message == WM_PAINT ? BeginPaint(window, &paint) : HDC(w);
+  BITMAPINFO info{};
+  info.bmiHeader = {sizeof(BITMAPINFOHEADER), gSmall.width(), -gSmall.height(), 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+  SetDIBitsToDevice(dc, 0, 0, gSmall.width(), gSmall.height(), 0, 0, 0, gSmall.height(), gSmall.constBits(), &info, DIB_RGB_COLORS);
+  if (message == WM_PAINT) EndPaint(window, &paint);
+  return 0;
+}
+
+int showSmall(HWND frame, HANDLE starter, const QString& text, const Palette& palette) {
+  // In that window's scale: a child of another one is put in the wrong place.
+  SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(frame));
+  RECT area{};
+  if (!GetClientRect(frame, &area) || area.right < 1 || area.bottom < 1) return 1;
+  gSmall = QImage(area.right, area.bottom, QImage::Format_RGB32);
+  gSmall.fill(palette.back);
+  WNDCLASSW kind{};
+  kind.lpfnWndProc = smallProc;
+  kind.lpszClassName = L"WinakaseScreensaver";
+  kind.hInstance = GetModuleHandleW(nullptr);
+  RegisterClassW(&kind);
+  const HWND window = CreateWindowExW(0, kind.lpszClassName, L"", WS_CHILD | WS_VISIBLE, 0, 0, area.right, area.bottom, frame, nullptr, kind.hInstance, nullptr);
+  if (!window) return 1;
+  Show show(text, palette);
+  QTimer frames;
+  QObject::connect(&frames, &QTimer::timeout, qApp, [&] {
+    if (WaitForSingleObject(starter, 0) == WAIT_OBJECT_0 || !IsWindow(window)) return QCoreApplication::quit();
+    show.advance(gSmall.size());
+    {
+      QPainter p(&gSmall);
+      show.paint(p, gSmall.size());
+    }
+    InvalidateRect(window, nullptr, FALSE);
   });
-  timer->start(5000);
+  frames.start(33);
+  return QCoreApplication::exec();
+}
+
+} // namespace
+
+int show(const QString& home, const QString& omarchy, quint32 parent, quintptr frame) {
+  gHome = home;
+  // Not one over the other: Windows' and the menu's, or two of Windows'.
+  if (!frame) {
+    CreateMutexW(nullptr, TRUE, L"Local\\Winakase.Screensaver");
+    if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+  }
+  const HANDLE starter = OpenProcess(SYNCHRONIZE, FALSE, parent);
+  if (!starter) return 1;
+  QString text = QString::fromUtf8(read(brandingFile("screensaver.txt")));
+  if (text.trimmed().isEmpty()) text = QString::fromUtf8(read(omarchy + QStringLiteral("/logo.txt")));
+  if (text.trimmed().isEmpty()) return 1;
+  const Palette palette = themePalette();
+  if (frame) return showSmall(HWND(frame), starter, text, palette);
+  const HWND before = GetForegroundWindow();
+  Running run;
+  run.input = lastInput();
+  run.since.start();
+  for (QScreen* screen : QGuiApplication::screens()) {
+    run.windows.push_back(std::make_unique<Window>(screen, text, palette));
+    run.windows.back()->show();
+  }
+  // The keys that end it aren't typed into the window under it.
+  run.windows.front()->requestActivate();
+  QObject::connect(&run.frames, &QTimer::timeout, qApp, [&] {
+    const DWORD input = lastInput();
+    // The key or click that started it is still on its way up.
+    if (run.since.elapsed() < 700) run.input = input;
+    if (input != run.input || WaitForSingleObject(starter, 0) == WAIT_OBJECT_0) return QCoreApplication::quit();
+    if (run.since.elapsed() > 30 * 60 * 1000 && run.frames.interval() != 500) {
+      run.frames.setInterval(500);
+      for (const auto& window : run.windows) window->rest();
+    }
+    for (const auto& window : run.windows) window->advance();
+  });
+  run.frames.start(33);
+  std::printf("screensaver: %d windows\n", int(run.windows.size()));
+  std::fflush(__acrt_iob_func(1));
+  const int code = QCoreApplication::exec();
+  if (before && GetForegroundWindow() == HWND(run.windows.front()->winId())) SetForegroundWindow(before);
+  return code;
 }
 
 int savePictures(const QString& text, const QString& dir) {

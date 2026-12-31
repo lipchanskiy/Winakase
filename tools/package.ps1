@@ -31,7 +31,7 @@ if ($menu -notmatch '"system\.quit": \{[^\r\n]*"action":"winakase-quit"') { thro
 $app = Join-Path $Out "Winakase"
 if (Test-Path $app) { Remove-Item -Recurse -Force $app }
 New-Item -ItemType Directory -Force $app | Out-Null
-Copy-Item $exe, (Join-Path $BuildDir "winakase.exe") $app
+Copy-Item $exe, (Join-Path $BuildDir "winakase.exe"), (Join-Path $BuildDir "winakase-screensaver.exe") $app
 
 # jq and gum, which Omarchy's scripts expect, with their licences.
 & (Join-Path $PSScriptRoot "fetch-tools.ps1") -Arch $arch

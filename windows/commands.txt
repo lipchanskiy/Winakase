@@ -120,7 +120,7 @@ omarchy-clipboard-paste-text           as-is
 omarchy-clipboard-paste-file           as-is
 omarchy-clipboard-open                 as-is
 omarchy-toggle-idle                    as-is
-omarchy-toggle-screensaver             as-is
+omarchy-toggle-screensaver             shell
 omarchy-launch-screensaver             shell
 omarchy-transcode-ascii                shell
 omarchy-media-ascii                    shell

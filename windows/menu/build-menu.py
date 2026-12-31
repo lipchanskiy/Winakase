@@ -71,6 +71,7 @@ for app, label, icon, there in [("windows", "Windows", G["windows"], None), ("te
                                 ("herdr-app", "Herdr", G["ai"], "winakase-has herdr-app"), ("pi", "Pi", G["ai"], "winakase-has pi")]:
     row("appearance.follows." + app, label, icon, checked="winakase-themed " + app, action="winakase-theme-app %s toggle" % app, **({"when": there} if there else {}))
 settings("appearance.personalization", "Windows Personalization", "ms-settings:personalization", G["brush"])
+row("appearance.screensaver", "Screensaver", omarchy["system.screensaver"]["icon"], action="winakase-screensaver settings", description="When it comes up, in Windows' settings")
 settings("appearance.colors", "Colors & Dark Mode", "ms-settings:colors", G["brush"])
 settings("appearance.nightlight", "Night Light", "ms-settings:nightlight", G["moon"])
 # Omarchy's own rows, as they are: their conditions are answered by src/qs/menustate.cpp.
@@ -88,6 +89,9 @@ for id in ["", ".set", ".show", ".clear"]:
     items["trigger.reminder" + id] = dict(omarchy["trigger.reminder" + id])
 for id in ["", ".idle-lock-on", ".idle-lock-off", ".screensaver-on", ".screensaver-off", ".notifications-on", ".notifications-off", ".nightlight-on", ".nightlight-off"]:
     items["trigger.toggle" + id] = dict(omarchy["trigger.toggle" + id])
+# Windows has the switch: off until its settings choose Winakase's screensaver.
+items["trigger.toggle.screensaver-on"]["when"] = "! winakase-screensaver on"
+items["trigger.toggle.screensaver-off"]["when"] = "winakase-screensaver on"
 row("trigger.emoji", "Emoji", G["smile"], action=omarchy["trigger.emoji"]["action"])
 row("trigger.clipboard-history", "Clipboard History", G["clipboard"], action=omarchy["trigger.clipboard-history"]["action"])
 row("trigger.share", "Share")

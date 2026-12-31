@@ -65,6 +65,12 @@ endif()
 add_executable(winakase src/cli/main.cpp src/cli/own.h src/cli/network.cpp src/cli/qr.cpp src/cli/speedtest.cpp src/cli/tools.cpp src/own_commands.h src/bridge_protocol.h src/git_bash.h)
 target_compile_definitions(winakase PRIVATE WINAKASE_VERSION="${WINAKASE_VERSION}" WINAKASE_SOURCE_DIR="${CMAKE_SOURCE_DIR}" NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 set_target_properties(winakase PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# What Windows starts as its screensaver: copied to a place that stays (qs/screensaver.cpp).
+add_executable(winakase-screensaver WIN32 src/scr/main.cpp)
+target_compile_definitions(winakase-screensaver PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+set_target_properties(winakase-screensaver PROPERTIES AUTOMOC OFF MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(winakase-screensaver PRIVATE user32)
+
 target_link_libraries(winakase PRIVATE advapi32 shell32 ws2_32 iphlpapi wlanapi winhttp bcrypt winmm)
 
 target_link_libraries(winakase-shell PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::QmlPrivate Qt6::Quick shell32 shlwapi shcore d3d11 psapi user32 dwmapi ole32 propsys version wlanapi iphlpapi windowsapp advapi32 magnification

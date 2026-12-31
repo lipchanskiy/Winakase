@@ -4,6 +4,7 @@
 #include "dictation.h"
 #include "arrange.h"
 #include "io.h"
+#include "screensaver.h"
 #include "../input_devices.h"
 #include "../webcam.h"
 #include "../wm/wm.h"
@@ -35,6 +36,7 @@ QJsonObject shellConfig() {
 int test(const QStringList& words) {
   const QString cmd = words.value(0), arg = words.value(1);
   if (cmd == QLatin1String("omarchy-toggle-enabled") && words.size() == 2) return toggled(arg);
+  if (cmd == QLatin1String("winakase-screensaver") && arg == QLatin1String("on")) return screensaver::on();
   // Themes and icon sets of the user's that came from a git repository, to update.
   if (cmd == QLatin1String("omarchy-theme-extras") || cmd == QLatin1String("omarchy-icons-extras")) {
     const QDir sets(home() + QStringLiteral("/.config/omarchy/") + (cmd.contains(QLatin1String("icons")) ? QStringLiteral("icons") : QStringLiteral("themes")));

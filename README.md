@@ -71,10 +71,10 @@ with Windows: the window manager, the notification centre, Start-menu apps, the 
 - **SSH key.** **Setup › Security › SSH** makes this computer a key if it has none and takes you to GitHub to add it.
 - **Icons.** Well-known programs wear Omarchy's icon set, drawn in the theme's colours, in the menu, the app grid and the
   dock. **Appearance › Icons** picks another set, or Original for the programs' own.
-- **Screensaver.** After 5 minutes without input your logo comes up as text, in one of twelve effects and the theme's
-  colours; a key, a click or the mouse ends it. It stays away while sound plays, from films, calls, games and
-  remote sessions, and locking stays with Windows. **System › Screensaver** starts it, **Trigger › Toggle** switches it off, **Appearance › Branding** changes
-  the text, also from a picture.
+- **Screensaver.** Your logo as text, in one of twelve effects and the theme's colours. It is one of Windows' own
+  screensavers and off until you choose it: **Appearance › Screensaver** opens Windows' settings with it chosen, where you
+  set the minutes and whether the computer locks. **System › Screensaver** shows it now, **Trigger › Toggle** switches it off and on,
+  **Appearance › Branding** changes the text, also from a picture.
 - Super + Shift + Ctrl + Space, or **Appearance › Theme** in the menu, picks one of Omarchy's themes. The shell, the
   wallpaper, Windows' light or dark mode and accent colour, Windows Terminal, VS Code, Zed and Obsidian change with it, open
   windows included. Chrome and Edge follow Windows' light or dark mode.

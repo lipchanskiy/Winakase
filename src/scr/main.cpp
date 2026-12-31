@@ -71,7 +71,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, wchar_t* words, int) {
   STARTUPINFOW start{};
   start.cb = sizeof(start);
   PROCESS_INFORMATION process{};
-  if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) return 1;
+  if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &start, &process)) return 1;
   AllowSetForegroundWindow(process.dwProcessId);
   WaitForSingleObject(process.hProcess, INFINITE);
   return 0;

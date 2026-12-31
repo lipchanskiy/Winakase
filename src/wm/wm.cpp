@@ -123,7 +123,9 @@ bool isCloaked(HWND hwnd) {
 
 void CALLBACK winEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject, LONG idChild, DWORD, DWORD) {
   if (!gInstance || !hwnd || idObject != OBJID_WINDOW || idChild != CHILDID_SELF) return;
-  if (GetAncestor(hwnd, GA_ROOT) != hwnd) return;
+  // A window that closed quickly is gone by the time its end is told, and has no ancestors to
+  // ask for: dropped here, it would keep its tile for good.
+  if (IsWindow(hwnd) ? GetAncestor(hwnd, GA_ROOT) != hwnd : event != EVENT_OBJECT_DESTROY && event != EVENT_OBJECT_HIDE) return;
   // Arrived inside a call to Explorer (see cloaking()): it waits its turn, and so do those
   // after it, to keep their order.
   static QList<std::pair<DWORD, HWND>> waiting;

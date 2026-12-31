@@ -88,9 +88,14 @@ signals:
   void connectivityChanged();
 
 private:
+  struct Found;
   void refresh();
-  void refreshWifi(NetworkDevice* device);
-  void refreshWired();
+  static void readWifi(void* wlan, Found& found); // on a thread of its own, as the next
+  static int readConnectivity();
+  void readWired();
+  void take(const Found& found);
+  void takeWifi(NetworkDevice* device, const Found& found);
+  void showDevices();
 
   void* mWlan = nullptr;
   void* mIpNotify = nullptr;
@@ -99,6 +104,7 @@ private:
   NetworkDevice* mWired = nullptr;
   bool mWifiEnabled = false, mWifiHardware = false;
   int mConnectivity = 0;
+  bool mReading = false, mReadAgain = false;
   QTimer mDebounce, mScanTimer;
 };
 
